@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -333,26 +334,16 @@ func sharedTreeNotice(others []string) string {
 
 func blockReason(identity string, run OracleRun, records []Execution, output string, others []string) string {
 	var b strings.Builder
+	retired := retiredRecords(records)
 	if run.IntegrationFailure && len(run.Missing) > 0 {
 		fmt.Fprintf(&b, "%s passed in %s without running these declared checks: %s.\n", OracleName, identity, strings.Join(run.Missing, ", "))
 		b.WriteString("No assertion failed for these missing checks: check.sh does not call the Steer executor for them. ")
-		b.WriteString("Add the managed line for each to its sequence (see `steer check guide`):\n")
-		lines := map[string]bool{}
-		for _, r := range records {
-			if r.Executor != ExecutorOracle {
-				continue
-			}
-			line := ExecInvocation
-			if r.Kind == KindGoTest {
-				line = GoSuiteInvocation
-			}
-			if !lines[line] {
-				lines[line] = true
-				fmt.Fprintf(&b, "  %s\n", line)
-			}
-		}
+		fmt.Fprintf(&b, "Add the managed line for each to its sequence (see `steer check guide`):\n  %s\n", ExecInvocation)
 		if run.Reason != "" {
 			fmt.Fprintf(&b, "\n%s.\n", run.Reason)
+		}
+		if len(retired) > 0 {
+			b.WriteString(retiredLine(retired))
 		}
 		if notice := sharedTreeNotice(others); notice != "" {
 			fmt.Fprintf(&b, "%s\n", strings.TrimPrefix(notice, "\n"))
@@ -367,7 +358,7 @@ func blockReason(identity string, run OracleRun, records []Execution, output str
 	if run.IntegrationFailure {
 		fmt.Fprintf(&b, "%s exited zero in %s, but verification is incomplete: %s.\n", OracleName, identity, run.Reason)
 		for _, r := range records {
-			if !r.Passed() && r.Reason != "" {
+			if !r.Passed() && r.Reason != "" && !slices.Contains(retired, r.CheckID) {
 				fmt.Fprintf(&b, "  %s (%s): %s\n", r.CheckID, r.Outcome, r.Reason)
 			}
 		}
@@ -379,6 +370,7 @@ func blockReason(identity string, run OracleRun, records []Execution, output str
 		switch {
 		case r.Failed():
 			failing = append(failing, fmt.Sprintf("%s (%s)", r.CheckID, r.Outcome))
+		case slices.Contains(retired, r.CheckID):
 		case r.Outcome == OutcomeNotExecuted:
 			unreached = append(unreached, r.CheckID)
 		case r.Outcome == OutcomeSkipped:
@@ -395,6 +387,9 @@ func blockReason(identity string, run OracleRun, records []Execution, output str
 	if len(skipped) > 0 {
 		fmt.Fprintf(&b, "Declared checks that skipped themselves: %s.\n", strings.Join(skipped, ", "))
 	}
+	if len(retired) > 0 {
+		b.WriteString(retiredLine(retired))
+	}
 	if lines := lastLines(output, diagnosticLines); lines != "" {
 		fmt.Fprintf(&b, "\n%s\n", lines)
 	}
@@ -404,6 +399,26 @@ func blockReason(identity string, run OracleRun, records []Execution, output str
 	b.WriteString(sharedTreeNotice(others))
 	fmt.Fprintf(&b, "\n\n%s\n%s%s", contestLine(run.RunID), runIDLabel, run.RunID)
 	return b.String()
+}
+
+// retiredRecords returns the ids of the go-test declarations that a run
+// recorded as not executed.
+func retiredRecords(records []Execution) []string {
+	var ids []string
+	for _, r := range records {
+		if r.Kind == KindGoTest && r.Executor == ExecutorOracle && r.Outcome == OutcomeNotExecuted {
+			ids = append(ids, r.CheckID)
+		}
+	}
+	return ids
+}
+
+// retiredLine names the go-test declarations a run could not execute and their
+// replacement.
+func retiredLine(ids []string) string {
+	return fmt.Sprintf("Declared checks that use the retired go-test binding ran nothing: %s. "+
+		"Bind each test as a script check with `%s`, which replaces its declaration (see `steer check guide`).\n",
+		strings.Join(ids, ", "), GoTestRebind)
 }
 
 // contestLine tells a blocked agent how to record that this block is wrong for

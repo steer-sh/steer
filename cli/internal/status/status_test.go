@@ -316,7 +316,7 @@ func TestJSONContractIsStable(t *testing.T) {
 					Trust: TrustUnknown, Resolvable: ResolveNotRegistered, ObservedCorpus: checkCorpus},
 			},
 			Checks: []CheckRow{{
-				ID: "json-contract", Kind: "go-test", Binding: "cli/internal/status TestJSONContractIsStable",
+				ID: "json-contract", Kind: "script", Binding: "scripts/json-contract.sh",
 				Validation: CheckStale, Changed: []string{"detector"}, Receipt: "r1", ValidatedAt: 1500,
 				Execution: "passed", ExecutedAt: 1710, ExecutionRun: "run-2",
 			}},
@@ -685,8 +685,8 @@ const goldenStatusJSON = `{
     "checks": [
       {
         "id": "json-contract",
-        "kind": "go-test",
-        "binding": "cli/internal/status TestJSONContractIsStable",
+        "kind": "script",
+        "binding": "scripts/json-contract.sh",
         "validation": "stale",
         "changed": [
           "detector"

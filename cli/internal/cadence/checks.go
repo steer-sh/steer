@@ -25,6 +25,9 @@ const (
 	// CheckIntegrationFailure is a zero-exit oracle with absent or nonpassing
 	// declared results.
 	CheckIntegrationFailure = "integration-failure"
+	// CheckRetiredBinding is a go-test declaration, which nothing runs until its
+	// test is bound as a script check.
+	CheckRetiredBinding = "retired-binding"
 )
 
 // CheckWork is one open step in the repository's check tier, with the command
@@ -58,6 +61,14 @@ func checkWork(root string) []CheckWork {
 		})
 	}
 	for _, cs := range st.Checks {
+		if id := cs.Declaration.ID; cs.Declaration.Kind == checks.KindGoTest {
+			out = append(out, CheckWork{
+				Kind: CheckRetiredBinding, Repo: st.Repo, CheckID: id,
+				Detail: checks.RetiredReason(id),
+				Fix:    strings.ReplaceAll(checks.GoTestRebind, "<id>", id),
+			})
+			continue
+		}
 		if cs.Freshness.State != checks.FreshNone {
 			continue
 		}

@@ -4,7 +4,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 // adoptableRepo makes a repository whose no-count check validated through Add
@@ -143,6 +145,32 @@ func TestAdoptRefusesAnOracleThatSkipsADeclaredCheck(t *testing.T) {
 	identity, _ := RepoIdentity(root)
 	if _, ok, _ := AdoptionOf(identity); ok {
 		t.Fatal("a refused adoption was recorded")
+	}
+}
+
+// A go-test declaration refuses adoption with its replacement before any case
+// replays or the oracle runs, and a repository adopted already names it.
+func TestAdoptRefusesARetiredGoTestDeclaration(t *testing.T) {
+	root, opts := adoptableRepo(t)
+	m, _ := Load(root)
+	m.Checks = append(m.Checks, Declaration{ID: "suite", Kind: KindGoTest, Package: ".", Test: "TestX"})
+	if err := Save(root, m); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Adopt(root, opts)
+	if err == nil || !strings.Contains(err.Error(), "suite") || !strings.Contains(err.Error(), GoTestRebind) ||
+		len(res.Validations) != 0 || res.Oracle.RunID != "" {
+		t.Fatalf("err %v result %+v; want a refusal naming suite before any replay or run", err, res)
+	}
+	identity, err := RepoIdentity(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := appendAdoption(Adoption{Version: AdoptionVersion, Action: ActionAdopt, Repo: identity, At: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := Adopt(root, opts); err != nil || !res.Already || strings.Join(res.Retired, ",") != "suite" {
+		t.Fatalf("err %v result %+v; want the adopted repository to name suite", err, res)
 	}
 }
 

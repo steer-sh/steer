@@ -224,15 +224,26 @@ func (m *Model) diagnosticIssues() []diagnosticIssue {
 }
 
 // checkIssues are the open steps in this repository's check tier. A repository
-// this machine has not adopted asks for none: adoption trusts its committers, so
-// declining it is a choice, and Fixes names the state on the repository row. A
-// stale proof is named with its repair as status.StaleCheckIssue phrases it.
+// this machine has not adopted asks for none but the replacement of a retired
+// go-test declaration: adoption trusts its committers, so declining it is a
+// choice, and Fixes names the state on the repository row. A stale proof is named with its repair as status.StaleCheckIssue phrases it.
 func (m *Model) checkIssues() []diagnosticIssue {
 	c := m.snap.Checks
-	if c.Repo == "" || !c.Adopted {
+	if c.Repo == "" {
 		return nil
 	}
 	var out []diagnosticIssue
+	for _, row := range c.Checks {
+		if issue, ok := status.RetiredCheckIssue(row); ok {
+			out = append(out, diagnosticIssue{
+				headline: issue.Title,
+				detail:   strings.Join(issue.Detail, " ") + " Run: " + issue.Fix,
+			})
+		}
+	}
+	if !c.Adopted {
+		return out
+	}
 	if !c.Armed() {
 		out = append(out, diagnosticIssue{
 			headline: "No agent runs this repository's checks at the end of a turn",
@@ -252,6 +263,9 @@ func (m *Model) checkIssues() []diagnosticIssue {
 		})
 	}
 	for _, row := range c.Checks {
+		if _, retired := status.RetiredCheckIssue(row); retired {
+			continue
+		}
 		if issue, ok := status.StaleCheckIssue(row); ok {
 			out = append(out, diagnosticIssue{
 				headline: issue.Title,

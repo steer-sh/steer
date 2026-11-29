@@ -28,6 +28,7 @@ func TestFollowupOfABlockTheSessionNeverResumed(t *testing.T) {
 		execution("b", "go", OutcomeFailed, "d1", 46),
 		execution("b", "revert-test", OutcomeNotExecuted, "r1", 46),
 		execution("b", "fmt", OutcomePassed, "f1", 46),
+		execution("b", "cached", OutcomePassedCached, "c1", 46),
 		execution("o", "revert-test", OutcomePassed, "r1", 49),
 	})
 	if len(got) != 1 {
@@ -41,7 +42,7 @@ func TestFollowupOfABlockTheSessionNeverResumed(t *testing.T) {
 		t.Errorf("next run %+v; want the executed run o, not the refused one", f.NextRun)
 	}
 	if len(f.Checks) != 2 || f.Checks[0].Blocked.CheckID != "go" || f.Checks[1].Blocked.CheckID != "revert-test" {
-		t.Fatalf("checks %+v; want go and revert-test, not the passing fmt", f.Checks)
+		t.Fatalf("checks %+v; want go and revert-test, not the passing fmt or the cached pass", f.Checks)
 	}
 	if c := f.Checks[0]; c.Next != nil || c.Detector != FollowUnknown {
 		t.Errorf("go followup %+v; want no later result", c)

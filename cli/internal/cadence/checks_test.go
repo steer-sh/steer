@@ -30,8 +30,10 @@ func TestIntegrationWorkDistinguishesNonpassingAndMissingResults(t *testing.T) {
 }
 
 // A repository declaring checks that this machine never authorized, holding a
-// declaration nothing replayed, reports both steps with the command that clears
-// each. A caller naming no repository reports none.
+// declaration nothing replayed and a retired go-test declaration, reports each
+// step with the command that clears it; the go-test declaration is named with its
+// script replacement, never as a check to replay. A caller naming no repository
+// reports none.
 func TestCheckWorkReportsAdoptionAndUnprovenChecks(t *testing.T) {
 	testhome.Set(t, t.TempDir())
 	root := t.TempDir()
@@ -43,14 +45,19 @@ func TestCheckWorkReportsAdoptionAndUnprovenChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.Checks = append(m.Checks, checks.Declaration{
-		ID: "no-count", Kind: checks.KindScript, Script: ".steer/checks/no-count.sh"})
+		ID: "no-count", Kind: checks.KindScript, Script: ".steer/checks/no-count.sh"},
+		checks.Declaration{ID: "suite", Kind: checks.KindGoTest, Package: ".", Test: "TestX"})
 	if err := checks.Save(root, m); err != nil {
 		t.Fatal(err)
 	}
 
 	work := checkWork(root)
-	if len(work) != 2 {
-		t.Fatalf("work %+v; want the adoption step and the unproven check", work)
+	if len(work) != 3 {
+		t.Fatalf("work %+v; want the adoption step, the unproven check and the retired one", work)
+	}
+	if work[2].Kind != CheckRetiredBinding || work[2].CheckID != "suite" ||
+		work[2].Fix != "steer check add suite --script <path> --input <test file>" {
+		t.Errorf("third step %+v; want the go-test declaration named with its replacement", work[2])
 	}
 	if work[0].Kind != CheckNotAdopted || work[0].Fix != "steer check adopt" {
 		t.Errorf("first step %+v; want the adoption step", work[0])

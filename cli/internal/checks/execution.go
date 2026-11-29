@@ -39,17 +39,14 @@ const (
 // SourceShell is the invocation source when no parent oracle names one.
 const SourceShell = "shell"
 
-// The executors that write execution records.
-const (
-	ExecutorScript = "exec"
-	ExecutorGoTest = "go-test"
-)
+// ExecutorScript is the executor that writes execution records for script checks.
+const ExecutorScript = "exec"
 
 // Execution outcomes. Only OutcomePassed and OutcomePassedCached are passes.
 const (
 	OutcomePassed = "passed"
 	// OutcomePassedCached is a Go test whose pass the toolchain replayed from
-	// its cache: evidence that it passed, not that it ran now.
+	// its cache. Only records written by an earlier go-test executor carry it.
 	OutcomePassedCached = "passed-cached"
 	OutcomeFailed       = "failed"
 	OutcomeSkipped      = "skipped"
@@ -61,8 +58,8 @@ const (
 	// OutcomeNotExecuted is a check the executor never started or never saw
 	// finish before the deadline.
 	OutcomeNotExecuted = "not-executed"
-	// OutcomeUnavailable is a bound Go test in a package that ran without a
-	// result for it: the package did not build, or the test did not report.
+	// OutcomeUnavailable is a check that ran without producing a result. Only
+	// records written by an earlier go-test executor carry it.
 	OutcomeUnavailable = "unavailable"
 )
 
@@ -107,9 +104,9 @@ func InvocationFromEnv() (Invocation, error) {
 	return inv, nil
 }
 
-// deadlineWithin returns the earlier of the invocation's deadline and
+// DeadlineWithin returns the earlier of the invocation's deadline and
 // start+timeout. A zero timeout adds no bound.
-func (inv Invocation) deadlineWithin(start time.Time, timeout time.Duration) time.Time {
+func (inv Invocation) DeadlineWithin(start time.Time, timeout time.Duration) time.Time {
 	deadline := inv.Deadline
 	if timeout > 0 {
 		if own := start.Add(timeout); deadline.IsZero() || own.Before(deadline) {
@@ -258,17 +255,30 @@ func executionsIn(dir, identity string) ([]Execution, error) {
 	return out, err
 }
 
-// LatestExecutions returns each check's most recent execution record.
-func LatestExecutions(root string) (map[string]Execution, error) {
+// LatestExecutions returns each declared check's most recent execution record
+// of its own binding kind. A record of the retired go-test executor is none.
+func LatestExecutions(root string, decls []Declaration) (map[string]Execution, error) {
 	all, err := Executions(root)
 	if err != nil {
 		return nil, err
 	}
+	kinds := map[string]string{}
+	for _, d := range decls {
+		kinds[d.ID] = d.Kind
+	}
 	latest := map[string]Execution{}
 	for _, e := range all {
-		latest[e.CheckID] = e
+		if kind, ok := kinds[e.CheckID]; ok && e.Kind == kind && !retiredExecutor(e) {
+			latest[e.CheckID] = e
+		}
 	}
 	return latest, nil
+}
+
+// retiredExecutor reports a record that an earlier Steer's go-test executor
+// wrote: a go-test record the oracle did not write.
+func retiredExecutor(e Execution) bool {
+	return e.Kind == KindGoTest && e.Executor != ExecutorOracle
 }
 
 // outputRecorder digests every byte written to it and keeps the tail for an

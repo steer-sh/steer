@@ -33,8 +33,9 @@ import (
 // corpus row. v17 adds observation.review: what the commit reviewer did with a
 // reviewed rule. v18 adds observation.review.matched: the group each matched chain
 // falls in. v19 counts branch review chains in the review pointer's
-// undecided_chains and the review corpus row, never in interventions.
-const QueueVersion = 19
+// undecided_chains and the review corpus row, never in interventions. v20 adds the
+// retired-binding check kind.
+const QueueVersion = 20
 
 // DefaultWindowDays is the transcript look-back a refresh and a status read use
 // when no --days is given.

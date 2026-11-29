@@ -97,20 +97,13 @@ func TestAPatchEditingTheDetectorIsNamedBeforeSetupRuns(t *testing.T) {
 	}
 }
 
-// A directory input digests nothing, so it is refused by name and covers no
-// path beneath it.
-func TestADirectoryInputIsRefusedAndCoversNothing(t *testing.T) {
+// A directory input digests nothing, so it is refused by name.
+func TestADirectoryInputIsRefused(t *testing.T) {
 	root := checkRepo(t, noCountScript)
 	writeFile(t, root, "data/a.json", "{}")
 	d := noCount
 	d.Inputs = []string{"data"}
 	if _, err := DetectorOf(root, d); err == nil || !strings.Contains(err.Error(), "detector input data is a directory: declare each file it holds") {
 		t.Fatalf("DetectorOf = %v; want the directory refused by name", err)
-	}
-	if inputCovers(d, "data/a.json") {
-		t.Error("a directory input covers data/a.json; want it uncovered")
-	}
-	if !inputCovers(Declaration{Inputs: []string{"data/a.json"}}, "data") {
-		t.Error("a file input does not cover the directory literal that holds it")
 	}
 }

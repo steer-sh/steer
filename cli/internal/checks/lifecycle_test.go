@@ -199,7 +199,8 @@ func TestReplayRunsInACopyThatCannotReplaceTheDetector(t *testing.T) {
 }
 
 // A receipt goes stale when the detector or the cases change, and a later
-// failed run does not erase the receipt it follows.
+// failed run does not erase the receipt it follows. A receipt of another binding
+// kind under the same id is not the check's receipt.
 func TestAReceiptGoesStaleWhenTheDetectorOrCasesChange(t *testing.T) {
 	root := checkRepo(t, noCountScript)
 	writeCases(t, root, "no-count", goodCase(), defectCase("literal test count"))
@@ -235,6 +236,11 @@ func TestAReceiptGoesStaleWhenTheDetectorOrCasesChange(t *testing.T) {
 	f := fresh()
 	if f.Receipt == nil || f.Receipt.Verdict != VerdictValidated || f.Latest == nil || f.Latest.Verdict != VerdictFailed {
 		t.Fatalf("after a failed replay: %+v; want the old receipt kept and the failure as latest", f)
+	}
+
+	other := []ValidationRun{{CheckID: "no-count", Kind: KindGoTest, Verdict: VerdictValidated}}
+	if f := FreshnessOf(root, noCount, other); f.State != FreshNone || f.Latest != nil {
+		t.Errorf("a go-test receipt under the script check's id: %+v; want no receipt", f)
 	}
 }
 
@@ -336,6 +342,52 @@ func TestRemoveArchivesTheDeclaration(t *testing.T) {
 	var d Declaration
 	if err := json.Unmarshal(e.Manifest, &d); err != nil || d.ID != noCount.ID || d.Script != noCount.Script {
 		t.Fatalf("archived declaration = %+v, %v", d, err)
+	}
+}
+
+// A script check added under a go-test declaration's id replaces it once its
+// cases validate, and the go-test declaration is archived first. Another kind of
+// declaration under the id still refuses the add, and a new go-test declaration
+// is refused.
+func TestAddReplacesAGoTestDeclarationOfTheSameID(t *testing.T) {
+	root := checkRepo(t, noCountScript)
+	writeCases(t, root, "no-count", goodCase(), defectCase("literal test count"))
+	retired := Declaration{ID: "no-count", Kind: KindGoTest, Package: ".", Test: "TestCount"}
+	if err := Save(root, Manifest{Version: ManifestVersion, Checks: []Declaration{retired}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Add(root, noCount); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	m, _ := Load(root)
+	if len(m.Checks) != 1 || m.Checks[0].Kind != KindScript || m.Checks[0].Script != noCount.Script {
+		t.Fatalf("manifest %+v; want the script binding alone", m.Checks)
+	}
+	entries, err := archive.List(Dir(root))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("archive %+v err %v; want the go-test declaration", entries, err)
+	}
+	var d Declaration
+	if err := json.Unmarshal(entries[0].Manifest, &d); err != nil || d.Kind != KindGoTest || d.Test != "TestCount" {
+		t.Fatalf("archived declaration = %+v, %v", d, err)
+	}
+	if _, err := Add(root, noCount); err == nil || !strings.Contains(err.Error(), "already declared") {
+		t.Fatalf("a second Add: %v; want the id refused", err)
+	}
+	if err := Save(root, Manifest{Version: ManifestVersion, Checks: []Declaration{}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Restore(root, entries[0]); err == nil || !strings.Contains(err.Error(), "steer check add no-count --script") {
+		t.Fatalf("Restore of the go-test declaration: %v; want a refusal naming its replacement", err)
+	}
+	if m, _ := Load(root); len(m.Checks) != 0 {
+		t.Fatalf("Restore declared %+v", m.Checks)
+	}
+	if _, err := Add(root, retired); err == nil || !strings.Contains(err.Error(), "steer check add no-count --script") {
+		t.Fatalf("Add of a go-test declaration: %v; want a refusal naming its replacement", err)
+	}
+	if m, _ := Load(root); len(m.Checks) != 0 {
+		t.Fatalf("Add declared %+v", m.Checks)
 	}
 }
 

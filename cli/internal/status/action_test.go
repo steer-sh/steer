@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/steer-sh/steer-cli/internal/cadence"
+	"github.com/steer-sh/steer-cli/internal/checks"
 	"github.com/steer-sh/steer-cli/internal/gate/mine"
 )
 
@@ -84,7 +85,8 @@ func TestRemovalPhraseNamesEachTiersRemovalCommand(t *testing.T) {
 
 // Each artifact state reads as its own sentence, a project review entry that left HEAD
 // says the commit gate no longer reads it, and a changed reviewed rule is not called
-// "in place", since its detail can say it left the working tree.
+// "in place", since its detail can say it left the working tree. A check whose
+// declaration uses the retired go-test binding names its replacement.
 func TestArtifactPhraseNamesTheState(t *testing.T) {
 	cases := []struct {
 		tier string
@@ -98,6 +100,8 @@ func TestArtifactPhraseNamesTheState(t *testing.T) {
 		{"check", &cadence.Artifact{ID: "no-count", Repo: "/w/steer", State: cadence.ArtifactChanged,
 			Detail: "declared as go-test where this record registered script"},
 			"the check no-count is declared as go-test where this record registered script"},
+		{"check", &cadence.Artifact{ID: "no-count", Repo: "/w/steer", State: cadence.ArtifactAbsent, Detail: checks.RetiredReason("no-count")},
+			"the check no-count is declared in /w/steer, but " + checks.RetiredReason("no-count")},
 		{"check", &cadence.Artifact{ID: "no-count", Repo: "/w/steer", State: cadence.ArtifactPresent, Detail: cadence.DetectorMoved},
 			"the check no-count is declared as recorded; its detector digest differs from the one this record registered, " +
 				"and the record goes on following the check"},

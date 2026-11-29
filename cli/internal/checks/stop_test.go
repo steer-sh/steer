@@ -244,68 +244,6 @@ func TestStopBlocksAnIntegrationFailureWithoutClaimingAnAssertionFailed(t *testi
 	}
 }
 
-// A zero-exit Go suite cannot satisfy a declaration whose test was deleted,
-// renamed, filtered out or skipped. Stop preserves the executor's result.
-func TestStopBlocksAGoSuiteWithoutAPassingDeclaredTest(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		source  string
-		args    string
-		outcome string
-	}{
-		{"deleted", "package p\n", "./p", OutcomeUnavailable},
-		{"renamed", "package p\nimport \"testing\"\nfunc TestRenamed(t *testing.T) {}\n", "./p", OutcomeUnavailable},
-		{"filtered", "package p\nimport \"testing\"\nfunc TestGood(t *testing.T) {}\n", "./p -run ^TestOther$", OutcomeUnavailable},
-		{"skipped", "package p\nimport \"testing\"\nfunc TestGood(t *testing.T) { t.Skip(\"skip\") }\n", "./p", OutcomeSkipped},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			root := suiteRepo(t)
-			if err := Save(root, Manifest{Version: ManifestVersion, Checks: []Declaration{
-				{ID: "good", Kind: KindGoTest, Package: "p", Test: "TestGood"},
-			}}); err != nil {
-				t.Fatal(err)
-			}
-			gitIn(t, root, "init", "-q")
-			identity, err := RepoIdentity(root)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := appendAdoption(Adoption{Version: AdoptionVersion, Action: ActionAdopt, Repo: identity, At: time.Now().UTC()}); err != nil {
-				t.Fatal(err)
-			}
-			exe, err := os.Executable()
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Setenv(testExecutorEnv, "1")
-			writeFile(t, root, OracleName, "\"$STEER_BIN\" check go-test ./p -run ^TestGood$\n")
-			req := StopRequest{Harness: "codex", Session: "deleted-go-test", CWD: root, Timeout: time.Minute, SteerBin: exe}
-			if d := Stop(req); d.Disposition != DispositionAllow {
-				t.Fatalf("initial passing test: %+v", d)
-			}
-			if d := Stop(req); d.Disposition != DispositionAllow {
-				t.Fatalf("cached passing test: %+v", d)
-			}
-			writeFile(t, root, "p/p_test.go", tc.source)
-			writeFile(t, root, OracleName, "\"$STEER_BIN\" check go-test "+tc.args+"\n")
-			d := Stop(req)
-			if d.Disposition != DispositionBlock || d.Run == nil || !d.Run.IntegrationFailure || d.Run.Passed() {
-				t.Fatalf("Stop %+v; want an integration block", d)
-			}
-			if d.Run.Outcome != OutcomePassed || d.Run.ExitCode == nil || *d.Run.ExitCode != 0 || len(d.Run.Missing) != 0 {
-				t.Fatalf("run %+v; want the suite's zero exit and no missing records", d.Run)
-			}
-			records, err := Executions(root)
-			if err != nil || len(records) != 3 || records[1].Outcome != OutcomePassedCached || records[2].Outcome != tc.outcome || records[2].Executor != ExecutorGoTest {
-				t.Fatalf("records %+v err %v; want the original %s Go record", records, err, tc.outcome)
-			}
-			if !strings.Contains(d.Reason, "good ("+tc.outcome+")") || strings.Contains(d.Reason, "does not call") {
-				t.Fatalf("block reason misdescribes the result:\n%s", d.Reason)
-			}
-		})
-	}
-}
-
 // A run that passes its deadline ends the turn with a notice and no block.
 func TestStopFailsOpenOnATimeout(t *testing.T) {
 	root, req := stopRepo(t, map[string]string{"a": "exit 0\n"}, "sleep 30\n")
@@ -635,5 +573,50 @@ func TestStopBlockListsAnUnreachedCheckApartFromFailures(t *testing.T) {
 	}
 	if !strings.Contains(d.Reason, "not reached, because check.sh stopped before them: a. They asserted nothing.") {
 		t.Errorf("reason does not name the unreached check:\n%s", d.Reason)
+	}
+}
+
+// A go-test declaration runs nothing, so whether check.sh passed, failed, or
+// ran an earlier Steer's go-test executor that recorded a pass, the block names
+// it with its script replacement rather than as a check the oracle forgot or
+// never reached, and its record carries the same replacement.
+func TestStopBlockNamesARetiredGoTestDeclaration(t *testing.T) {
+	for name, oracle := range map[string]string{"passing": "", "failing": "exit 1\n",
+		"an earlier executor's pass": "\"$STEER_BIN\" check go-test go-one\n\"$STEER_BIN\" check exec --all\n"} {
+		t.Run(name, func(t *testing.T) {
+			root, req := stopRepo(t, map[string]string{"a": "exit 0\n"}, oracle)
+			m, _ := Load(req.CWD)
+			m.Checks = append(m.Checks, Declaration{ID: "go-one", Kind: KindGoTest, Package: ".", Test: "TestX"})
+			if err := Save(req.CWD, m); err != nil {
+				t.Fatal(err)
+			}
+			d := Stop(req)
+			if d.Disposition != DispositionBlock || d.Run == nil || strings.Contains(strings.Join(d.Run.Missing, ","), "go-one") {
+				t.Fatalf("stop %+v; want a block that lists go-one apart from checks check.sh omitted", d)
+			}
+			for _, want := range []string{"retired go-test binding ran nothing: go-one", GoTestRebind} {
+				if !strings.Contains(d.Reason, want) {
+					t.Errorf("reason lacks %q:\n%s", want, d.Reason)
+				}
+			}
+			for _, unwanted := range []string{"declared checks: go-one", "stopped before them: go-one"} {
+				if strings.Contains(d.Reason, unwanted) {
+					t.Errorf("reason has %q:\n%s", unwanted, d.Reason)
+				}
+			}
+			records, err := Executions(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var reason string
+			for _, r := range records {
+				if r.CheckID == "go-one" {
+					reason = r.Reason
+				}
+			}
+			if reason != RetiredReason("go-one") {
+				t.Errorf("go-one record reason %q; want %q", reason, RetiredReason("go-one"))
+			}
+		})
 	}
 }

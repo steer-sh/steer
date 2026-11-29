@@ -17,9 +17,8 @@ const OracleName = "check.sh"
 // ExecInvocation is the oracle line that runs the managed script checks.
 const ExecInvocation = `"$steer" check exec --all`
 
-// GoSuiteInvocation is the oracle line that runs a root Go module's suite
-// through the adapter.
-const GoSuiteInvocation = `"$steer" check go-test -- ./...`
+// GoSuiteInvocation is the oracle line that runs a root Go module's suite.
+const GoSuiteInvocation = `go test ./...`
 
 const scaffoldHead = `#!/usr/bin/env bash
 # Verification oracle: a Stop hook runs it at each turn end and blocks the turn

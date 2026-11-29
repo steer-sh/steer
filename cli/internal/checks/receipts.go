@@ -253,7 +253,7 @@ func FreshnessOf(root string, d Declaration, history []ValidationRun) Freshness 
 	var f Freshness
 	for i := len(history) - 1; i >= 0; i-- {
 		run := history[i]
-		if run.CheckID != d.ID {
+		if run.CheckID != d.ID || (run.Kind != "" && run.Kind != d.Kind) {
 			continue
 		}
 		if f.Latest == nil {

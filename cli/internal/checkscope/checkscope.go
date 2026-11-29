@@ -103,6 +103,9 @@ func Bind(tierValue, root, checkID string, scopeHarness []harness.ID) (map[strin
 		return nil, fmt.Errorf("no check %q in %s. Declare it with `steer check add %s`",
 			checkID, checks.ManifestPath(root), checkID)
 	}
+	if decl.Kind == checks.KindGoTest {
+		return nil, fmt.Errorf("check %s: %s", checkID, checks.RetiredReason(checkID))
+	}
 	identity, err := checks.RepoIdentity(root)
 	if err != nil {
 		return nil, err

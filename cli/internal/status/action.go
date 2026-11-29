@@ -240,6 +240,8 @@ func artifactStatePhrase(kind tier.Kind, noun, name string, a *cadence.Artifact)
 		// A project reviewed rule that HEAD still holds reads changed, with a Detail, so
 		// an absent reviewed rule is gone from both the working tree and HEAD.
 		switch {
+		case kind == tier.Check && a.Detail != "":
+			return "the " + name + " is declared in " + a.Repo + ", but " + a.Detail
 		case kind == tier.Check:
 			return "the " + name + " is no longer declared in " + a.Repo
 		case kind == tier.Review && a.Scope == "project":

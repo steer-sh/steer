@@ -58,7 +58,8 @@ func TestLatestRunsReportsTheHolderRatherThanTheRefusal(t *testing.T) {
 
 // StateOf joins one repository's declarations, receipts, live executions and
 // oracle runs, and reports a declaration nothing validated as never validated
-// with no execution rather than as a pass.
+// with no execution rather than as a pass. A record of another binding kind
+// under a check's id, or of the retired go-test executor, is no execution of it.
 func TestStateOfJoinsDeclarationsReceiptsAndExecutions(t *testing.T) {
 	root, opts := oracleRepo(t, nil, "")
 	writeCases(t, root, "no-count", goodCase(), defectCase("literal test count"))
@@ -98,5 +99,22 @@ func TestStateOfJoinsDeclarationsReceiptsAndExecutions(t *testing.T) {
 	}
 	if st.Latest == nil || st.Latest.RunID != run.RunID || st.Refused != nil {
 		t.Fatalf("latest run %+v refused %+v; want the run just made", st.Latest, st.Refused)
+	}
+
+	now := time.Now().UTC()
+	old := Execution{Version: ExecutionVersion, Repo: identity, Executor: "go-test", CheckID: "no-count",
+		Kind: KindGoTest, Started: now, Finished: now, Outcome: OutcomePassed}
+	if err := appendExecutions("", identity, []Execution{old}); err != nil {
+		t.Fatal(err)
+	}
+	if st, err = StateOf(root); err != nil || st.Checks[0].Execution == nil || st.Checks[0].Execution.Kind != KindScript {
+		t.Fatalf("no-count execution %+v err %v; want its script execution past a newer go-test record", st.Checks[0].Execution, err)
+	}
+	m.Checks[0] = Declaration{ID: "no-count", Kind: KindGoTest, Package: ".", Test: "TestCount"}
+	if err := Save(root, m); err != nil {
+		t.Fatal(err)
+	}
+	if st, err = StateOf(root); err != nil || st.Checks[0].Execution != nil {
+		t.Fatalf("go-test no-count execution %+v err %v; want none from the retired executor", st.Checks[0].Execution, err)
 	}
 }

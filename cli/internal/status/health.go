@@ -600,6 +600,11 @@ func checkIssues(c CheckTier) []Issue {
 		out = append(out, Issue{Severity: SeverityUnchecked, Title: "Steer could not read this repository's checks",
 			Detail: []string{c.Error}})
 	}
+	for _, row := range c.Checks {
+		if issue, ok := RetiredCheckIssue(row); ok {
+			out = append(out, issue)
+		}
+	}
 	if c.Manifest && !c.Adopted {
 		out = append(out, Issue{Severity: SeverityInfo, Title: "This repository declares checks that this machine has not adopted",
 			Fix: "steer check adopt"})
@@ -612,6 +617,9 @@ func checkIssues(c CheckTier) []Issue {
 			Detail: []string{"For Codex or Pi, use --harness codex or --harness pi."}, Fix: "steer check install --harness claude-code"})
 	}
 	for _, row := range c.Checks {
+		if _, retired := RetiredCheckIssue(row); retired {
+			continue
+		}
 		if row.Validation == ValidationNone {
 			out = append(out, Issue{Severity: SeverityAttention, Title: "The check " + row.ID + " has no passing validation on this machine",
 				Detail: []string{"Nothing here shows it fails on the problem it names, so a passing run proves nothing about it."},

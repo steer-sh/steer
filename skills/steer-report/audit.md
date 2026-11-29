@@ -418,14 +418,16 @@ its measurement conditions:
   with other text, or a check id declared with another binding kind or target;
   `detail` names both, and its window can mix runs of the two checks),
   `absent` (a readable store no longer holds
-  it), `unreadable` (`detail` names why), `unbound` (a legacy record that names
+  it, or a check is still declared with the retired `go-test` binding, which
+  `detail` names), `unreadable` (`detail` names why), `unbound` (a legacy record that names
   no entry), `elsewhere` (a project entry or a check in a repository other than
   the one read) or `unplaced` (a project entry whose record names no
   repository). A review entry is read where the commit gate reads it: the
   global store on disk, the project store at HEAD. **An `absent` fix is not a
   quiet window:** the record measures a fix that is no longer there, so
   put it back with `steer archive restore <id>`, which reinstalls it from the
-  store's archive, or retire the record. `removed` is set on a `present` or
+  store's archive, or retire the record. A retired `go-test` check is still in
+  the manifest and the restore refuses it: run the replacement `detail` names. `removed` is set on a `present` or
   `changed` fix whose store archived a removal of it after the record's split
   (compared in whole seconds): the fix is back, and the window may span a
   period without it. The archive proves a removal was written, not how long the

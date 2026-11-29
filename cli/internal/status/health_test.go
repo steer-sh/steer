@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/steer-sh/steer-cli/internal/checks"
 	"github.com/steer-sh/steer-cli/internal/claude"
 	"github.com/steer-sh/steer-cli/internal/gate/reviewers"
 	"github.com/steer-sh/steer-cli/internal/mods"
@@ -128,6 +129,29 @@ func TestAStaleCheckIsInformationWithItsRepair(t *testing.T) {
 		!strings.Contains(issue.Title, "fmt has an out-of-date validation") ||
 		!strings.Contains(strings.Join(issue.Detail, " "), "detector and executor changed or could not be read") {
 		t.Errorf("issue = %+v", issue)
+	}
+}
+
+// A go-test declaration runs nothing, so it needs attention with its script
+// replacement whether or not this machine adopted the repository, and it is not
+// also named as a check that lacks a validation.
+func TestARetiredGoTestCheckNeedsAttentionWithItsReplacement(t *testing.T) {
+	for _, adopted := range []bool{true, false} {
+		s := healthyFixture()
+		s.Checks = CheckTier{Manifest: true, Adopted: adopted, Runner: []ScopeArming{{Harness: "codex", Scope: "project", Registered: true}},
+			Checks: []CheckRow{{ID: "suite", Kind: checks.KindGoTest, Validation: ValidationNone}}}
+		h := HealthOf(s, availableProbe())
+		var retired []Issue
+		for _, issue := range h.Issues {
+			if strings.Contains(issue.Title, "suite") {
+				retired = append(retired, issue)
+			}
+		}
+		if len(retired) != 1 || retired[0].Severity != SeverityAttention ||
+			retired[0].Fix != "steer check add suite --script <path> --input <test file>" ||
+			!strings.Contains(retired[0].Title, "go-test") {
+			t.Errorf("adopted %v: issues naming suite = %+v; want one attention issue with the script replacement", adopted, retired)
+		}
 	}
 }
 

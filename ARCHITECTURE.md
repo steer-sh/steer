@@ -580,8 +580,14 @@ allow/block labeling remain the author's work.
 `.steer/checks/manifest.json` and their replayable cases under
 `.steer/checks/cases/`; a clone carries the declarations and never the
 authorization to run them. A `script` binding names a repository-relative script.
-A `go-test` binding names a package directory and one top-level test that stays in
-the ordinary suite. The embedded `guide.md`, printed by `steer check guide`, is
+A `go-test` binding is retired: it still loads, so every reader keeps working, but no
+executor runs it, each reader names its script replacement, adoption, `check test`,
+archive restore and fix registration (`checkscope.Bind`) refuse it, the refresh queue
+lists it as `retired-binding`, and `checks.Add` refuses a new one and archives and
+replaces an existing one with a script binding of the same id. A fix registered
+against a check still declared `go-test` reads absent, with that replacement as its
+detail. A passing `check.sh` with one fails integration through the
+run's reason, never `Missing`, so no reader prescribes executor wiring for it. The embedded `guide.md`, printed by `steer check guide`, is
 the authoring contract the bundled skills defer to.
 `checks.Remove` archives the declaration under `.steer/checks/archive/` and drops
 it from the manifest; the detector, the cases and the validation history stay
@@ -591,31 +597,33 @@ Validation replays a check's cases in temporary trees and appends the result to
 `validations.jsonl` under the machine-local evidence root; a validated run is a
 receipt. A receipt binds the detector digest, the cases digest and
 `ExecutorVersion`, a replay-semantics constant rather than the build version, so
-an upgrade does not stale every receipt. A Go detector is the named test plus the
-test-side declarations it statically reaches, written into one generated test
-file, so the code replayed is the code digested. Declared `inputs` cover files
-that analysis cannot track; production code is outside the detector. A snapshot
+an upgrade does not stale every receipt. A detector is the script and its declared
+`inputs`; production code is outside it. A `go-test` declaration has no detector,
+so its old receipts read stale. A snapshot
 case restores a commit pinned under `refs/steer/snapshots/`, overlays the current
-detector and applies a defect patch. Detector overlays, case file writes and Go
-test replacement stay inside the temporary tree, including through symlinks;
+detector and applies a defect patch. Detector overlays and case file writes
+stay inside the temporary tree, including through symlinks;
 a link that escapes the tree makes the case invalid. An incompatible case, an
 unavailable environment or a missing snapshot is an invalid case, never an expected outcome,
 and the previous receipt stays as history. `FreshnessOf` reads a receipt as
 current or stale; stale is a label, and a stale check keeps running.
 
 Execution happens inside `check.sh`. `steer check exec --all` runs the script
-bindings in sequence; `steer check go-test` runs the Go suite once with `-json`,
-keeps its exit status and reads each bound test from that run. Both append
-per-check records to `executions.jsonl`, identified by the parent's
-`STEER_CHECK_*` environment (`execution.go`). `checks.RunOracle` is that parent
+bindings in sequence and appends per-check records to `executions.jsonl`, identified
+by the parent's `STEER_CHECK_*` environment (`execution.go`). The hidden
+`steer check go-test`, which earlier scaffolds call, prints a notice to replace it
+with `go test`, fails while the manifest declares a `go-test` check, and otherwise
+runs `go test` with its arguments and exit status; it records nothing. `checks.RunOracle` is that parent
 for `check run`, adoption and Stop. It takes a non-waiting per-repository OS
 lock, runs `bash check.sh` from the root under one deadline and appends one
 aggregate record to `runs.jsonl`. A declared check with no record under the run
-ID gets a `not-executed` record, and a passing `check.sh` that omitted one is an
+ID gets a `not-executed` record (for a `go-test` declaration, one naming its
+replacement), and a passing `check.sh` that omitted one is an
 integration failure rather than a failed assertion. A zero-exit oracle also fails
-integration when a declared check reports a nonpassing result, including an
-unavailable or skipped Go test; cached passes satisfy the declaration. The
-original executor record and suite exit status stay intact. A run the lock refused
+integration when a declared check reports a nonpassing result. Records an earlier
+Steer's `go-test` executor wrote stay readable, and neither a run nor a status
+reading counts one: `RunOracle` skips one under its run ID, and `LatestExecutions`
+keeps each check's newest record of its own binding kind without them. A run the lock refused
 records `concurrent_with` and executes nothing. `STEER_CHECK_EVIDENCE_DIR`
 isolates the execution and run records of adoption; receipts ignore it.
 

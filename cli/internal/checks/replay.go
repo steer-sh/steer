@@ -69,23 +69,17 @@ func (f FileDigest) digestLine() string {
 }
 
 // Detector is the tracked inputs of a check and one digest over all of them.
-// Decls holds a go-test binding's tracked declarations; Unresolved names what
-// its analysis saw but could not track, so the digest does not cover it.
 type Detector struct {
-	Digest     string       `json:"digest"`
-	Files      []FileDigest `json:"files"`
-	Decls      []DeclDigest `json:"decls,omitempty"`
-	Unresolved []string     `json:"unresolved,omitempty"`
+	Digest string       `json:"digest"`
+	Files  []FileDigest `json:"files"`
 }
 
 // Causes of an invalid case, where replay can tell them apart.
 const (
 	// CauseIncompatible is a case that no longer fits the current detector,
-	// such as a patch that does not apply or code that does not build with
-	// the detector. The case needs to be authored again.
+	// such as a patch that does not apply. The case needs to be authored again.
 	CauseIncompatible = "incompatible-case"
-	// CauseEnvironment is a replay host that lacks a tool, module or
-	// toolchain the case needs.
+	// CauseEnvironment is a replay host that lacks a tool the case needs.
 	CauseEnvironment = "environment-unavailable"
 	// CauseSnapshotUnavailable is a snapshot commit the repository does not
 	// hold.
@@ -132,11 +126,11 @@ func inputDigests(root, id string, paths []string) ([]FileDigest, error) {
 }
 
 // DetectorOf digests the tracked inputs of a check as they are now in the
-// repository rooted at root. A missing input is an error.
+// repository rooted at root. A missing input and a go-test declaration are
+// errors.
 func DetectorOf(root string, d Declaration) (Detector, error) {
 	if d.Kind == KindGoTest {
-		det, _, err := goDetectorOf(root, d)
-		return det, err
+		return Detector{}, fmt.Errorf("check %s: %s", d.ID, RetiredReason(d.ID))
 	}
 	files, err := inputDigests(root, d.ID, append([]string{d.Script}, d.Inputs...))
 	if err != nil {
@@ -149,7 +143,7 @@ func DetectorOf(root string, d Declaration) (Detector, error) {
 	return Detector{Digest: hex.EncodeToString(all.Sum(nil)), Files: files}, nil
 }
 
-// caseRunner is what one binding kind adds to a case tree and how it runs there.
+// caseRunner is what a binding adds to a case tree and how it runs there.
 type caseRunner struct {
 	// detector lists the repository files install copies into the tree.
 	detector []string
@@ -166,30 +160,15 @@ type caseRunner struct {
 // tree and index are only read. An error means no case could run, such as a
 // missing detector input.
 func Replay(root string, d Declaration, cases CaseFile) (Detector, []CaseResult, error) {
-	bash, bashErr := exec.LookPath("bash")
-	var det Detector
-	var runner caseRunner
-	switch d.Kind {
-	case KindGoTest:
-		var gd goDetector
-		var err error
-		det, gd, err = goDetectorOf(root, d)
-		if err != nil {
-			return Detector{}, nil, err
-		}
-		if runner, err = goRunner(root, d, gd); err != nil {
-			return det, nil, err
-		}
-	default:
-		var err error
-		if det, err = DetectorOf(root, d); err != nil {
-			return Detector{}, nil, err
-		}
-		if bashErr != nil {
-			return det, nil, fmt.Errorf("replay needs bash: %w", bashErr)
-		}
-		runner = scriptRunner(root, bash, d)
+	det, err := DetectorOf(root, d)
+	if err != nil {
+		return Detector{}, nil, err
 	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		return det, nil, fmt.Errorf("replay needs bash: %w", err)
+	}
+	runner := scriptRunner(root, bash, d)
 	results := make([]CaseResult, 0, len(cases.Cases))
 	for _, c := range cases.Cases {
 		results = append(results, replayCase(root, bash, runner, c))
@@ -217,7 +196,7 @@ func scriptRunner(root, bash string, d Declaration) caseRunner {
 			// The tree holds the copy that runs, and copyFile keeps its mode,
 			// so the shebang decision is made against the copy.
 			name, args := scriptCommand(bash, tree, d.Script)
-			code, out, timedOut, err := runCommand(tree, nil, name, args...)
+			code, out, timedOut, err := runCommand(tree, name, args...)
 			if timedOut {
 				return fmt.Sprintf("the check exceeded %s", CaseTimeout)
 			}
@@ -352,9 +331,6 @@ func replayCase(root, bash string, runner caseRunner, c Case) CaseResult {
 		}
 	}
 	if c.Setup != "" {
-		if bash == "" {
-			return invalid("setup needs bash")
-		}
 		code, out, timedOut, err := runBash(tree, bash, "-euo", "pipefail", "-c", c.Setup)
 		switch {
 		case timedOut:
@@ -378,20 +354,17 @@ func replayCase(root, bash string, runner caseRunner, c Case) CaseResult {
 // runBash runs bash with args in dir under CaseTimeout and returns its exit
 // code and combined output, capped at outputCap.
 func runBash(dir, bash string, args ...string) (code int, out []byte, timedOut bool, err error) {
-	return runCommand(dir, nil, bash, args...)
+	return runCommand(dir, bash, args...)
 }
 
-// runCommand runs name with args in dir under CaseTimeout, with env added to
-// the inherited environment, and returns its exit code and combined output.
-func runCommand(dir string, env []string, name string, args ...string) (code int, out []byte, timedOut bool, err error) {
+// runCommand runs name with args in dir under CaseTimeout and returns its exit
+// code and combined output.
+func runCommand(dir, name string, args ...string) (code int, out []byte, timedOut bool, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), CaseTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
 	cmd.Stdin = nil
-	if env != nil {
-		cmd.Env = append(os.Environ(), env...)
-	}
 	procgroup.Set(cmd)
 	buf := &cappedBuffer{limit: outputCap}
 	cmd.Stdout, cmd.Stderr = buf, buf

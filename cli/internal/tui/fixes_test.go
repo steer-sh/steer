@@ -406,7 +406,8 @@ func TestEachTierNamesItsOwnState(t *testing.T) {
 
 // The repository row authorizes the whole repository and says it runs check.sh;
 // a check row replays that one check. An adopted repository offers nothing to
-// authorize, and while an action runs no row starts another.
+// authorize, while an action runs no row starts another, and a retired check
+// row names its replacement and offers no replay.
 func TestCheckActionsNameTheirScopeAndRunOneAtATime(t *testing.T) {
 	m := fixesModel(false)
 	selectKind(t, m, fixRepo)
@@ -432,6 +433,20 @@ func TestCheckActionsNameTheirScopeAndRunOneAtATime(t *testing.T) {
 	selectKind(t, m, fixRepo)
 	if _, cmd := m.fixesKey(tea.KeyMsg{Type: tea.KeyEnter}); cmd != nil || m.fixesLegend() != "" {
 		t.Error("an adopted repository offers to be authorized again")
+	}
+
+	m = fixesModel(false)
+	m.snap.Checks.Checks[0].Kind = checks.KindGoTest
+	selectKind(t, m, fixCheck)
+	row := m.fixRows()[m.cursor[panelFixes]]
+	if !row.attention || !strings.Contains(row.state, "steer check add no-count --script") {
+		t.Errorf("a retired check row reads %+v; want attention and its replacement", row)
+	}
+	if got := m.fixesLegend(); strings.Contains(got, "test this one check") {
+		t.Errorf("a retired check row offers %q", got)
+	}
+	if _, cmd := m.fixesKey(tea.KeyMsg{Type: tea.KeyEnter}); cmd != nil {
+		t.Error("enter on a retired check row started a replay")
 	}
 }
 

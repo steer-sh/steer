@@ -238,6 +238,11 @@ func RunOracle(root string, opts RunOptions) (OracleRun, []Execution, error) {
 	nonpassing := map[string][]string{}
 	for _, e := range all {
 		if e.RunID == run.RunID {
+			// The oracle writes its own records after this loop, so a go-test
+			// record here comes from an earlier Steer and counts for nothing.
+			if retiredExecutor(e) {
+				continue
+			}
 			records = append(records, e)
 			reported[e.CheckID] = true
 			if !e.Passed() {
@@ -250,7 +255,11 @@ func RunOracle(root string, opts RunOptions) (OracleRun, []Execution, error) {
 		if reported[d.ID] {
 			continue
 		}
-		run.Missing = append(run.Missing, d.ID)
+		if d.Kind == KindGoTest {
+			nonpassing[d.ID] = append(nonpassing[d.ID], d.ID+" (retired go-test binding)")
+		} else {
+			run.Missing = append(run.Missing, d.ID)
+		}
 		rec := Execution{
 			Version:      ExecutionVersion,
 			RunID:        run.RunID,
@@ -267,6 +276,9 @@ func RunOracle(root string, opts RunOptions) (OracleRun, []Execution, error) {
 			Outcome:      OutcomeNotExecuted,
 			Reason:       unreportedReason(run.Outcome),
 			SteerVersion: version.Version,
+		}
+		if d.Kind == KindGoTest {
+			rec.Reason = RetiredReason(d.ID)
 		}
 		if det, err := DetectorOf(root, d); err == nil {
 			rec.DetectorDigest = det.Digest

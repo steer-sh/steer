@@ -37,6 +37,19 @@ func StaleCheckIssue(row CheckRow) (Issue, bool) {
 		Fix: "steer check test " + row.ID}, true
 }
 
+// RetiredCheckIssue is the attention issue for a check declared with the go-test
+// binding, which no executor runs.
+func RetiredCheckIssue(row CheckRow) (Issue, bool) {
+	if row.Kind != checks.KindGoTest {
+		return Issue{}, false
+	}
+	return Issue{Severity: SeverityAttention,
+		Title: "The check " + row.ID + " uses the retired go-test binding, so it never runs",
+		Detail: []string{"Write a script that runs its test and bind it as a script check, which replaces the declaration. " +
+			"See steer check guide."},
+		Fix: strings.ReplaceAll(checks.GoTestRebind, "<id>", row.ID)}, true
+}
+
 // ValidationNone is a declared check this machine never replayed. The other two
 // states are checks.FreshCurrent and checks.FreshStale.
 const ValidationNone = checks.FreshNone
