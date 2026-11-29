@@ -789,7 +789,7 @@ For each accepted review candidate:
 
 2. **Install the fix** through its tier's workflow, and verify it fires on the real case:
 
-   Follow the tier's section in the routing guide. For a repository check, the defect case reproduces the real finding. For a guard, `steer fixture mine --diff <diff_file>` reconstructs candidate cases from the reviewed diff. A commit round's `diff_file` is on its ledger row; a branch review's is on its row in `~/.steer/state/branch-review/reviews.<host>.jsonl`, keyed by the `review_id` its chain `branch:<review_id>` names. Pass the bare name: `fixture mine` finds either kind. Step 3 accepts a check-tier record only once the check is validated, the repository adopted, and its Stop runner registered; `steer check list` shows all three.
+   Follow the tier's section in the routing guide. For a repository check, the defect case reproduces the real finding. For a guard, `steer fixture mine --diff <diff_file>` reconstructs candidate cases from the reviewed diff. A commit round's `diff_file` is on its ledger row; a branch review's is on its row in `~/.steer/state/branch-review/reviews.<host>.jsonl`, which the dump's chain header matches by its date and repository (`ts`, `repo`); the dump prints no review ID. Pass the bare name: `fixture mine` finds either kind. Step 3 accepts a check-tier record only once the check is validated, the repository adopted, and its Stop runner registered; `steer check list` shows all three.
 
 3. **Register it**, after the fix is in:
 
