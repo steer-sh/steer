@@ -503,7 +503,7 @@ func ScoreRecord(record Record, ev EvidenceSet) (map[string]any, error) {
 	if err := requireChainCorpus(record); err != nil {
 		return nil, err
 	}
-	chains := ev.Chains
+	chains := ev.chainsOf(record)
 	pattern, err := compilePattern(str(record["match"]))
 	if err != nil {
 		return nil, err
@@ -586,8 +586,10 @@ func scoredRow(record Record, w scoredWindows) map[string]any {
 // EvidenceSet is every corpus a scoring pass may read, gathered once by the caller. Each
 // engine takes the whole struct and reads the part its corpus is counted over.
 type EvidenceSet struct {
-	// Chains is the commit-review corpus, segmented.
-	Chains []Chain
+	// Chains is the commit-review corpus, segmented. BranchChains is the branch
+	// reviews, one chain each, which a branch-findings record alone is counted over.
+	Chains       []Chain
+	BranchChains []Chain
 	// Sessions is the transcript-friction corpus: normalized root-session snapshots.
 	Sessions []SessionUnit
 	// Firings is the guard audit stream less the rows an exclusion retires;
@@ -606,6 +608,15 @@ type EvidenceSet struct {
 	FixtureReceipts    map[FixtureKey]FixtureReceipt
 	FixtureHost        string
 	FixtureProjectRoot string
+}
+
+// chainsOf is the chains a chain-engine record is counted over: the branch reviews
+// for a branch-findings record, the commit chains for every other corpus.
+func (ev EvidenceSet) chainsOf(record Record) []Chain {
+	if CorpusOf(record) == CorpusBranchFindings {
+		return ev.BranchChains
+	}
+	return ev.Chains
 }
 
 // ScoreWith scores one record through the engine its corpus names.

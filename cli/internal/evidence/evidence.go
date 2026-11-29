@@ -32,7 +32,7 @@ type Options struct {
 	Rebuild bool
 }
 
-// Gather reads the chain corpus, the session corpus, the guard audit stream and the
+// Gather reads the commit and branch chain corpora, the session corpus, the guard audit stream and the
 // check execution stream. Every
 // source fails soft: a missing corpus yields an empty section, never an error.
 func Gather(opts Options) mine.EvidenceSet {
@@ -40,6 +40,7 @@ func Gather(opts Options) mine.EvidenceSet {
 
 	rows, _ := mine.LoadRows(opts.GateStateDir, opts.Ledger)
 	ev.Chains = mine.BuildChains(rows, false)
+	ev.BranchChains, _ = mine.LoadBranchChains(opts.GateStateDir, opts.Ledger)
 
 	dir := sessions.StateDir()
 	if opts.Rebuild {

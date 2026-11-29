@@ -60,12 +60,7 @@ func Score(w io.Writer, stateDir string, o ScoreOpts) error {
 		fmt.Fprintln(w, "# no interventions recorded yet")
 		return nil
 	}
-	chains, err := corpusChains(stateDir, o.Ledger, CorpusReviewFindings, false)
-	if err != nil {
-		return err
-	}
 	ev := EvidenceSet{
-		Chains:       chains,
 		Sessions:     o.Sessions,
 		Firings:      o.Firings,
 		AuditPresent: o.AuditPresent,
@@ -76,10 +71,12 @@ func Score(w io.Writer, stateDir string, o ScoreOpts) error {
 		FixtureHost:        o.FixtureHost,
 		FixtureProjectRoot: o.FixtureProjectRoot,
 	}
+	// The branch store is read only when a branch-findings record is scored, and the
+	// commit ledger only when a record of any other corpus is, so an unreadable store
+	// of one fails no record of the other.
+	var commitLoaded, branchLoaded bool
 	results := make([]map[string]any, 0, len(records))
 	var unscored []string
-	var branchChains []Chain
-	branchLoaded := false
 	for _, r := range records {
 		// A record from a corpus no engine reads is carried unscored. Naming one by
 		// --id is an error, because the caller asked for a verdict nothing can give.
@@ -90,18 +87,19 @@ func Score(w io.Writer, stateDir string, o ScoreOpts) error {
 			unscored = append(unscored, str(r["id"]))
 			continue
 		}
-		rev := ev
-		if CorpusOf(r) == CorpusBranchFindings {
-			// The branch store is read only for a record counted over it.
-			if !branchLoaded {
-				if branchChains, err = corpusChains(stateDir, o.Ledger, CorpusBranchFindings, false); err != nil {
-					return err
-				}
-				branchLoaded = true
-			}
-			rev.Chains = branchChains
+		var err error
+		switch {
+		case CorpusOf(r) == CorpusBranchFindings && !branchLoaded:
+			ev.BranchChains, err = corpusChains(stateDir, o.Ledger, CorpusBranchFindings, false)
+			branchLoaded = true
+		case CorpusOf(r) != CorpusBranchFindings && !commitLoaded:
+			ev.Chains, err = corpusChains(stateDir, o.Ledger, CorpusReviewFindings, false)
+			commitLoaded = true
 		}
-		res, err := ScoreWith(r, rev)
+		if err != nil {
+			return err
+		}
+		res, err := ScoreWith(r, ev)
 		if err != nil {
 			return err
 		}

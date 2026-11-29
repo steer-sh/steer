@@ -224,21 +224,27 @@ func TestEachChainCorpusCountsItsOwnChains(t *testing.T) {
 	}
 }
 
-// TestScoreReadsTheBranchStoreForABranchRecordAlone checks that an unreadable branch
-// review store fails scoring a branch-findings record and leaves a review-findings
-// record scorable.
-func TestScoreReadsTheBranchStoreForABranchRecordAlone(t *testing.T) {
-	branch := installedAt("branch-fix", "handle", 4000)
-	branch["corpus"], branch["unit"] = CorpusBranchFindings, UnitBranch
-	dir := findingsDir(t, []Record{installedAt("commit-fix", "handle", 4000), branch},
-		[]map[string]any{c("the commit leaks a handle")})
-	if err := os.MkdirAll(filepath.Join(dir, branchreview.Component, "reviews.h1.jsonl"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := Score(io.Discard, dir, ScoreOpts{ID: "commit-fix", JSON: true}); err != nil {
-		t.Errorf("a review-findings record reads no branch store: %v", err)
-	}
-	if err := Score(io.Discard, dir, ScoreOpts{ID: "branch-fix", JSON: true}); err == nil {
-		t.Error("a branch-findings record must fail over a branch store it cannot read")
+// TestScoreReadsEachChainStoreForItsOwnRecordsAlone checks that an unreadable chain
+// store fails scoring a record counted over it and leaves a record counted over the
+// other store scorable: the branch store for a branch-findings record, the commit
+// ledger for a review-findings record.
+func TestScoreReadsEachChainStoreForItsOwnRecordsAlone(t *testing.T) {
+	for _, tc := range []struct{ unreadable, fails, scores string }{
+		{filepath.Join(branchreview.Component, "reviews.h1.jsonl"), "branch-fix", "commit-fix"},
+		{"adjudication.h2.jsonl", "commit-fix", "branch-fix"},
+	} {
+		branch := installedAt("branch-fix", "handle", 4000)
+		branch["corpus"], branch["unit"] = CorpusBranchFindings, UnitBranch
+		dir := findingsDir(t, []Record{installedAt("commit-fix", "handle", 4000), branch},
+			[]map[string]any{c("the commit leaks a handle")})
+		if err := os.MkdirAll(filepath.Join(dir, tc.unreadable), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := Score(io.Discard, dir, ScoreOpts{ID: tc.scores, JSON: true}); err != nil {
+			t.Errorf("unreadable %s: %s reads no such store: %v", tc.unreadable, tc.scores, err)
+		}
+		if err := Score(io.Discard, dir, ScoreOpts{ID: tc.fails, JSON: true}); err == nil {
+			t.Errorf("unreadable %s: %s must fail over a store it cannot read", tc.unreadable, tc.fails)
+		}
 	}
 }

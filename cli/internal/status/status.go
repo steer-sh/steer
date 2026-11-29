@@ -504,6 +504,9 @@ func Collect(opts Options) (*SystemStatus, error) {
 		rows, _ := mine.LoadRows(opts.GateStateDir, opts.Ledger)
 		ev.Chains = mine.BuildChains(rows, false)
 	}
+	if ev.BranchChains == nil {
+		ev.BranchChains, _ = mine.LoadBranchChains(opts.GateStateDir, opts.Ledger)
+	}
 	chains := ev.Chains
 
 	s.Interventions = scoreInventory(records, ev,

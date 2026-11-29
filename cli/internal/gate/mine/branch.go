@@ -71,8 +71,9 @@ func LoadReviewRows(stateDir, ledger string) ([]gate.Row, error) {
 // BuildChains makes of LoadReviewRows that LoadRows lacks, since a branch row is
 // placed by its own chain_id and shares no reply with a commit row. A named ledger
 // reads none. A reader that counts candidates beside a commit corpus it already
-// holds adds these. corpusChains reads them for a branch-findings record alone, for
-// the writers' baselines, match, evidence backfill and steer fix score.
+// holds adds these. A branch-findings record alone is counted over them: corpusChains
+// reads them for the writers' baselines, match, evidence backfill and steer fix
+// score, and EvidenceSet.BranchChains carries them to every other scoring reader.
 func LoadBranchChains(stateDir, ledger string) ([]Chain, error) {
 	if ledger != "" {
 		return nil, nil
