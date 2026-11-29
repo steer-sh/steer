@@ -6,9 +6,9 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/steer-sh/steer-cli/internal/builtinguard"
 	"github.com/steer-sh/steer-cli/internal/config"
 	"github.com/steer-sh/steer-cli/internal/gate/reviewers"
-	"github.com/steer-sh/steer-cli/internal/protection"
 	"github.com/steer-sh/steer-cli/internal/settings"
 	"github.com/steer-sh/steer-cli/internal/steerpath"
 	"github.com/steer-sh/steer-cli/internal/styles"
@@ -110,9 +110,9 @@ changes the instrument the ledger stamps on every later review row.`,
 		}
 		if next == file {
 			utils.Info(fmt.Sprintf("%s is already %s.", f.Name, settings.StoredLabel(value)))
-			if f.Name == protection.SettingKey {
+			if b, ok := builtinFor(f.Name); ok {
 				// A write whose guard change failed is retried by setting it again.
-				applyProtectionSetting(next)
+				applyBuiltinSetting(b, next)
 			}
 			return nil
 		}
@@ -140,8 +140,8 @@ changes the instrument the ledger stamps on every later review row.`,
 			// written is not the one that runs until that registration is stripped.
 			reportPinnedRegistrations()
 		}
-		if f.Name == protection.SettingKey {
-			applyProtectionSetting(next)
+		if b, ok := builtinFor(f.Name); ok {
+			applyBuiltinSetting(b, next)
 		}
 		if f.Name == "reviewer.timeout" {
 			// The engine reads the new value on the next firing; the harness's own
@@ -159,28 +159,28 @@ changes the instrument the ledger stamps on every later review row.`,
 	},
 }
 
-// applyProtectionSetting installs or removes the global self-protection guard to
-// match the value just written, in the harnesses Steer is set up in.
-func applyProtectionSetting(next config.Config) {
+// applyBuiltinSetting installs or removes a built-in guard to match the value
+// just written, in the harnesses Steer is set up in.
+func applyBuiltinSetting(b builtinSetting, next config.Config) {
 	targets, err := protectionTargets()
 	if err != nil {
 		utils.Warning("The guard was not changed: " + err.Error() + "; steer bin install applies the setting.")
 		return
 	}
-	enabled := protection.Enabled(next)
+	enabled := b.enabled(next)
 	if len(targets) == 0 {
 		if enabled {
-			utils.Info("No agent has Steer set up yet; self-protection is installed once one does (steer bin install).")
+			utils.Info("No agent has Steer set up yet; Steer's " + b.guard.Label + " is installed once one does (steer bin install).")
 		}
 		return
 	}
-	change, err := protection.Reconcile(enabled, targets, protection.Options{})
+	change, err := b.guard.Reconcile(enabled, targets, builtinguard.Options{})
 	if err != nil {
 		utils.Warning("The guard was not changed: " + err.Error())
 		return
 	}
 	r := &installReport{out: os.Stdout}
-	reportProtectionChange(r, change, targets)
+	reportBuiltinChange(r, b, change, targets)
 }
 
 // previewReviewer resolves the reviewer the pending change would run, so its warnings

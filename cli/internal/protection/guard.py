@@ -20,6 +20,8 @@ import re
 import shlex
 import sys
 
+# steer: shell helpers
+
 SELF_NAME = "steer-self-protection"
 SETTING_KEY = "protection.self"
 # Settings only the user changes: the guard's own, and the before-PR review gate's.
@@ -604,36 +606,6 @@ def names_self(identifier, self_path, cwd):
     return canonicalize_path(cleaned, cwd) == self_path
 
 
-def command_words(command_text):
-    """Split a command into words; each run of unquoted shell punctuation is its own word."""
-    lexer = shlex.shlex(command_text, posix=True, punctuation_chars=True)
-    lexer.whitespace_split = True
-    lexer.commenters = ""
-    try:
-        return list(lexer)
-    except ValueError:
-        return re.findall(r"[;&|()<>]+|[^\s;&|()<>]+", command_text)
-
-
-def is_shell_punctuation(word):
-    return bool(word) and set(word) <= set(";&|()<>")
-
-
-def is_redirection(word):
-    return is_shell_punctuation(word) and ("<" in word or ">" in word)
-
-
-def skip_redirections(words, idx):
-    while idx < len(words):
-        if is_redirection(words[idx]):
-            idx += 2
-        elif words[idx].isdigit() and idx + 1 < len(words) and is_redirection(words[idx + 1]):
-            idx += 3
-        else:
-            break
-    return idx
-
-
 # The root flag that runs steer as if it started in another directory.
 WORKDIR_FLAGS = ("-C", "--directory")
 
@@ -686,42 +658,6 @@ WRITES_EVERY_OPERAND = {"rm", "rmdir", "unlink", "mv", "chmod", "chown", "trunca
 WRITES_LAST_OPERAND = {"cp", "install", "ln"}
 # Commands that take a directory's contents with it; rmdir removes only an empty one.
 REMOVES_TREES = {"rm", "mv"}
-# Words that run the command after them.
-COMMAND_PREFIXES = {"sudo", "command", "env", "nohup", "time", "exec", "builtin"}
-
-
-def scan_words(command_text):
-    """Split a command into words that keep their quotes, so a quoted ">" or ";"
-    stays an argument; each run of unquoted shell punctuation is its own word."""
-    lexer = shlex.shlex(command_text, posix=False, punctuation_chars=True)
-    lexer.whitespace_split = True
-    lexer.commenters = ""
-    try:
-        return list(lexer)
-    except ValueError:
-        return re.findall(r"[;&|()<>]+|[^\s;&|()<>]+", command_text)
-
-
-def unquote(word):
-    if len(word) >= 2 and word[0] == word[-1] and word[0] in "'\"":
-        return word[1:-1]
-    return word
-
-
-def command_segments(words):
-    """Split scanned words into simple commands at each unquoted separator."""
-    segment = []
-    for word in words:
-        if is_shell_punctuation(word) and not is_redirection(word):
-            if segment:
-                yield segment
-            segment = []
-        else:
-            segment.append(word)
-    if segment:
-        yield segment
-
-
 def written_paths(segment):
     """The paths one simple command writes, and whether it removes trees: its
     output redirections and the operands its command writes. A file it only
@@ -739,12 +675,7 @@ def written_paths(segment):
         operands.append(unquote(word))
         idx += 1
 
-    while operands and ("=" in operands[0] and not operands[0].startswith("-")):
-        operands = operands[1:]
-    while operands and os.path.basename(operands[0]) in COMMAND_PREFIXES:
-        operands = operands[1:]
-        while operands and (operands[0].startswith("-") or "=" in operands[0]):
-            operands = operands[1:]
+    operands = strip_command_prefix(operands)
     if not operands:
         return paths, False
 

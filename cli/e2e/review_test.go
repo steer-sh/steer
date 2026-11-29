@@ -292,3 +292,36 @@ func TestReviewCoveredAnswersFromTheSettingsAndTheStore(t *testing.T) {
 	s.Git("commit", "-q", "-m", "more")
 	want("after another commit", "not-covered", true)
 }
+
+// TestBeforePRGateHoldsAPullRequestUntilABranchReview turns the before-PR gate on in
+// a Claude Code setup with the executable placed: the global master then denies gh
+// pr create, naming the steer-review skill, until a clean branch review covers HEAD,
+// and turning the setting off removes the gate.
+//
+// pins existing behaviour
+func TestBeforePRGateHoldsAPullRequestUntilABranchReview(t *testing.T) {
+	t.Parallel()
+	s := branchSandbox(t)
+	s.MustSteer("commit-gate", "install", "--harness", "claude-code", "--scope", "global")
+	s.MustSteer("bin", "install")
+	s.MustSteer("config", "set", "branch_reviewer.before_pr_min_commits", "1")
+	if out := s.MustSteer("config", "set", "branch_reviewer.before_pr", "on").Output(); !strings.Contains(out, "Installed Steer's before-PR review gate") {
+		t.Fatalf("turning the gate on did not install it:\n%s", out)
+	}
+	master := filepath.Join(s.Home, ".steer", "hooks", "steer-hooks.py")
+	decision, reason := s.FireMasterAt(master, "gh pr create --base main --fill")
+	if decision != "deny" || !strings.Contains(reason, "steer-review skill") || !strings.Contains(reason, "since main") {
+		t.Fatalf("gh pr create before a review: decision %q, reason:\n%s", decision, reason)
+	}
+	s.Script("clean")
+	if out := s.reviewBranch(); out["phase"] != "clean" {
+		t.Fatalf("review branch = %v, want clean", out)
+	}
+	if decision, reason := s.FireMasterAt(master, "gh pr create --base main --fill"); decision != "" {
+		t.Fatalf("gh pr create after a clean review: decision %q, reason:\n%s", decision, reason)
+	}
+	s.MustSteer("config", "set", "branch_reviewer.before_pr", "off")
+	if fileExists(filepath.Join(s.Home, ".steer", "hooks", "steer-before-pr-review.py")) {
+		t.Error("the gate is still installed after the user turned it off")
+	}
+}

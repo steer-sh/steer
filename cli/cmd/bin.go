@@ -53,7 +53,9 @@ config is stranded the moment the file it names moves.
 
 It installs or updates Steer's self-protection guard in the global store, for
 the agents a global Steer registration already covers, unless
-"steer config set protection.self off" turned it off; then it removes it.
+"steer config set protection.self off" turned it off; then it removes it. It
+installs the before-PR review gate the same way while
+"steer config set branch_reviewer.before_pr on" turns it on.
 
 A guard master embeds the runtime it was built with, so install then rebuilds a
 global master whose runtime differs from this binary's. A project master is
@@ -127,7 +129,7 @@ func lockInstall() (release func(), held bool, err error) {
 }
 
 // installStable places the running binary at the stable executable, repoints every
-// Steer-owned registration at it, brings self-protection in line with its setting
+// Steer-owned registration at it, brings each built-in guard in line with its setting
 // and rebuilds a stale global master. When the
 // executable already exists the binary is placed last, so an install that stops
 // early leaves the hooks on their old build and the next one repeats all of it.
@@ -157,7 +159,7 @@ func installStable(r *installReport, verifyLater func(scope string)) error {
 	}
 	// A guard it installs rebuilds the global master with this binary's runtime, so
 	// it runs before the stale-master pass, which then finds that master current.
-	reconcileProtection(r, verifyLater)
+	reconcileBuiltins(r, verifyLater)
 	if err := rebuildStaleMasters(r, verifyLater); err != nil {
 		return err
 	}

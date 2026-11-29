@@ -575,12 +575,16 @@ def steer_cli():
 
 def steer_block_footer(hook_name, firing_id):
     """Name the hook and the firing, tell the agent how to contest the block,
-    and name the removal command as the user's decision."""
+    and name the removal command as the user's decision. A built-in guard
+    stamped unaudited names no firing and offers no contest."""
     meta = STEER_HOOK_META.get(hook_name, {})
     hook_name = meta.get("hook_name", hook_name)
     source = meta.get("source", "")
     cli = steer_cli()
     footer = "\n\n— steer hook: " + hook_name
+    # A guard Steer ships whose blocks stay out of the firing audit offers no contest.
+    if source == "steer" and meta.get("audited") == "false":
+        firing_id = ""
     if firing_id:
         footer += " · firing: " + firing_id
         footer += ("\nIf this block is wrong for this task, record why: " + cli
