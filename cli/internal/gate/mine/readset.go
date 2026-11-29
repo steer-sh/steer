@@ -127,11 +127,25 @@ func MarkFindingsRead(stateDir string) (map[string]int, error) {
 	return taken, nil
 }
 
+// coveredChains are the chains a class of corpus may cover: the branch reviews for
+// branch-findings, read without the commit ledger, and every review chain otherwise.
+func coveredChains(stateDir, corpus string) ([]Chain, error) {
+	if !coversChannel(corpus, ChannelCommit) {
+		return LoadBranchChains(stateDir, "")
+	}
+	rows, err := LoadReviewRows(stateDir, "")
+	if err != nil {
+		return nil, err
+	}
+	return BuildChains(rows, false), nil
+}
+
 // forgetRead drops every finding a retiring class's regex matches from the read
 // set and from the pending set a later mark would take, so a finding the class
 // stops covering reads as new. The caller holds the inventory lock.
 func forgetRead(stateDir string, record Record) error {
-	if CorpusOf(record) != CorpusReviewFindings || UnitOf(record) != UnitChain {
+	corpus := decidingCorpus(record)
+	if corpus == "" {
 		return nil
 	}
 	pattern, err := compilePattern(str(record["match"]))
@@ -149,12 +163,12 @@ func forgetRead(stateDir string, record Record) error {
 		return nil
 	}
 	kind := RecordKindFilter(record)
-	rows, err := LoadReviewRows(stateDir, "")
+	chains, err := coveredChains(stateDir, corpus)
 	if err != nil {
 		return err
 	}
 	changed := make([]bool, len(paths))
-	for _, ch := range BuildChains(rows, false) {
+	for _, ch := range chains {
 		for _, f := range ch.Findings {
 			if !KindFilter(f, kind) || !pattern.MatchString(f.Text) {
 				continue

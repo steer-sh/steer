@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -29,6 +30,12 @@ func branchFindingsDir(t *testing.T, records []Record, text string) string {
 func installedAt(id, match string, ts int) Record {
 	r := reviewRecord(id, match, "defect", "active")
 	r["installed_ts"] = ts
+	return r
+}
+
+// branchClass moves r into the branch-findings corpus.
+func branchClass(r Record) Record {
+	r["corpus"], r["unit"] = CorpusBranchFindings, UnitBranch
 	return r
 }
 
@@ -115,6 +122,7 @@ func TestUndecidedBranchFindingCoverage(t *testing.T) {
 		"a class scoped after the review covers it":             {[]Record{scopedLater(installedAt("fix", "handle", 4000), 9000)}, ""},
 		"a class scoped to its repository shows it as caught":   {[]Record{scopedTo(installedAt("fix", "handle", 4000), "app")}, caught},
 		"a rejected class covers it":                            {[]Record{rejected}, ""},
+		"a branch class installed before it covers it":          {[]Record{branchClass(installedAt("fix", "handle", 4000))}, ""},
 	} {
 		out := findingsOut(t, branchFindingsDir(t, tc.records, "the branch leaks a handle"),
 			FindingsOpts{Kind: "accepted", Undecided: true})
@@ -233,8 +241,7 @@ func TestScoreReadsEachChainStoreForItsOwnRecordsAlone(t *testing.T) {
 		{filepath.Join(branchreview.Component, "reviews.h1.jsonl"), "branch-fix", "commit-fix"},
 		{"adjudication.h2.jsonl", "commit-fix", "branch-fix"},
 	} {
-		branch := installedAt("branch-fix", "handle", 4000)
-		branch["corpus"], branch["unit"] = CorpusBranchFindings, UnitBranch
+		branch := branchClass(installedAt("branch-fix", "handle", 4000))
 		dir := findingsDir(t, []Record{installedAt("commit-fix", "handle", 4000), branch},
 			[]map[string]any{c("the commit leaks a handle")})
 		if err := os.MkdirAll(filepath.Join(dir, tc.unreadable), 0o700); err != nil {
@@ -245,6 +252,61 @@ func TestScoreReadsEachChainStoreForItsOwnRecordsAlone(t *testing.T) {
 		}
 		if err := Score(io.Discard, dir, ScoreOpts{ID: tc.fails, JSON: true}); err == nil {
 			t.Errorf("unreadable %s: %s must fail over a store it cannot read", tc.unreadable, tc.fails)
+		}
+	}
+}
+
+// TestChainCoverageReadsTheClassCorpus checks ChainCoverage per class corpus and
+// chain channel: a branch-findings class decides branch findings alone, as an
+// ordinary covering class at any time, and a review-findings class keeps its
+// caught-after split on a branch chain.
+func TestChainCoverageReadsTheClassCorpus(t *testing.T) {
+	f := Finding{Verdict: "ACCEPTED", Text: "the branch leaks a handle"}
+	commit := Chain{Channel: ChannelCommit, StartTS: 5000}
+	branch := Chain{Channel: ChannelBranch, StartTS: 5000}
+	rejected := branchClass(reviewRecord("fix", "handle", "defect", "rejected"))
+	for name, tc := range map[string]struct {
+		class           Record
+		ch              Chain
+		covering, after []string
+	}{
+		"a branch class covers a branch chain after its split":  {branchClass(installedAt("fix", "handle", 4000)), branch, []string{"fix"}, nil},
+		"a branch class covers no commit chain":                 {branchClass(installedAt("fix", "handle", 4000)), commit, nil, nil},
+		"a rejected branch class covers a branch chain":         {rejected, branch, []string{"fix"}, nil},
+		"a rejected branch class covers no commit chain":        {rejected, commit, nil, nil},
+		"a review class covers a commit chain":                  {installedAt("fix", "handle", 4000), commit, []string{"fix"}, nil},
+		"a review class catches a branch chain after its split": {installedAt("fix", "handle", 4000), branch, nil, []string{"fix"}},
+	} {
+		covering, after := ChainCoverage(tc.ch, f, DecidingClasses([]Record{tc.class}))
+		if !reflect.DeepEqual(covering, tc.covering) || !reflect.DeepEqual(after, tc.after) {
+			t.Errorf("%s: want covering %v caught %v, got %v %v", name, tc.covering, tc.after, covering, after)
+		}
+	}
+}
+
+// TestMatchShowsThePriorDecisionsThatCoverItsCorpus checks that match lists a prior
+// decision exactly when its class covers the matched corpus's chains: a branch-findings
+// match meets a review-findings class, and a review-findings match meets no
+// branch-findings class.
+func TestMatchShowsThePriorDecisionsThatCoverItsCorpus(t *testing.T) {
+	for corpus, tc := range map[string]struct {
+		prior Record
+		shown bool
+	}{
+		CorpusBranchFindings: {reviewRecord("prior", "handle", "defect", "rejected"), true},
+		CorpusReviewFindings: {branchClass(reviewRecord("prior", "handle", "defect", "rejected")), false},
+	} {
+		dir := findingsDir(t, []Record{tc.prior}, []map[string]any{c("the commit leaks a handle")})
+		branch := filepath.Join(dir, branchreview.Component)
+		writeStream(t, filepath.Join(branch, "reviews.h1.jsonl"), branchRow(5000, "b1", branchreview.PhaseFindings))
+		writeStream(t, filepath.Join(branch, "rulings.h1.jsonl"),
+			receipt(5100, "b1", ruling(1, "ACCEPTED", "", "", "the branch leaks a handle")))
+		var buf strings.Builder
+		if err := Match(&buf, dir, MatchOpts{Regex: "leaks a handle", Kind: "accepted", Corpus: corpus}); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(buf.String(), "prior decision(s) cover"); got != tc.shown {
+			t.Errorf("%s: prior decision shown %v, want %v:\n%s", corpus, got, tc.shown, buf.String())
 		}
 	}
 }

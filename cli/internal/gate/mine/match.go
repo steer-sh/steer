@@ -163,7 +163,7 @@ func Match(w io.Writer, stateDir string, o MatchOpts) error {
 	if err != nil {
 		return err
 	}
-	prior, err := OverlappingDecisions(recordsForCorpus(records, spec.Corpus), chains, pattern, kind)
+	prior, err := OverlappingDecisions(overlapRecords(records, spec.Corpus), chains, pattern, kind)
 	if err != nil {
 		return err
 	}
