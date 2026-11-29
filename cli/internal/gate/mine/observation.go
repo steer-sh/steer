@@ -158,7 +158,7 @@ func chainObservation(record Record, before, after []Chain, beforeCov, afterCov 
 		Counts: ObservationCounts{
 			SplitTS:    splitTS,
 			ObservedTS: clock,
-			Unit:       UnitChain,
+			Unit:       UnitOf(record),
 			Before:     chainSide(bHits, before),
 			After:      chainSide(aHits, after),
 		},

@@ -2,12 +2,15 @@ package mine
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/steer-sh/steer-cli/internal/branchreview"
+	"github.com/steer-sh/steer-cli/internal/testhome"
 )
 
 // branchFindingsDir is findingsDir's corpus of one commit chain, plus one branch
@@ -144,5 +147,98 @@ func TestACaughtBranchFindingFollowsTheReadLifecycle(t *testing.T) {
 	newPart, _ := sections(t, findingsOut(t, dir, FindingsOpts{Kind: "accepted", Undecided: true}))
 	if !strings.Contains(newPart, "leaks a handle") {
 		t.Errorf("retiring its class returns the branch finding as new:\n%s", newPart)
+	}
+}
+
+// TestEachChainCorpusCountsItsOwnChains checks that match, register, reject and score
+// count a branch-findings class over the branch reviews alone and a review-findings
+// class over the commit chains alone, when one finding text recurs in both.
+func TestEachChainCorpusCountsItsOwnChains(t *testing.T) {
+	testhome.Set(t, t.TempDir())
+	t.Chdir(t.TempDir())
+	corpusDir := func() string {
+		dir := findingsDir(t, nil, []map[string]any{c("the commit leaks a handle")},
+			[]map[string]any{c("an unrelated nit")}, []map[string]any{c("another nit")})
+		branch := filepath.Join(dir, branchreview.Component)
+		writeStream(t, filepath.Join(branch, "reviews.h1.jsonl"),
+			branchRow(5000, "b1", branchreview.PhaseFindings), branchRow(5200, "b2", branchreview.PhaseClean))
+		writeStream(t, filepath.Join(branch, "rulings.h1.jsonl"),
+			receipt(5100, "b1", ruling(1, "ACCEPTED", "", "", "the branch leaks a handle")))
+		return dir
+	}
+	const cutoff = 9000
+	scope := ScopeFlags{ScopeAll: true}
+	for corpus, tc := range map[string]struct{ unit, baseline string }{
+		CorpusReviewFindings: {UnitChain, "1/3"},
+		CorpusBranchFindings: {UnitBranch, "1/2"},
+	} {
+		dir := corpusDir()
+		var buf strings.Builder
+		if err := Match(&buf, dir, MatchOpts{Regex: "leaks a handle", Kind: "accepted", Corpus: corpus,
+			ScopeFlags: scope, InstalledTS: cutoff}); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(buf.String(), "# registration baseline: "+tc.baseline+" chains") {
+			t.Errorf("%s: match counts %s; got:\n%s", corpus, tc.baseline, buf.String())
+		}
+
+		frozen := registeredBaseline(t, dir, RegisterOpts{Match: "leaks a handle", Kind: "defect",
+			Corpus: corpus, ScopeFlags: scope, InstalledTS: cutoff})
+		check(t, corpus+": register freezes", frozen, tc.baseline)
+		recorded, _ := Load(dir)
+		check(t, corpus+": the record's unit", UnitOf(recorded[0]), tc.unit)
+		entries := asList(recorded[0][EvidenceKey])
+		if len(entries) != 1 {
+			t.Fatalf("%s: one frozen evidence entry, got %v", corpus, entries)
+		}
+		check(t, corpus+": the evidence entry names the unit", entries[0].(map[string]any)["unit"], tc.unit)
+
+		buf.Reset()
+		if err := Score(&buf, dir, ScoreOpts{ID: str(recorded[0]["id"]), JSON: true}); err != nil {
+			t.Fatal(err)
+		}
+		var scored []struct {
+			Before      map[string]any `json:"before"`
+			Observation struct {
+				Counts struct {
+					Unit string `json:"unit"`
+				} `json:"counts"`
+			} `json:"observation"`
+		}
+		if err := json.Unmarshal([]byte(buf.String()), &scored); err != nil || len(scored) != 1 {
+			t.Fatalf("%s: score JSON %q: %v", corpus, buf.String(), err)
+		}
+		before := scored[0].Before
+		check(t, corpus+": score counts the before-window", fmt.Sprintf("%v/%v", before["hits"], before["chains"]), tc.baseline)
+		check(t, corpus+": the observation names the record's unit", scored[0].Observation.Counts.Unit, tc.unit)
+
+		rejectDir := corpusDir()
+		if err := Reject(discard{}, rejectDir, RejectOpts{Prose: testProse, Class: "handle leak",
+			Match: "leaks a handle", Kind: "defect", Corpus: corpus, Reason: "no fix",
+			ScopeFlags: scope, RejectedTS: cutoff}); err != nil {
+			t.Fatalf("%s: reject: %v", corpus, err)
+		}
+		rejected, _ := Load(rejectDir)
+		b := rejected[0]["baseline"].(map[string]any)
+		check(t, corpus+": reject freezes", fmt.Sprintf("%d/%d", numInt(b["hits"]), numInt(b["units"])), tc.baseline)
+	}
+}
+
+// TestScoreReadsTheBranchStoreForABranchRecordAlone checks that an unreadable branch
+// review store fails scoring a branch-findings record and leaves a review-findings
+// record scorable.
+func TestScoreReadsTheBranchStoreForABranchRecordAlone(t *testing.T) {
+	branch := installedAt("branch-fix", "handle", 4000)
+	branch["corpus"], branch["unit"] = CorpusBranchFindings, UnitBranch
+	dir := findingsDir(t, []Record{installedAt("commit-fix", "handle", 4000), branch},
+		[]map[string]any{c("the commit leaks a handle")})
+	if err := os.MkdirAll(filepath.Join(dir, branchreview.Component, "reviews.h1.jsonl"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := Score(io.Discard, dir, ScoreOpts{ID: "commit-fix", JSON: true}); err != nil {
+		t.Errorf("a review-findings record reads no branch store: %v", err)
+	}
+	if err := Score(io.Discard, dir, ScoreOpts{ID: "branch-fix", JSON: true}); err == nil {
+		t.Error("a branch-findings record must fail over a branch store it cannot read")
 	}
 }

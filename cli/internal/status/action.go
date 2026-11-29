@@ -259,8 +259,8 @@ func artifactStatePhrase(kind tier.Kind, noun, name string, a *cadence.Artifact)
 	return "the " + name + " is in the state " + a.State
 }
 
-// UnitName is the counted item in the reader's words. The stored unit is "chain"
-// or "session", and a reader has neither word. The vocabulary lint cannot catch
+// UnitName is the counted item in the reader's words. The stored unit is "chain",
+// "branch" or "session", and a reader has none of those words. The vocabulary lint cannot catch
 // this one: here the machine word arrives as data rather than as a literal, so
 // every caller that puts a unit in a sentence has to come through here. It is
 // exported for exactly that reason — cmd and the TUI render units too.
@@ -270,6 +270,8 @@ func UnitName(unit string, n int) string {
 		return Plural("review sequence", n)
 	case "session":
 		return Plural("agent session", n)
+	case "branch":
+		return Plural("branch review", n)
 	}
 	return Plural("item", n)
 }

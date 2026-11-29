@@ -60,12 +60,12 @@ func Score(w io.Writer, stateDir string, o ScoreOpts) error {
 		fmt.Fprintln(w, "# no interventions recorded yet")
 		return nil
 	}
-	rows, err := LoadRows(stateDir, o.Ledger)
+	chains, err := corpusChains(stateDir, o.Ledger, CorpusReviewFindings, false)
 	if err != nil {
 		return err
 	}
 	ev := EvidenceSet{
-		Chains:       BuildChains(rows, false),
+		Chains:       chains,
 		Sessions:     o.Sessions,
 		Firings:      o.Firings,
 		AuditPresent: o.AuditPresent,
@@ -78,6 +78,8 @@ func Score(w io.Writer, stateDir string, o ScoreOpts) error {
 	}
 	results := make([]map[string]any, 0, len(records))
 	var unscored []string
+	var branchChains []Chain
+	branchLoaded := false
 	for _, r := range records {
 		// A record from a corpus no engine reads is carried unscored. Naming one by
 		// --id is an error, because the caller asked for a verdict nothing can give.
@@ -88,7 +90,18 @@ func Score(w io.Writer, stateDir string, o ScoreOpts) error {
 			unscored = append(unscored, str(r["id"]))
 			continue
 		}
-		res, err := ScoreWith(r, ev)
+		rev := ev
+		if CorpusOf(r) == CorpusBranchFindings {
+			// The branch store is read only for a record counted over it.
+			if !branchLoaded {
+				if branchChains, err = corpusChains(stateDir, o.Ledger, CorpusBranchFindings, false); err != nil {
+					return err
+				}
+				branchLoaded = true
+			}
+			rev.Chains = branchChains
+		}
+		res, err := ScoreWith(r, rev)
 		if err != nil {
 			return err
 		}

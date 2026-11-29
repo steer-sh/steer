@@ -46,7 +46,8 @@ func BranchReviewDirFor(stateDir string) string {
 
 // LoadReviewRows is LoadRows plus the branch reviews beside stateDir, in timestamp
 // order, for the readers that find candidates. A named ledger reads no branch rows.
-// No reader that scores a fix or freezes a baseline calls it: those read LoadRows.
+// No reader that scores a fix or freezes a baseline calls it: a commit corpus's
+// chains come from LoadRows alone.
 func LoadReviewRows(stateDir, ledger string) ([]gate.Row, error) {
 	rows, err := LoadRows(stateDir, ledger)
 	if err != nil || ledger != "" {
@@ -70,7 +71,8 @@ func LoadReviewRows(stateDir, ledger string) ([]gate.Row, error) {
 // BuildChains makes of LoadReviewRows that LoadRows lacks, since a branch row is
 // placed by its own chain_id and shares no reply with a commit row. A named ledger
 // reads none. A reader that counts candidates beside a commit corpus it already
-// holds adds these; no reader that scores a fix calls it.
+// holds adds these. corpusChains reads them for a branch-findings record alone, for
+// the writers' baselines, match, evidence backfill and steer fix score.
 func LoadBranchChains(stateDir, ledger string) ([]Chain, error) {
 	if ledger != "" {
 		return nil, nil
@@ -83,6 +85,21 @@ func LoadBranchChains(stateDir, ledger string) ([]Chain, error) {
 		return rowTS(rows[i]) < rowTS(rows[j])
 	})
 	return BuildChains(rows, false), nil
+}
+
+// corpusChains is the chains a chain-engine corpus is counted over: the branch
+// reviews for branch-findings, and the commit ledger for every other corpus, whose
+// review activity reads commit chains. strictJoins keeps a ruling join, so it changes
+// no branch chain.
+func corpusChains(stateDir, ledger, corpus string, strictJoins bool) ([]Chain, error) {
+	if corpus == CorpusBranchFindings {
+		return LoadBranchChains(stateDir, ledger)
+	}
+	rows, err := LoadRows(stateDir, ledger)
+	if err != nil {
+		return nil, err
+	}
+	return BuildChains(rows, strictJoins), nil
 }
 
 // loadBranchRows reads every host's review rows in dir, each keyed to its own chain

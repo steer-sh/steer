@@ -140,7 +140,8 @@ const interventionUsage = "one sentence naming what this fix does about it (requ
 
 const rejectInterventionUsage = "one sentence naming the fix considered, or that none was found (required)"
 
-const corpusUsage = "evidence corpus the class is counted over: review-findings (by chain) or transcript-friction (by session)"
+const corpusUsage = "evidence corpus the class is counted over: review-findings (by chain), " +
+	"branch-findings (by branch review) or transcript-friction (by session)"
 
 const signalKindUsage = "transcript-friction only: the classifier kind the class is counted over " +
 	"(any|user_corrections|user_rejections|tool_failures|hook_blocks)"
