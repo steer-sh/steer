@@ -5,6 +5,100 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-11-28
+
+### Branch review before a pull request
+
+- **`/steer-review` and `steer review` read a whole branch as one change**:
+  commit review reads one commit at a time and can miss defects that span
+  commits. Run `/steer-review` in Claude Code or Codex (`/skill:steer-review` in
+  Pi), or `steer review branch` from the CLI, to review `base..HEAD` together
+  with the branch's commit messages, matching reviewed rules, and read-only
+  repository access at `HEAD`. Branch review is advisory and blocks nothing.
+  Tracked edits that are not committed stop the review unless you pass
+  `--allow-dirty`; empty and prose-only branches, and branches that only change
+  the content of existing binary files, are skipped unless a reviewed rule
+  covers a changed path.
+- **Shared adjudication policy and grouped rulings**: your agent tests each
+  branch finding under the same adjudication policy (`ACCEPTED`, `ACCEPTED, not
+  fixed`, `REJECTED`) that commit review uses, lands accepted fixes as ordinary
+  commits through the commit gate, and records the decisions with
+  `steer review rule` (`--stdin` or `--clean`). When `branch_reviewer.runs` is
+  above `1` and several reviewers report the same defect, one ruling groups
+  their finding numbers under `indices` so the receipt and findings dump count
+  the defect once. `steer review list` shows each recorded review, its finding
+  slots, whether it is rulable, and whether `HEAD` advanced after the review.
+  Records live privately under `~/.steer/state/branch-review`.
+- **Separate `branch_reviewer.*` settings**: `branch_reviewer.provider`,
+  `model`, `effort`, `runs` and `timeout` (along with `BRANCH_REVIEW_*`
+  environment variables and `steer review branch` flags) configure the branch
+  reviewer in `~/.steer/config.json` and in a new section of the `steer`
+  dashboard's Reviewer panel. Unset `provider` and same-provider `model` inherit
+  from `reviewer.*`, while branch review defaults to `1` run (up to `5`), a
+  `720s` timeout, `high` effort for CLI reviewers (`codex`, `claude-code`,
+  `pi`), and higher tool-loop budgets for API reviewers. Switching providers at
+  any layer clears a lower layer's model and effort. `agy` is refused for branch
+  review, and API reviewers warn when `reviewer.api.tools` is `off`.
+  `/steer-setup` introduces `/steer-review` in its closing hand-off.
+- **`/steer-report`, `/auto-steer` and `steer fix findings` read branch
+  reviews**: `steer fix findings`, the refresh queue (`queue_version` 19) and
+  `steer status --json` (`status_version` 41) now include branch reviews
+  (`channel=branch`), including on machines with no commit-review ledger.
+  Scoring and baselines remain commit-only, so installed fix incidence rates do
+  not change. A branch finding matched by an active fix installed before the
+  review stays visible inside the fix's scope as `[caught-after=<id>]` so report
+  passes can surface post-install catches without reworking the fix; clusters
+  consisting only of branch findings are reported as observations rather than
+  installed.
+
+### Pause a guard or `check.sh` in a session
+
+- **`steer sleep` and `steer wake` pause one fix for minutes**: when a guard
+  block or turn-end `check.sh` block gets in the way of a session,
+  `steer sleep guard <name> --session <id>` or
+  `steer sleep check --session <id> [--repo <dir>]` lets it pass in that session
+  for `1` to `60` minutes (`5` by default, `--minutes`). `steer wake` ends a
+  sleep early, and `steer sleep list` shows recorded sleeps and wakes.
+- **Slept calls and turns stay audited without counting as blocks**: while a
+  guard sleeps, matching calls pass with `enforcement: "slept"` in the audit log
+  (not counted as firings or as a `--once` guard's first block) and other guards
+  still run. While `check.sh` sleeps, turns end without running `check.sh`,
+  recording a `slept` Stop run with the repository's declared checks and keeping
+  prior retry state intact. `/steer-report` reads `steer sleep list --json`
+  beside contests as a signal that a block was unwanted in that moment, never as
+  evidence that the block was wrong.
+- **Self-protection and runner checks**: the self-protection guard never sleeps
+  and blocks any agent attempt to run `steer sleep` or `steer wake` (except
+  `steer sleep list`) or write to `~/.steer/state/sleep`. `steer sleep guard` checks registered runners first
+  and refuses if a runner executing that guard predates sleep: run
+  `steer hooks rebuild --scope project` in repositories with project guards
+  (`steer bin install` updates a stale global runner).
+
+### Claude Code: guard and check blocks, and Sleep in the band
+
+- **Transcript rows for guard and `check.sh` blocks**: Steer's Claude Code mod
+  now places a three-line block in the transcript for each guard block (amber
+  shield and rail, what was stopped, and how Claude continues) and each
+  `check.sh` Stop block (teal cross and rail, failed checks, and session `run N`
+  counter), plus a closing row when `check.sh` passes again or when a repeated
+  failure yields at turn end without a fix. Desktop draws no transcript row yet
+  in a session with no attached terminal.
+- **Sleep and Wake from the band on terminal and Desktop**: after a guard block
+  or `check.sh` Stop block, the band above the prompt offers **Sleep 5 min** and
+  **Dismiss**, then switches to a live countdown showing remaining time, how
+  many commands passed or turns ended, and a **Wake** button. In the Desktop
+  app, guard and check offers and countdowns render in the same light/dark
+  adaptive vector card as commit reviews. When reviews and fix states overlap,
+  the band shows the highest-priority state with up to two status lines
+  underneath, and no longer triggers redraws on idle polls.
+
+### Development
+
+- `cli/cmd` tests stub `spawnDetached` so `updateHooks` tests no longer leak
+  detached `cmd.test` processes across local `./check.sh` runs; `cli/e2e` adds
+  end-to-end `steer review` coverage; `hooks/mod` adds unit suites for
+  transcript rows, the sleep band, and idle polling.
+
 ## [0.6.0] - 2026-11-25
 
 ### Reviewed rules in reports and audits

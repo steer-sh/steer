@@ -32,10 +32,10 @@ pi install git:github.com/steer-sh/steer@release
 
 The plugin consists of several components:
 * `steer` CLI executable
-* `/steer`, `/steer-report`, `/auto-steer` and `/steer-setup` skills
+* `/steer`, `/steer-review`, `/steer-report`, `/auto-steer` and `/steer-setup` skills
 * A session-start reminder hook when you should run `/steer-report`
 * Claude Code-exclusive features (not currently possible in Codex or Pi):
-  * Graphical Review Band (see below), drawn by Claude Code Mod
+  * Graphical Review, Guard & Check Band (see below), drawn by Claude Code Mod
   * Custom Statusline for Claude Code
 
 The Codex hook trust model is different from Claude Code. It requires you to approve new hooks. Approve the hooks during initial install, and the first new guard in each scope. Later guards shouldn't require new approval. Note you may need to restart Codex if you don't get the hook approval prompt.
@@ -68,7 +68,7 @@ If you use more than one CLI (Claude Code, Codex and Pi), run `/steer-setup` in 
 
 Nothing changes when committing repo changes. Once your agent makes a commit, it will be automatically reviewed and concerns raised on findings. Your CLI agent will check each finding against the code, fix what holds up, and send back a report on what it accepted and what it rejected. Steer will continue reviewing the commits until no accepted - non-nitpick - findings remain, or until 4 reviews in a row have blocked the commit. Change that number with `steer config set reviewer.rounds <1-10>`. 4 is the default because initial testing shows diminishing returns after this amount.
 
-*Graphical Review Band*. Using Claude Code Mods, Steer now displays a uniquely-styled review band on both terminal and Desktop. This band shows the status of the commit review, as well as a preview of its findings.
+*Graphical Bands*. Using Claude Code Mods, Steer now displays a uniquely-styled band on both terminal and Desktop. The band shows the status of the commit review, as well as a visual notification when a check or guard fix is triggered. Finally, there is a Sleep button to pause the check/guard for 5 min.
 
 <p align="center">
   <img src="docs/review-band-desktop.png" width="900" alt="Steer's review band in the Claude Code Desktop app: round 2 of 4, Steer holds the commit while 3 runs read the diff">
@@ -79,6 +79,14 @@ Nothing changes when committing repo changes. Once your agent makes a commit, it
 
 Commits where every changed file is prose (`.md`, `.txt` and similar), or binary are skipped. `CLAUDE.md` and `AGENTS.md` are exceptions to the prose rule.
 
+### Run `/steer-review`
+
+**New in 0.7.0**: Commit reviews can miss certain defects that are only visible when viewing the entire repo and branch. To resolve this gap, `/steer-review` is now available to review an entire branch before merging.
+
+Branch review is currently advisory. Your agent will check each finding returned from the reviewer in the same fashion as during commits, fixing accepted issues and recording its rulings for later use in `/steer-report`.
+
+By default, the branch reviewer will run on the same model you are using for commit review with a single pass. However, the default reasoning has been set to `high` — poor results were found with low reasoning. It is also possible to set a completely different branch review model than commit review.
+
 ### Run `/steer-report`
 
 Steer reviews and decisions are stored locally under `~/.steer/state`. Run `/steer-report` in your CLI agent to read that data, as well as your session history. This triggers a conversation with your agent to check review findings, corrections and failed commands.
@@ -88,7 +96,7 @@ For each recurring problem, `/steer-report` proposes a repository check, a guard
 
 * A repository check runs `./check.sh` at the end of each agent turn, once you adopt the repository.
 * Guards check tool calls before they run and tell the agent how to correct a violation. Guards are written in Python so they are easy for a human to inspect. This also means Python3 in your environment is required for them to run.
-* **New in 0.5.0**: A reviewed rule is an instruction that is additionally enforced by the commit reviewer. It is an optimal option when you cannot use a deterministic fix, and the problem is visible in a commit diff -- such as "API handlers must check the caller's permissions". Your agent reads the rule, and the reviewer gets the same rule. A violation blocks the commit.
+* A reviewed rule is an instruction that is additionally enforced by the commit reviewer. It is an optimal option when you cannot use a deterministic fix, and the problem is visible in a commit diff -- such as "API handlers must check the caller's permissions". Your agent reads the rule, and the reviewer gets the same rule. A violation blocks the commit.
 * An instruction is a prompt-level fix. Some fixes cannot be deterministic, so instruction is a fallback method.
 
 Steer measures the frequency of the problems you fix using before/after stats. Later reports will also audit each fix by examining each instance of blocks - were they legitimate blocks or in error? If they were in error, Steer will suggest modifications so the fix is as effective as possible.
@@ -184,6 +192,7 @@ This checks Go formatting, builds the CLI, runs vet, and runs the tests. `./chec
 - [Architecture](ARCHITECTURE.md): detailed architecture design and invariants.
 - [Project map](CLAUDE.md): intended as a roadmap for your agent to navigate the repo.
 - [Guard skill](skills/steer/SKILL.md): core rule generation and installation workflow.
+- [Branch review skill](skills/steer-review/SKILL.md): complete branch review and ruling workflow.
 - [Report skill](skills/steer-report/SKILL.md): evidence review, audit and the fix workflow.
 - [Auto skill](skills/auto-steer/SKILL.md): the auto-report pass with a decision policy instead of user questions.
 - `steer <command> --help`: CLI command options
