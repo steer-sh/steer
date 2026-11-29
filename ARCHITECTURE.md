@@ -1038,7 +1038,8 @@ arguments typed after it.
 
 `steer review branch` (`cli/cmd/review.go`, `internal/branchreview/`) reviews a
 branch's net change, from the merge base of its base branch to HEAD, before a pull
-request opens. It is advisory: no hook calls it and it blocks nothing. The
+request opens. No hook runs it, and the review blocks nothing; the opt-in before-PR
+review gate (below) denies `gh pr create` until one covers HEAD. The
 `steer-review` skill runs it, rules on each finding and records the rulings.
 
 It shares the gate's pieces and none of its chain. `gate.GetBranchDiff` runs the
