@@ -99,7 +99,7 @@ func (c CheckRow) Validated() bool { return c.Validation == checks.FreshCurrent 
 // Passed reports a check whose newest recorded execution was a pass. An
 // unobserved check is not one.
 func (c CheckRow) Passed() bool {
-	return c.Execution == checks.OutcomePassed
+	return c.Execution == checks.OutcomePassed || c.Execution == checks.OutcomePassedCached
 }
 
 // CheckTier is the repository's check tier on this machine. Repo is empty when

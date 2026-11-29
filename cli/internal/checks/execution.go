@@ -42,11 +42,14 @@ const SourceShell = "shell"
 // ExecutorScript is the executor that writes execution records for script checks.
 const ExecutorScript = "exec"
 
-// Execution outcomes. Only OutcomePassed is a pass.
+// Execution outcomes. Only OutcomePassed and OutcomePassedCached are passes.
 const (
-	OutcomePassed  = "passed"
-	OutcomeFailed  = "failed"
-	OutcomeSkipped = "skipped"
+	OutcomePassed = "passed"
+	// OutcomePassedCached is a Go test whose pass the toolchain replayed from
+	// its cache. Only records written by an earlier go-test executor carry it.
+	OutcomePassedCached = "passed-cached"
+	OutcomeFailed       = "failed"
+	OutcomeSkipped      = "skipped"
 	// OutcomeError is a script that could not run, or that called a command
 	// that could not run.
 	OutcomeError = "error"
@@ -151,7 +154,7 @@ func (e Execution) Failed() bool {
 
 // Passed reports an outcome that counts as a pass.
 func (e Execution) Passed() bool {
-	return e.Outcome == OutcomePassed
+	return e.Outcome == OutcomePassed || e.Outcome == OutcomePassedCached
 }
 
 func executionsPath(dir, identity string) string {

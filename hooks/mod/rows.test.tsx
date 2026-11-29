@@ -107,6 +107,7 @@ test('rows follow the session in time order: a guard block, a check block with i
   const executions: CheckExecution[] = [
     { runId: 'r1', session: SESSION, checkId: 'go-test', outcome: 'failed' },
     { runId: 'r1', session: SESSION, checkId: 'lint', outcome: 'passed' },
+    { runId: 'r1', session: SESSION, checkId: 'cached', outcome: 'passed-cached' },
     { runId: 'r1', session: SESSION, checkId: 'skipped-one', outcome: 'skipped' },
   ]
   const rows = rowsOf(
