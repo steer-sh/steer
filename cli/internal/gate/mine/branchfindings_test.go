@@ -287,7 +287,7 @@ func TestChainCoverageReadsTheClassCorpus(t *testing.T) {
 // TestMatchShowsThePriorDecisionsThatCoverItsCorpus checks that match lists a prior
 // decision exactly when its class covers the matched corpus's chains: a branch-findings
 // match meets a review-findings class, and a review-findings match meets no
-// branch-findings class.
+// branch-findings class. A listed decision names its corpus.
 func TestMatchShowsThePriorDecisionsThatCoverItsCorpus(t *testing.T) {
 	for corpus, tc := range map[string]struct {
 		prior Record
@@ -307,6 +307,9 @@ func TestMatchShowsThePriorDecisionsThatCoverItsCorpus(t *testing.T) {
 		}
 		if got := strings.Contains(buf.String(), "prior decision(s) cover"); got != tc.shown {
 			t.Errorf("%s: prior decision shown %v, want %v:\n%s", corpus, got, tc.shown, buf.String())
+		}
+		if label := "corpus=" + CorpusOf(tc.prior); tc.shown && !strings.Contains(buf.String(), label) {
+			t.Errorf("%s: prior decision lacks %s:\n%s", corpus, label, buf.String())
 		}
 	}
 }
@@ -339,16 +342,21 @@ func TestOverlapSharesABranchReviewThroughOneFinding(t *testing.T) {
 // branch-findings candidate is refused over a standing branch-findings rejection whose
 // regex matches the same branch findings, and registers beside one that matches a
 // different finding of the same branch review, or beside a review-findings rejection.
+// It supersedes a branch-findings rejection and refuses to supersede a review-findings
+// one, which would reopen that rejection on commit chains.
 func TestRegisterRefusesABranchClassOverARejectionOfItsFindings(t *testing.T) {
 	testhome.Set(t, t.TempDir())
 	t.Chdir(t.TempDir())
 	for name, tc := range map[string]struct {
-		prior   Record
-		refused bool
+		prior      Record
+		supersedes string
+		want       string
 	}{
-		"a branch rejection of another finding":  {branchClass(reviewRecord("prior", "drops an error", "defect", "rejected")), false},
-		"a branch rejection of the same finding": {branchClass(reviewRecord("prior", "leaks a handle", "defect", "rejected")), true},
-		"a review rejection of the same finding": {reviewRecord("prior", "leaks a handle", "defect", "rejected"), false},
+		"a branch rejection of another finding":  {branchClass(reviewRecord("prior", "drops an error", "defect", "rejected")), "", ""},
+		"a branch rejection of the same finding": {branchClass(reviewRecord("prior", "leaks a handle", "defect", "rejected")), "", "rejected on"},
+		"a review rejection of the same finding": {reviewRecord("prior", "leaks a handle", "defect", "rejected"), "", ""},
+		"superseding a branch rejection":         {branchClass(reviewRecord("prior", "leaks a handle", "defect", "rejected")), "prior", ""},
+		"superseding a review rejection":         {reviewRecord("prior", "leaks a handle", "defect", "rejected"), "prior", "supersedes only its own corpus"},
 	} {
 		dir := findingsDir(t, []Record{tc.prior}, []map[string]any{c("a commit defect no class names")})
 		branch := filepath.Join(dir, branchreview.Component)
@@ -358,9 +366,9 @@ func TestRegisterRefusesABranchClassOverARejectionOfItsFindings(t *testing.T) {
 			ruling(2, "ACCEPTED", "", "", "the branch drops an error")))
 		err := Register(discard{}, dir, RegisterOpts{Prose: testProse, Class: "handle leak", Match: "leaks a handle",
 			Kind: "defect", Corpus: CorpusBranchFindings, ScopeFlags: ScopeFlags{ScopeAll: true}, InstalledTS: 9000,
-			Tier: "guard", HookID: "test-guard", Target: "steer-hooks.py"})
-		if refused := err != nil && strings.Contains(err.Error(), "rejected on"); refused != tc.refused || (err != nil && !refused) {
-			t.Errorf("%s: want refused %v, got %v", name, tc.refused, err)
+			Tier: "guard", HookID: "test-guard", Target: "steer-hooks.py", Supersedes: tc.supersedes})
+		if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+			t.Errorf("%s: want error %q, got %v", name, tc.want, err)
 		}
 	}
 }

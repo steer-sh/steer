@@ -80,6 +80,17 @@ func Register(w io.Writer, stateDir string, o RegisterOpts) error {
 	if err != nil {
 		return err
 	}
+	if o.Supersedes != "" {
+		prior := findRecord(records, o.Supersedes)
+		if prior == nil {
+			return fmt.Errorf("no intervention with id %s", pyRepr(o.Supersedes))
+		}
+		// Retiring another corpus's record would reopen its decision on that corpus.
+		if c := CorpusOf(prior); c != spec.Corpus {
+			return fmt.Errorf("--supersedes %s names a %s record; a %s record supersedes only its own corpus",
+				pyRepr(o.Supersedes), c, spec.Corpus)
+		}
+	}
 	var decisions []Decision
 	if spec.Engine == EngineSession {
 		decisions, err = SessionOverlappingDecisions(records, o.Sessions, t.pattern, t.signalKind)
@@ -264,9 +275,6 @@ func Register(w io.Writer, stateDir string, o RegisterOpts) error {
 	}
 	if o.Supersedes != "" {
 		prior := findRecord(records, o.Supersedes)
-		if prior == nil {
-			return fmt.Errorf("no intervention with id %s", pyRepr(o.Supersedes))
-		}
 		if IsRejected(prior) {
 			prior["status"] = "reopened"
 		} else {

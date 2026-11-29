@@ -1194,8 +1194,9 @@ finding matches both, since one review holds a whole branch's findings. `registe
 refuses at `mine.OverlapBlock` against a standing rejection of its own corpus. `match`
 lists the decisions of every corpus whose classes decide the matched corpus's channel,
 so a branch-findings candidate also meets review-findings classes, which `register`
-does not refuse it over: `--supersedes` there would reopen that rejection on commit
-chains too.
+does not refuse it over. Each listed decision names its corpus, and `register`
+refuses `--supersedes` with a record of another corpus, which would reopen that
+decision on its own corpus's units.
 `cmd/intervention.go` constructs the command tree exposed by `steer fix` and its
 `intervention` alias; `fix findings` dumps the review corpus.
 
