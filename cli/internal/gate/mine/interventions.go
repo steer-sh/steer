@@ -117,26 +117,32 @@ func IsRejected(record Record) bool { return refusalStatuses[str(record["status"
 // is that class again under a new name, so register stops rather than warns.
 const OverlapBlock = 0.5
 
-// Overlap counts the chains a candidate regex and a recorded class's regex both match.
-// The prior regex is read under the verdict filter it was authored against.
+// Overlap counts the chains a candidate regex matches (total) and, of those, the
+// chains it shares with a recorded class's regex (shared). The prior regex is read
+// under the verdict filter it was authored against. A commit chain is shared when
+// each regex matches any of its findings; a branch chain only when one finding
+// matches both, because one branch review holds a whole branch's findings.
 func Overlap(record Record, chains []Chain, pattern *regexp.Regexp, kind string) (shared, total int, err error) {
 	prior, err := compilePattern(str(record["match"]))
 	if err != nil {
 		return 0, 0, err
 	}
 	priorKind := RecordKindFilter(record)
-	var candidate []Chain
 	for _, ch := range chains {
-		if len(ChainHits(ch, pattern, kind)) > 0 {
-			candidate = append(candidate, ch)
+		hits := ChainHits(ch, pattern, kind)
+		if len(hits) == 0 {
+			continue
 		}
-	}
-	for _, ch := range candidate {
-		if len(ChainHits(ch, prior, priorKind)) > 0 {
+		total++
+		pool := ch
+		if ch.Channel == ChannelBranch {
+			pool = Chain{Findings: hits}
+		}
+		if len(ChainHits(pool, prior, priorKind)) > 0 {
 			shared++
 		}
 	}
-	return shared, len(candidate), nil
+	return shared, total, nil
 }
 
 // Decision pairs a record with its overlap against a candidate.

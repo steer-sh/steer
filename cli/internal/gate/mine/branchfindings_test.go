@@ -310,3 +310,57 @@ func TestMatchShowsThePriorDecisionsThatCoverItsCorpus(t *testing.T) {
 		}
 	}
 }
+
+// TestOverlapSharesABranchReviewThroughOneFinding checks Overlap per chain channel:
+// a branch chain is shared only when one finding matches both regexes, and a commit
+// chain is shared when each regex matches any of its findings.
+func TestOverlapSharesABranchReviewThroughOneFinding(t *testing.T) {
+	leak := Finding{Verdict: "ACCEPTED", Text: "the branch leaks a handle"}
+	drop := Finding{Verdict: "ACCEPTED", Text: "the branch drops an error"}
+	for name, tc := range map[string]struct {
+		channel, prior string
+		shared         int
+	}{
+		"a branch review with two different findings":    {ChannelBranch, "drops an error", 0},
+		"a branch review with one finding matching both": {ChannelBranch, "branch leaks", 1},
+		"a commit chain with two different findings":     {ChannelCommit, "drops an error", 1},
+	} {
+		chains := []Chain{{Channel: tc.channel, Findings: []Finding{leak, drop}}}
+		shared, total, err := Overlap(reviewRecord("prior", tc.prior, "defect", "rejected"), chains,
+			mustCompile(t, "leaks a handle"), "accepted")
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(t, name+": shared/total", []int{shared, total}, []int{tc.shared, 1})
+	}
+}
+
+// TestRegisterRefusesABranchClassOverARejectionOfItsFindings checks that a
+// branch-findings candidate is refused over a standing branch-findings rejection whose
+// regex matches the same branch findings, and registers beside one that matches a
+// different finding of the same branch review, or beside a review-findings rejection.
+func TestRegisterRefusesABranchClassOverARejectionOfItsFindings(t *testing.T) {
+	testhome.Set(t, t.TempDir())
+	t.Chdir(t.TempDir())
+	for name, tc := range map[string]struct {
+		prior   Record
+		refused bool
+	}{
+		"a branch rejection of another finding":  {branchClass(reviewRecord("prior", "drops an error", "defect", "rejected")), false},
+		"a branch rejection of the same finding": {branchClass(reviewRecord("prior", "leaks a handle", "defect", "rejected")), true},
+		"a review rejection of the same finding": {reviewRecord("prior", "leaks a handle", "defect", "rejected"), false},
+	} {
+		dir := findingsDir(t, []Record{tc.prior}, []map[string]any{c("a commit defect no class names")})
+		branch := filepath.Join(dir, branchreview.Component)
+		writeStream(t, filepath.Join(branch, "reviews.h1.jsonl"), branchRow(5000, "b1", branchreview.PhaseFindings))
+		writeStream(t, filepath.Join(branch, "rulings.h1.jsonl"), receipt(5100, "b1",
+			ruling(1, "ACCEPTED", "", "", "the branch leaks a handle"),
+			ruling(2, "ACCEPTED", "", "", "the branch drops an error")))
+		err := Register(discard{}, dir, RegisterOpts{Prose: testProse, Class: "handle leak", Match: "leaks a handle",
+			Kind: "defect", Corpus: CorpusBranchFindings, ScopeFlags: ScopeFlags{ScopeAll: true}, InstalledTS: 9000,
+			Tier: "guard", HookID: "test-guard", Target: "steer-hooks.py"})
+		if refused := err != nil && strings.Contains(err.Error(), "rejected on"); refused != tc.refused || (err != nil && !refused) {
+			t.Errorf("%s: want refused %v, got %v", name, tc.refused, err)
+		}
+	}
+}
