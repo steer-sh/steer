@@ -116,17 +116,26 @@ HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z0-9_]+)\1")
 
 
 def command_lines(command):
-    """The command's lines as the shell reads commands: an escaped newline joins
-    two lines, and a here-document's body, which is data, is left out."""
+    """The command's lines as the shell reads commands: a backslash-newline joins
+    two lines into one, and a here-document's body, which is data and keeps its
+    backslashes, is left out."""
     lines = []
     ending = []
-    for line in re.split(r"(?<!\\)\n", command):
+    pending = ""
+    for line in command.split("\n"):
         if ending:
             if line.lstrip("\t") == ending[0]:
                 ending.pop(0)
             continue
+        line = pending + line
+        if line.endswith("\\"):
+            pending = line[:-1]
+            continue
+        pending = ""
         lines.append(line)
         ending = [m.group(2) for m in HEREDOC.finditer(line)]
+    if pending:
+        lines.append(pending)
     return lines
 
 

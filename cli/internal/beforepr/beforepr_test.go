@@ -117,6 +117,9 @@ func TestTheGateDeniesOnlyANeededReviewAndForwardsTheBase(t *testing.T) {
 		"git push -u origin feature && GH_TOKEN=t gh pr new -Bdevelop",
 		"git push -u origin feature\ngh pr create --base develop",
 		"{ git push; gh pr create --base develop; }",
+		"gh pr create \\\n  --base develop \\\n  --title 'a b'",
+		"gh pr create --base=deve\\\nlop",
+		"cat > x <<'EOF'\nends in \\\nEOF\ngh pr create --base develop",
 		"cat > body.md <<EOF\ntext\nEOF\ngh pr create --base develop -F body.md",
 	} {
 		for attempt := 1; attempt <= 2; attempt++ {
