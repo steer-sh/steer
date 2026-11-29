@@ -355,7 +355,8 @@ catalog keeps `source: factory` and is an orphan that keeps running until
 Self-protection (`internal/protection/`) is a guard Steer owns: `source: steer`,
 id `steer-self-protection`, in the global store only. It is on unless
 `protection.self` in `~/.steer/config.json` is `off`, and `protection.Reconcile`
-installs, updates or removes it to match, registering the master only in
+installs, updates or removes it to match through `internal/builtinguard/`, which
+owns the store reading and lifecycle of a guard Steer ships, registering the master only in
 `status.SetUpTargets`, the harnesses that already hold a global Steer
 registration; with none it writes nothing. `steer bin install` (and so the
 SessionStart update), `steer config set protection.self` and
