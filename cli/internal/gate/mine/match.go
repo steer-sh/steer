@@ -121,11 +121,10 @@ func Match(w io.Writer, stateDir string, o MatchOpts) error {
 	if err != nil {
 		return fmt.Errorf("bad regex %s: %w", pyRepr(regex), err)
 	}
-	rows, err := LoadRows(stateDir, ledger)
+	chains, err := corpusChains(stateDir, ledger, spec.Corpus, strictJoins)
 	if err != nil {
 		return err
 	}
-	chains := BuildChains(rows, strictJoins)
 	type match struct {
 		ch    Chain
 		found []Finding
@@ -164,7 +163,7 @@ func Match(w io.Writer, stateDir string, o MatchOpts) error {
 	if err != nil {
 		return err
 	}
-	prior, err := OverlappingDecisions(records, chains, pattern, kind)
+	prior, err := OverlappingDecisions(overlapRecords(records, spec.Corpus), chains, pattern, kind)
 	if err != nil {
 		return err
 	}

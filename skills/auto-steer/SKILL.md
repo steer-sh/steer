@@ -139,13 +139,26 @@ drop whatever the user answered.
   commit message, and it caused rework a blocked commit would have saved. Its paths
   cover the files those diffs changed and no wider than their directories. A rule
   that would reach every commit is held.
-- **Review prompt entry.** A false-positive finding recurs across review sequences,
-  each member holds when re-read against the code at its commit, and no existing
-  entry says it.
+- **Review prompt entry.** A false-positive finding recurs across review sequences
+  or branch reviews, each member holds when re-read against the code at its commit
+  or reviewed head, and no existing entry says it.
 
-Hold a finding in any tier when every member is a branch review (`channel=branch`):
-it has no baseline, so install nothing for it and never pass `register` `--force`.
-Hold it also when it depends on a workflow question only the user can
+A finding whose every member is a branch review (`channel=branch`) installs under
+the same bar for its tier, review prompt entries included, with `--corpus
+branch-findings` on `match` and `register` as `steer-report` says. A
+`review-findings` rejection that `match` lists for it, sharing half or more of its
+branch reviews, holds it as a refused class does, though `register` does not
+refuse it. Never pass `register` `--force` to freeze an empty baseline.
+
+A pre-tool guard or repository check also needs its record's scope to hold the
+finding's members before you install it. Run `steer fix match` with
+`--scope-harness <id>` for each harness the fix would be installed in, as
+`steer-report`'s install step says, and install it only in the harnesses whose
+`registration baseline` counts a member. When none does, install nothing and hold
+the finding, saying that its members recorded no harness or another one: a branch
+review run from a plain shell records none.
+
+Hold a finding in any tier when it depends on a workflow question only the user can
 answer, when a refused class covers it ("Tracked fixes" below), or when the harm
 reading (`steer-report` Step 5, "Harm") finds acceptable work the fix would
 obstruct. An unknown harm does not hold a finding; say that it is unknown.
@@ -192,7 +205,8 @@ repair, a `check.sh` wiring repair, a failure outside the task).
 
 - **A false match.** Tighten the record as the audit file says and register the
   replacement with `--supersedes`. This changes tracking and no behavior.
-- **A confirmed match on a reviewed record on `review-findings`.** Read it by
+- **A confirmed match on a reviewed record on `review-findings` or
+  `branch-findings`.** Read it by
   its `review.matched` groups, not as a recurrence under an installed fix. For
   `named` and `unnamed` chains, change nothing and report the rule as working.
   Never rework the rule's text for them. Read `deferred` chains as a confirmed
@@ -201,10 +215,16 @@ repair, a `check.sh` wiring repair, a failure outside the task).
   check or guard for catches that share one mechanical tell, naming whether the
   new fix would step the reviewed rule down with `--no-review`; never install any
   of them.
-- **A post-install branch catch** (`[caught-after=<id>]` in the findings dump).
-  Report it beside that record, or under "Not acted on" when the record is
-  otherwise quiet, and change nothing: no score reads it, so it never reworks,
-  supersedes or removes the fix.
+- **A post-install branch catch** (`[caught-after=<id>]` in the findings dump,
+  under an active `review-findings` record). Report it beside that record, or
+  under "Not acted on" when the record is otherwise quiet, and change nothing: no
+  score reads it, so it never reworks, supersedes or removes the fix.
+- **A `branch-findings` match the audit file's commit test does not place after
+  the install**: its defect sits in commits older than the install, or those
+  commits cannot be read here. Report it beside the record, the second as unknown
+  timing, and change nothing: it never reworks, supersedes or removes the fix. The
+  test covers a reviewed rule's `deferred` chains and skips a review prompt entry,
+  whose post-install hits are recurrences.
 - **A confirmed recurrence under an installed fix.** Rework the fix when the
   reworked fix meets its tier's bar above, and supersede the record. Otherwise
   hold it. Never remove a fix because the problem came back.
@@ -251,8 +271,8 @@ Otherwise write no coverage line.
      For the removal of a project-scope fix committed in the repository, add that
      the committed removal changes enforcement for everyone who works there, while
      the evidence behind it covers this machine only.
-   - the evidence behind it as a count with its unit: sessions, review sequences
-     or inspected blocks.
+   - the evidence behind it as a count with its unit: sessions, review sequences,
+     branch reviews or inspected blocks.
    - the undo, written out with the launcher's path and every argument filled in,
      so the user can run it as it stands; a change in another repository carries
      `-C <root>` right after the launcher's path in each steer command:

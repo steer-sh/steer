@@ -204,3 +204,23 @@ func TestAChangedReviewedRuleNamesWhatChanged(t *testing.T) {
 		}
 	}
 }
+
+// TestUnitNameSaysEachStoredUnitInTheReadersWords checks the display word for each
+// unit a corpus counts by, and for a unit no corpus names.
+func TestUnitNameSaysEachStoredUnitInTheReadersWords(t *testing.T) {
+	for _, tc := range []struct {
+		unit string
+		n    int
+		want string
+	}{
+		{mine.UnitChain, 2, "review sequences"},
+		{mine.UnitBranch, 1, "branch review"},
+		{mine.UnitBranch, 3, "branch reviews"},
+		{mine.UnitSession, 2, "agent sessions"},
+		{"made-up", 2, "items"},
+	} {
+		if got := UnitName(tc.unit, tc.n); got != tc.want {
+			t.Errorf("UnitName(%q, %d) = %q, want %q", tc.unit, tc.n, got, tc.want)
+		}
+	}
+}

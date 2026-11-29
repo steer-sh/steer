@@ -11,10 +11,10 @@ import (
 // so the record outlives the transcripts and ledger rows it points at.
 const EvidenceKey = "evidence"
 
-// chainEvidence lists one entry per baseline chain the class matched: the host whose
-// ledger holds it, its chain_id when a row carried one, its start, the sessions that
+// chainEvidence lists one entry per baseline chain the class matched, tagged with the
+// corpus's unit: the host whose ledger holds it, its chain_id when a row carried one, its start, the sessions that
 // wrote it, and the round and time of each matching finding.
-func chainEvidence(chains []Chain, pattern *regexp.Regexp, kind string) []any {
+func chainEvidence(unit string, chains []Chain, pattern *regexp.Regexp, kind string) []any {
 	out := []any{}
 	for _, ch := range chains {
 		hits := ChainHits(ch, pattern, kind)
@@ -26,7 +26,7 @@ func chainEvidence(chains []Chain, pattern *regexp.Regexp, kind string) []any {
 			signals = append(signals, map[string]any{"round": f.Round, "ts": f.TS})
 		}
 		entry := map[string]any{
-			"unit":     "chain",
+			"unit":     unit,
 			"host":     ch.Host,
 			"start_ts": ch.StartTS,
 			"signals":  signals,
@@ -142,8 +142,7 @@ func BackfillEvidence(w io.Writer, stateDir string, o BackfillEvidenceOpts) erro
 	if err != nil {
 		return err
 	}
-	var chains []Chain
-	chainsLoaded := false
+	chainsBy := map[string][]Chain{}
 	changed := 0
 	for _, rec := range records {
 		if _, has := rec[EvidenceKey]; has && !truthy(rec[backfilledKey]) {
@@ -174,15 +173,14 @@ func BackfillEvidence(w io.Writer, stateDir string, o BackfillEvidenceOpts) erro
 			entries = sessionEvidence(baselineSessions(o.Sessions, scope, cutoff),
 				pattern, SessionSignalKind(rec))
 		} else {
-			if !chainsLoaded {
-				rows, err := LoadRows(stateDir, o.Ledger)
-				if err != nil {
+			chains, loaded := chainsBy[spec.Corpus]
+			if !loaded {
+				if chains, err = corpusChains(stateDir, o.Ledger, spec.Corpus, false); err != nil {
 					return err
 				}
-				chains = BuildChains(rows, false)
-				chainsLoaded = true
+				chainsBy[spec.Corpus] = chains
 			}
-			entries = chainEvidence(baselineChains(chains, scope, cutoff, float64(now())),
+			entries = chainEvidence(spec.Unit, baselineChains(chains, scope, cutoff, float64(now())),
 				pattern, RecordKindFilter(rec))
 		}
 		kept := asList(rec[EvidenceKey])

@@ -1,13 +1,21 @@
 package evidence
 
 import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/steer-sh/steer-cli/internal/adjudication"
+	"github.com/steer-sh/steer-cli/internal/branchreview"
 	"github.com/steer-sh/steer-cli/internal/checks"
 	"github.com/steer-sh/steer-cli/internal/claude"
+	"github.com/steer-sh/steer-cli/internal/gate"
 	"github.com/steer-sh/steer-cli/internal/gate/mine"
+	"github.com/steer-sh/steer-cli/internal/testhome"
 )
 
 // A failed execution is Blocked only when its own oracle run blocked the turn.
@@ -146,4 +154,100 @@ func TestAnExcludedBlockLeavesTheObservations(t *testing.T) {
 	if len(runs) != 2 || !runs[0].Blocked || runs[1].Outcome != checks.OutcomePassed {
 		t.Errorf("runs = %+v; want the real block and the unowned execution", runs)
 	}
+}
+
+// TestGatherScoresEachChainCorpusAsScoreDoes checks that a record scored through
+// Gather and ScoreWith counts the corpus steer fix score counts it over: the branch
+// reviews for a branch-findings record and the commit chains for a review-findings
+// record, when one finding text recurs in both.
+func TestGatherScoresEachChainCorpusAsScoreDoes(t *testing.T) {
+	testhome.Set(t, t.TempDir())
+	t.Chdir(t.TempDir())
+	dir := t.TempDir()
+	concern := func(text string) []any { return []any{map[string]any{"concern": text, "verdict": "ACCEPTED"}} }
+	var commit []any
+	for i, text := range []string{"the commit leaks a handle", "an unrelated nit", "another nit"} {
+		ts := 1000 + i*100
+		commit = append(commit,
+			map[string]any{"ts": ts, "phase": "deny", "firing": 1, "files": 1},
+			map[string]any{"ts": ts + 1, "phase": "retry", "firing": 1, "files": 1,
+				"concerns": concern(text), "ledger_join": "round", "session_id": "s1"})
+	}
+	writeLines(t, filepath.Join(dir, "adjudication.test.jsonl"), commit...)
+	branch := filepath.Join(dir, branchreview.Component)
+	review := func(ts int, id, phase string) map[string]any {
+		return map[string]any{"ts": ts, "review_id": id, "phase": phase, "host": "h1",
+			"channel": gate.ChannelBranch, "repo": "/r/app", "files": 2, "findings_unparsed": 0}
+	}
+	writeLines(t, filepath.Join(branch, "reviews.h1.jsonl"),
+		review(5000, "b1", branchreview.PhaseFindings), review(5200, "b2", branchreview.PhaseClean))
+	writeLines(t, filepath.Join(branch, "rulings.h1.jsonl"), branchreview.Receipt{TS: 5100, ReviewID: "b1",
+		Host: "h1", Harness: "codex", Rulings: []branchreview.Ruling{{RulingInput: branchreview.RulingInput{
+			Index: 1, Verdict: "ACCEPTED", Resolution: "done"}, Claim: "the branch leaks a handle"}}})
+	record := func(corpus, unit string) map[string]any {
+		return map[string]any{"id": corpus, "match": "leaks a handle", "kind": "defect", "status": "active",
+			"tier": "instruction", "corpus": corpus, "unit": unit, "installed_ts": 9000,
+			"scope": map[string]any{"version": mine.ScopeVersionV1, "all": true}}
+	}
+	writeLines(t, mine.InterventionsPath(dir),
+		record(mine.CorpusReviewFindings, mine.UnitChain), record(mine.CorpusBranchFindings, mine.UnitBranch))
+
+	ev := Gather(Options{GateStateDir: dir})
+	records, err := mine.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{mine.CorpusReviewFindings: "1/3", mine.CorpusBranchFindings: "1/2"}
+	for _, r := range records {
+		id := r["id"].(string)
+		var buf strings.Builder
+		if err := mine.Score(&buf, dir, mine.ScoreOpts{ID: id, JSON: true}); err != nil {
+			t.Fatal(err)
+		}
+		var scored []map[string]any
+		if err := json.Unmarshal([]byte(buf.String()), &scored); err != nil || len(scored) != 1 {
+			t.Fatalf("%s: score JSON %q: %v", id, buf.String(), err)
+		}
+		row, err := mine.ScoreWith(r, ev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var gathered map[string]any
+		if err := json.Unmarshal([]byte(jsonOf(t, row)), &gathered); err != nil {
+			t.Fatal(err)
+		}
+		before := gathered["before"].(map[string]any)
+		if got := fmt.Sprintf("%v/%v", before["hits"], before["chains"]); got != want[id] {
+			t.Errorf("%s: Gather and ScoreWith count %s; want %s", id, got, want[id])
+		}
+		for _, key := range []string{"before", "after", "before_coverage", "after_coverage"} {
+			if a, b := jsonOf(t, scored[0][key]), jsonOf(t, gathered[key]); a != b {
+				t.Errorf("%s: %s is %s through Score and %s through Gather", id, key, a, b)
+			}
+		}
+	}
+}
+
+// writeLines writes rows as one JSONL file at path.
+func writeLines(t *testing.T, path string, rows ...any) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var data []byte
+	for _, r := range rows {
+		data = append(append(data, jsonOf(t, r)...), '\n')
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func jsonOf(t *testing.T, v any) string {
+	t.Helper()
+	data, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }

@@ -60,12 +60,7 @@ func Score(w io.Writer, stateDir string, o ScoreOpts) error {
 		fmt.Fprintln(w, "# no interventions recorded yet")
 		return nil
 	}
-	rows, err := LoadRows(stateDir, o.Ledger)
-	if err != nil {
-		return err
-	}
 	ev := EvidenceSet{
-		Chains:       BuildChains(rows, false),
 		Sessions:     o.Sessions,
 		Firings:      o.Firings,
 		AuditPresent: o.AuditPresent,
@@ -76,6 +71,10 @@ func Score(w io.Writer, stateDir string, o ScoreOpts) error {
 		FixtureHost:        o.FixtureHost,
 		FixtureProjectRoot: o.FixtureProjectRoot,
 	}
+	// The branch store is read only when a branch-findings record is scored, and the
+	// commit ledger only when a record of any other corpus is, so an unreadable store
+	// of one fails no record of the other.
+	var commitLoaded, branchLoaded bool
 	results := make([]map[string]any, 0, len(records))
 	var unscored []string
 	for _, r := range records {
@@ -87,6 +86,18 @@ func Score(w io.Writer, stateDir string, o ScoreOpts) error {
 			}
 			unscored = append(unscored, str(r["id"]))
 			continue
+		}
+		var err error
+		switch {
+		case CorpusOf(r) == CorpusBranchFindings && !branchLoaded:
+			ev.BranchChains, err = corpusChains(stateDir, o.Ledger, CorpusBranchFindings, false)
+			branchLoaded = true
+		case CorpusOf(r) != CorpusBranchFindings && !commitLoaded:
+			ev.Chains, err = corpusChains(stateDir, o.Ledger, CorpusReviewFindings, false)
+			commitLoaded = true
+		}
+		if err != nil {
+			return err
 		}
 		res, err := ScoreWith(r, ev)
 		if err != nil {

@@ -80,6 +80,17 @@ func Register(w io.Writer, stateDir string, o RegisterOpts) error {
 	if err != nil {
 		return err
 	}
+	if o.Supersedes != "" {
+		prior := findRecord(records, o.Supersedes)
+		if prior == nil {
+			return fmt.Errorf("no intervention with id %s", pyRepr(o.Supersedes))
+		}
+		// Retiring another corpus's record would reopen its decision on that corpus.
+		if c := CorpusOf(prior); c != spec.Corpus {
+			return fmt.Errorf("--supersedes %s names a %s record; a %s record supersedes only its own corpus",
+				pyRepr(o.Supersedes), c, spec.Corpus)
+		}
+	}
 	var decisions []Decision
 	if spec.Engine == EngineSession {
 		decisions, err = SessionOverlappingDecisions(records, o.Sessions, t.pattern, t.signalKind)
@@ -264,9 +275,6 @@ func Register(w io.Writer, stateDir string, o RegisterOpts) error {
 	}
 	if o.Supersedes != "" {
 		prior := findRecord(records, o.Supersedes)
-		if prior == nil {
-			return fmt.Errorf("no intervention with id %s", pyRepr(o.Supersedes))
-		}
 		if IsRejected(prior) {
 			prior["status"] = "reopened"
 		} else {
@@ -603,7 +611,7 @@ func resolveScope(spec CorpusSpec, all bool, harness []string, repo, repoRoot, p
 }
 
 // frozenBaseline is the incidence a writer stores and the instrument that counted it.
-// chains is the ledger's chains for the chain engine and nil for the session engine.
+// chains is the corpus's chains for the chain engine and nil for the session engine.
 type frozenBaseline struct {
 	hits, total int
 	rate        float64
@@ -614,7 +622,7 @@ type frozenBaseline struct {
 
 // writerBaseline counts the target's regex over the window before cutoff that its
 // scope admits, through baselineChains or baselineSessions. Only the chain engine
-// reads the ledger.
+// reads a review store, the one its corpus names.
 func writerBaseline(stateDir, ledger string, t writerTarget, sessions []SessionUnit, cutoff float64) (frozenBaseline, error) {
 	if t.spec.Engine == EngineSession {
 		window := baselineSessions(sessions, t.scope, cutoff)
@@ -623,16 +631,15 @@ func writerBaseline(stateDir, ledger string, t writerTarget, sessions []SessionU
 			instrument: sessionInstrumentValue(sessions),
 			evidence:   sessionEvidence(window, t.pattern, t.signalKind)}, nil
 	}
-	rows, err := LoadRows(stateDir, ledger)
+	chains, err := corpusChains(stateDir, ledger, t.spec.Corpus, false)
 	if err != nil {
 		return frozenBaseline{}, err
 	}
-	chains := BuildChains(rows, false)
 	window := baselineChains(chains, t.scope, cutoff, float64(now()))
 	hits, total, rate := Incidence(window, t.pattern, t.kindFilter)
 	return frozenBaseline{hits: hits, total: total, rate: rate,
 		instrument: instrumentValue(chains), chains: chains,
-		evidence: chainEvidence(window, t.pattern, t.kindFilter)}, nil
+		evidence: chainEvidence(t.spec.Unit, window, t.pattern, t.kindFilter)}, nil
 }
 
 // baselineMap is the stored baseline in the one candidate-record contract. Its

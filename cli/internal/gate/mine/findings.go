@@ -180,15 +180,21 @@ func Findings(out io.Writer, stateDir string, o FindingsOpts) error {
 		for _, d := range deciding {
 			decides[d.ID] = o.Kind == "both" || d.Kind == kindVerdict(o.Kind)
 		}
-		// A class's incidence is read over commit chains, the corpus its score reads.
-		commitChains := make([]Chain, 0, len(chains))
+		// A class's incidence is read over the channel its score reads.
+		var commitChains, branchChains []Chain
 		for _, ch := range chains {
-			if ch.Channel != ChannelBranch {
+			if ch.Channel == ChannelBranch {
+				branchChains = append(branchChains, ch)
+			} else {
 				commitChains = append(commitChains, ch)
 			}
 		}
 		for _, r := range records {
-			printDecisionIncidence(w, r, commitChains)
+			if CorpusOf(r) == CorpusBranchFindings {
+				printDecisionIncidence(w, r, branchChains)
+			} else {
+				printDecisionIncidence(w, r, commitChains)
+			}
 			if o.Undecided && !decides[str(r["id"])] {
 				fmt.Fprintln(w, "#     decides none of the findings below: retired, another corpus, or another verdict")
 			}

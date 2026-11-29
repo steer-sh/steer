@@ -117,26 +117,32 @@ func IsRejected(record Record) bool { return refusalStatuses[str(record["status"
 // is that class again under a new name, so register stops rather than warns.
 const OverlapBlock = 0.5
 
-// Overlap counts the chains a candidate regex and a recorded class's regex both match.
-// The prior regex is read under the verdict filter it was authored against.
+// Overlap counts the chains a candidate regex matches (total) and, of those, the
+// chains it shares with a recorded class's regex (shared). The prior regex is read
+// under the verdict filter it was authored against. A commit chain is shared when
+// each regex matches any of its findings; a branch chain only when one finding
+// matches both, because one branch review holds a whole branch's findings.
 func Overlap(record Record, chains []Chain, pattern *regexp.Regexp, kind string) (shared, total int, err error) {
 	prior, err := compilePattern(str(record["match"]))
 	if err != nil {
 		return 0, 0, err
 	}
 	priorKind := RecordKindFilter(record)
-	var candidate []Chain
 	for _, ch := range chains {
-		if len(ChainHits(ch, pattern, kind)) > 0 {
-			candidate = append(candidate, ch)
+		hits := ChainHits(ch, pattern, kind)
+		if len(hits) == 0 {
+			continue
 		}
-	}
-	for _, ch := range candidate {
-		if len(ChainHits(ch, prior, priorKind)) > 0 {
+		total++
+		pool := ch
+		if ch.Channel == ChannelBranch {
+			pool = Chain{Findings: hits}
+		}
+		if len(ChainHits(pool, prior, priorKind)) > 0 {
 			shared++
 		}
 	}
-	return shared, len(candidate), nil
+	return shared, total, nil
 }
 
 // Decision pairs a record with its overlap against a candidate.
@@ -503,7 +509,7 @@ func ScoreRecord(record Record, ev EvidenceSet) (map[string]any, error) {
 	if err := requireChainCorpus(record); err != nil {
 		return nil, err
 	}
-	chains := ev.Chains
+	chains := ev.chainsOf(record)
 	pattern, err := compilePattern(str(record["match"]))
 	if err != nil {
 		return nil, err
@@ -586,8 +592,10 @@ func scoredRow(record Record, w scoredWindows) map[string]any {
 // EvidenceSet is every corpus a scoring pass may read, gathered once by the caller. Each
 // engine takes the whole struct and reads the part its corpus is counted over.
 type EvidenceSet struct {
-	// Chains is the commit-review corpus, segmented.
-	Chains []Chain
+	// Chains is the commit-review corpus, segmented. BranchChains is the branch
+	// reviews, one chain each, which a branch-findings record alone is counted over.
+	Chains       []Chain
+	BranchChains []Chain
 	// Sessions is the transcript-friction corpus: normalized root-session snapshots.
 	Sessions []SessionUnit
 	// Firings is the guard audit stream less the rows an exclusion retires;
@@ -606,6 +614,15 @@ type EvidenceSet struct {
 	FixtureReceipts    map[FixtureKey]FixtureReceipt
 	FixtureHost        string
 	FixtureProjectRoot string
+}
+
+// chainsOf is the chains a chain-engine record is counted over: the branch reviews
+// for a branch-findings record, the commit chains for every other corpus.
+func (ev EvidenceSet) chainsOf(record Record) []Chain {
+	if CorpusOf(record) == CorpusBranchFindings {
+		return ev.BranchChains
+	}
+	return ev.Chains
 }
 
 // ScoreWith scores one record through the engine its corpus names.

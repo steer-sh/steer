@@ -565,7 +565,10 @@ fixtures afterwards and report failures without preventing removal or repair.
 `internal/claude/fixtures.go` owns binding and verification integration.
 
 Fixture mining reconstructs candidates from stored diffs; it does not recover a
-historical hook payload. The git unified-diff parser emits candidates per hunk,
+historical hook payload. A bare `diff_file` resolves in the commit review's diff
+directory, then in the branch review store's (`readStoredDiff`, `cmd/fixture.go`), and
+each candidate's `source.corpus` names the review whose diff directory holds the
+file, by name or by path, and is absent for a path outside them. The git unified-diff parser emits candidates per hunk,
 each Edit carrying the hunk's removed lines as `old_string` beside its added lines,
 and checks whether required diff content survived truncation. A deleted file becomes
 the runtime's path-only delete Edit: its stored content never enters the payload. `gate.ParseFindings` narrows candidates by finding file. Selection and
@@ -1034,10 +1037,11 @@ counted), since CLI reviewers read
 the disk and an API reviewer reads the index. Rows live in
 `~/.steer/state/branch-review/` (`reviews.<host>.jsonl`, `rulings.<host>.jsonl`,
 `diffs/`), apart from the commit-review ledger, and the component is not in
-`statestore.Components`: it has no legacy corpus. No resolver reads it, and no reader
-that scores a fix or freezes its baseline: `mine.LoadRows` stays the commit ledger
-alone. Only `mine.LoadReviewRows` reads it, the loader for readers that find
-candidates. It adds each review row to the commit rows, and `BuildChains` makes each
+`statestore.Components`: it has no legacy corpus. No resolver reads it, and
+`mine.LoadRows` stays the commit ledger alone. `mine.LoadReviewRows` adds each review
+row to the commit rows for the readers that find candidates, and `mine.LoadBranchChains`
+returns the reviews alone, the units of the `branch-findings` corpus
+([interventions](#interventions-and-observations)). `BuildChains` makes each
 review a reviewer answered a one-row chain keyed `branch:<review_id>`
 (`Chain.Channel` is `branch`); a skipped or ungated review is a non-review phase and
 makes none. The store is read from `mine.BranchReviewDirFor` beside the commit-review state
@@ -1045,17 +1049,21 @@ directory; a named `--ledger` reads none. The newest ruling receipt of a review 
 its rulings into the row's concerns, joined `ruling`, which the cross-chain dedup
 skips. An unruled review with findings is pending for `mine.BranchRulingGrace` and
 missed after it, counted from the end of the review; one with unparsed replies is
-missed at once. `mine findings` and `forgetRead` read through it; the dump marks a
-branch chain `channel=branch`, and its incidence lines count commit chains alone. In
-`--undecided`, `mine.ChainCoverage` hides a branch finding that only a rejected
-class, an active class from before its split (`mine.SplitTS`), or an active class
-whose scope does not hold the chain matches. One an active class matches at or after
-the split, on a chain its scope holds, stays shown, marked
-`[caught-after=<id>]`, whatever other class covers it: no score counts it, so it is
-evidence about that fix, not a new candidate. `cadence.Refresh` adds `mine.LoadBranchChains` to the commit chains
-it scores for the review pointer's `undecided_chains` and the review corpus row
-alone, under the same coverage, so a caught-after finding keeps its chain undecided;
-`interventions[]` and every score read the commit chains. A review that runs pins both ends as `refs/branch-review/<sha>`,
+missed at once. `mine findings` reads through it and marks a branch chain
+`channel=branch`; each decided class's incidence line counts the chains its score
+reads. `mine.coversChannel` is the one channel rule: a `branch-findings` class decides
+branch findings alone, and a `review-findings` class decides both channels. In
+`--undecided`, `mine.ChainCoverage` hides a branch finding that a rejected class, an
+active `branch-findings` class, an active `review-findings` class from before its
+split (`mine.SplitTS`), or one whose scope does not hold the chain matches. One an
+active `review-findings` class matches at or after the split, on a chain its scope
+holds, stays shown, marked `[caught-after=<id>]`, whatever other class covers it:
+that class's score reads commit chains alone, so the finding is evidence about that
+fix, not a new candidate. `forgetRead` reads the chains a retiring class could cover,
+the branch reviews alone for a `branch-findings` class. `cadence.Refresh` counts the
+review pointer's `undecided_chains` and the review corpus row over the commit chains
+and `EvidenceSet.BranchChains` under the same coverage, so a caught-after finding
+keeps its chain undecided. A review that runs pins both ends as `refs/branch-review/<sha>`,
 best effort: a skipped review pins nothing, and a failed `update-ref` is not
 reported. A ruling receipt
 (`steer review rule`) needs one ruling per defect, with each finding, numbered across
@@ -1170,9 +1178,25 @@ one `mine.EvidenceSet` shared by cadence, status and intervention commands.
 
 ## Interventions and observations
 
-`internal/gate/mine/registry.go` routes review-findings to chain units and
-transcript-friction to root-session units. `ScoreWith` dispatches to the registered
-engine. Unsupported corpus/unit records remain unscored.
+`internal/gate/mine/registry.go` routes review-findings to chain units,
+branch-findings to branch units and transcript-friction to root-session units.
+`ScoreWith` dispatches to the registered engine. Unsupported corpus/unit records
+remain unscored. Review-findings and branch-findings share the chain engine over
+disjoint chains: review-findings reads the commit ledger's chains alone, and
+branch-findings the [branch reviews](#branch-review), one chain each. Every reader
+that scores a record or freezes its baseline picks them by the record's corpus, through
+`mine.corpusChains` or `EvidenceSet.BranchChains`, so no rate mixes the two units.
+
+Before a write, `fix match` and `register` read `mine.Overlap`: of the units the
+candidate regex matches, those a recorded class's regex also matches. A commit chain
+is shared when each regex matches any of its findings; a branch review only when one
+finding matches both, since one review holds a whole branch's findings. `register`
+refuses at `mine.OverlapBlock` against a standing rejection of its own corpus. `match`
+lists the decisions of every corpus whose classes decide the matched corpus's channel,
+so a branch-findings candidate also meets review-findings classes, which `register`
+does not refuse it over. Each listed decision names its corpus, and `register`
+refuses `--supersedes` with a record of another corpus, which would reopen that
+decision on its own corpus's units.
 `cmd/intervention.go` constructs the command tree exposed by `steer fix` and its
 `intervention` alias; `fix findings` dumps the review corpus.
 
@@ -1193,7 +1217,8 @@ changing a frozen scope requires a new record. Baseline writers and scorers use
 the same eligibility pass.
 
 Each baseline writer also freezes `evidence[]` (`unitevidence.go`): one entry per
-baseline unit the regex matched, named by host, start, chain ID or session ID, and
+baseline unit the regex matched, tagged with its corpus's `unit` (`chain`, `branch` or
+`session`), named by host, start, chain ID or session ID, and
 a locator for each matching finding or signal. An entry quotes no text, so the
 record keeps naming its units after the transcripts and ledger rows are gone.
 `fix backfill-evidence` recomputes the list for a record older than the field from
@@ -1234,8 +1259,9 @@ it. Both engines read it; the session engine selects the chains with the record'
 own scope; a project rule counts only the chains of its frozen `rule_repo`, and a
 round in `gate.NonReviewPhases`, or one no reviewer answered, never counts; a
 project record with no `rule_repo` counts nothing. A finding naming the rule is a
-catch. On the review-findings corpus a catch the record's regex admits also counts
-as recurrence, so a reviewed record mined from sessions is registered on the
+catch. A branch-findings record reads the rows of its branch reviews, which record
+the applied rules and their findings as a commit round does. On either chain corpus a
+catch the record's regex admits also counts as recurrence, so a reviewed record mined from sessions is registered on the
 transcript-friction corpus.
 
 A check-tier record's observation carries its check's executions the same two

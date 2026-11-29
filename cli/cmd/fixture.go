@@ -8,8 +8,10 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/steer-sh/steer-cli/internal/branchreview"
 	"github.com/steer-sh/steer-cli/internal/claude"
 	"github.com/steer-sh/steer-cli/internal/gate"
+	"github.com/steer-sh/steer-cli/internal/gate/mine"
 	"github.com/steer-sh/steer-cli/internal/guard/fixture"
 	"github.com/steer-sh/steer-cli/internal/harness"
 	"github.com/steer-sh/steer-cli/internal/report"
@@ -213,21 +215,66 @@ func blockedAllowRepair(r fixture.Report, scope string) string {
 		"\nThose are candidates, not an exhaustive list."
 }
 
-// readStoredDiff resolves a ledger row's diff_file, or a path, and parses it.
-func readStoredDiff(name string) (string, []fixture.Hunk, fixture.Truncation, error) {
-	source := name
-	if !filepath.IsAbs(source) && !strings.ContainsRune(source, filepath.Separator) {
-		source = filepath.Join(gateConfig().DiffDir(), name)
+// storedDiff is a parsed review diff and the corpus whose review stored it.
+type storedDiff struct {
+	source string
+	corpus string
+	hunks  []fixture.Hunk
+	trunc  fixture.Truncation
+}
+
+// readStoredDiff resolves a review row's diff_file, or a path, and parses it. A
+// bare name is looked up in the commit review's diff directory, then in the
+// branch review writer's, then in the branch store the miners read beside the
+// gate's state directory. The corpus is the one whose directory holds the diff;
+// a path outside all of them names no corpus.
+func readStoredDiff(name string) (storedDiff, error) {
+	cfg := gateConfig()
+	dirs := []string{cfg.DiffDir(), filepath.Join(branchreview.Dir(), "diffs")}
+	if mined := filepath.Join(mine.BranchReviewDirFor(cfg.StateDir), "diffs"); mined != dirs[1] {
+		dirs = append(dirs, mined)
 	}
-	data, err := os.ReadFile(source)
+	corpusOf := func(i int) string {
+		if i == 0 {
+			return mine.CorpusReviewFindings
+		}
+		return mine.CorpusBranchFindings
+	}
+	d := storedDiff{source: name}
+	if !filepath.IsAbs(name) && !strings.ContainsRune(name, filepath.Separator) {
+		d.source = ""
+		for i, dir := range dirs {
+			if path := filepath.Join(dir, name); isFile(path) {
+				d.source, d.corpus = path, corpusOf(i)
+				break
+			}
+		}
+		if d.source == "" {
+			return storedDiff{}, fmt.Errorf("failed to read the stored diff: %s is in none of %s",
+				name, strings.Join(dirs, ", "))
+		}
+	} else if abs, err := filepath.Abs(name); err == nil {
+		for i, dir := range dirs {
+			if absDir, err := filepath.Abs(dir); err == nil && filepath.Dir(abs) == absDir {
+				d.corpus = corpusOf(i)
+				break
+			}
+		}
+	}
+	data, err := os.ReadFile(d.source)
 	if err != nil {
-		return "", nil, fixture.Truncation{}, fmt.Errorf("failed to read the stored diff: %w", err)
+		return storedDiff{}, fmt.Errorf("failed to read the stored diff: %w", err)
 	}
-	hunks, trunc, err := fixture.ParseDiff(string(data))
+	d.hunks, d.trunc, err = fixture.ParseDiff(string(data))
 	if err != nil {
-		return "", nil, fixture.Truncation{}, err
+		return storedDiff{}, err
 	}
-	return source, hunks, trunc, nil
+	return d, nil
+}
+
+func isFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
 }
 
 // readFindingText takes the flag value as a file when one exists at that path,
@@ -259,10 +306,11 @@ func mineDiffByFindings(name, findingValue string) error {
 		return fmt.Errorf("the finding text holds no finding block, so it narrows nothing")
 	}
 
-	source, hunks, trunc, err := readStoredDiff(name)
+	diff, err := readStoredDiff(name)
 	if err != nil {
 		return err
 	}
+	hunks, trunc := diff.hunks, diff.trunc
 
 	groups := make([]map[string]any, 0, len(findings))
 	for _, f := range findings {
@@ -281,8 +329,8 @@ func mineDiffByFindings(name, findingValue string) error {
 		} else {
 			group["complete"] = true
 			group["candidates"] = candidateRows(fixture.HunksFor(hunks, cited), &fixture.Source{
-				Corpus:       "review-findings",
-				DiffFile:     filepath.Base(source),
+				Corpus:       diff.corpus,
+				DiffFile:     filepath.Base(diff.source),
 				FindingIndex: f.Index,
 				FindingClaim: f.Claim,
 			})
@@ -291,7 +339,7 @@ func mineDiffByFindings(name, findingValue string) error {
 	}
 
 	return emitJSON(map[string]any{
-		"source":        source,
+		"source":        diff.source,
 		"dropped_files": trunc.DroppedFiles,
 		"stat_only":     trunc.StatOnly,
 		"findings":      groups,
@@ -299,10 +347,11 @@ func mineDiffByFindings(name, findingValue string) error {
 }
 
 func mineDiff(name, path string) error {
-	source, hunks, trunc, err := readStoredDiff(name)
+	diff, err := readStoredDiff(name)
 	if err != nil {
 		return err
 	}
+	hunks, trunc := diff.hunks, diff.trunc
 	selected := hunks
 	if path != "" {
 		selected = fixture.HunksFor(hunks, path)
@@ -312,10 +361,10 @@ func mineDiff(name, path string) error {
 	}
 
 	out := map[string]any{
-		"source":        source,
+		"source":        diff.source,
 		"dropped_files": trunc.DroppedFiles,
 		"stat_only":     trunc.StatOnly,
-		"candidates":    candidateRows(selected, nil),
+		"candidates":    candidateRows(selected, &fixture.Source{Corpus: diff.corpus, DiffFile: filepath.Base(diff.source)}),
 	}
 	return emitJSON(out)
 }
@@ -378,7 +427,7 @@ func init() {
 	fixtureCmd.AddCommand(fixtureRunCmd)
 	fixtureCmd.AddCommand(fixtureVerifyCmd)
 	fixtureCmd.AddCommand(fixtureMineCmd)
-	fixtureMineCmd.Flags().StringVar(&fixtureMineDiff, "diff", "", "A ledger row's diff_file, or a path to a stored diff")
+	fixtureMineCmd.Flags().StringVar(&fixtureMineDiff, "diff", "", "A commit or branch review row's diff_file, or a path to a stored diff")
 	fixtureMineCmd.Flags().StringVar(&fixtureMineSession, "session", "", "A session id to re-read from the harnesses' transcripts")
 	fixtureMineCmd.Flags().StringVar(&fixtureMinePath, "path", "", "The file a finding names, narrowing the candidate hunks")
 	fixtureMineCmd.Flags().StringVar(&fixtureMineFinding, "finding", "", "A reviewer finding, as text or a file, whose FILE: narrows the candidate hunks")

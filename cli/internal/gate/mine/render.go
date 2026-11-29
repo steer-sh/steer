@@ -71,7 +71,8 @@ func decisionHeadline(record Record) string {
 
 func printDecisionHead(w io.Writer, record Record) {
 	fmt.Fprintf(w, "#   %s\n", decisionHeadline(record))
-	fmt.Fprintf(w, "#     id=%s  match=%s\n", str(record["id"]), pyRepr(str(record["match"])))
+	fmt.Fprintf(w, "#     id=%s  corpus=%s  match=%s\n", str(record["id"]), CorpusOf(record),
+		pyRepr(str(record["match"])))
 }
 
 func printDecisionReopen(w io.Writer, record Record) {

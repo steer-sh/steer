@@ -6,9 +6,11 @@ import "fmt"
 // a class is counted over; a unit names what one denominator entry is.
 const (
 	CorpusReviewFindings = "review-findings"
+	CorpusBranchFindings = "branch-findings"
 	CorpusTranscript     = "transcript-friction"
 
 	UnitChain   = "chain"
+	UnitBranch  = "branch"
 	UnitSession = "session"
 )
 
@@ -36,6 +38,10 @@ var corpora = map[string]CorpusSpec{
 		Corpus: CorpusReviewFindings, Unit: UnitChain,
 		Engine: EngineChain, Scorable: true, PathScope: true,
 	},
+	CorpusBranchFindings: {
+		Corpus: CorpusBranchFindings, Unit: UnitBranch,
+		Engine: EngineChain, Scorable: true, PathScope: true,
+	},
 	CorpusTranscript: {
 		Corpus: CorpusTranscript, Unit: UnitSession,
 		Engine: EngineSession, Scorable: true,
@@ -44,7 +50,7 @@ var corpora = map[string]CorpusSpec{
 
 // Corpora lists the registered corpora by name, for a caller validating a flag.
 func Corpora() []string {
-	return []string{CorpusReviewFindings, CorpusTranscript}
+	return []string{CorpusReviewFindings, CorpusBranchFindings, CorpusTranscript}
 }
 
 // LookupCorpus reads a corpus's spec.

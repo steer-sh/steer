@@ -193,6 +193,9 @@ func Refresh(opts Options) (*Queue, error) {
 		rows, _ := mine.LoadRows(opts.GateStateDir, opts.Ledger)
 		ev.Chains = mine.BuildChains(rows, false)
 	}
+	if ev.BranchChains == nil {
+		ev.BranchChains, _ = mine.LoadBranchChains(opts.GateStateDir, opts.Ledger)
+	}
 	chains := ev.Chains
 
 	for _, r := range records {
@@ -242,10 +245,8 @@ func Refresh(opts Options) (*Queue, error) {
 	sort.Strings(q.Unscored)
 
 	// --- review-findings candidate pointer: undecided chains + dump -----------
-	// The dump reads branch review chains beside the commit chains; no score does,
-	// so they join this pointer and the corpus row alone.
-	branchChains, _ := mine.LoadBranchChains(opts.GateStateDir, opts.Ledger)
-	reviewChains := append(append([]mine.Chain{}, chains...), branchChains...)
+	// The dump reads branch review chains beside the commit chains.
+	reviewChains := append(append([]mine.Chain{}, chains...), ev.BranchChains...)
 	undecided := undecidedChains(reviewChains, records)
 	if undecided > 0 {
 		q.Candidates = append(q.Candidates, Candidate{
