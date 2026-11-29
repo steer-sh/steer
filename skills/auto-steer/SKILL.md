@@ -150,6 +150,14 @@ branch-findings` on `match` and `register` as `steer-report` says. A
 branch reviews, holds it as a refused class does, though `register` does not
 refuse it. Never pass `register` `--force` to freeze an empty baseline.
 
+A pre-tool guard or repository check also needs its record's scope to hold the
+finding's members before you install it. Run `steer fix match` with
+`--scope-harness <id>` for each harness the fix would be installed in, as
+`steer-report`'s install step says, and install it only in the harnesses whose
+`registration baseline` counts a member. When none does, install nothing and hold
+the finding, saying that its members recorded no harness or another one: a branch
+review run from a plain shell records none.
+
 Hold a finding in any tier when it depends on a workflow question only the user can
 answer, when a refused class covers it ("Tracked fixes" below), or when the harm
 reading (`steer-report` Step 5, "Harm") finds acceptable work the fix would
