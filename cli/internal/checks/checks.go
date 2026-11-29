@@ -28,7 +28,8 @@ const ManifestVersion = 1
 const (
 	// KindScript is a repository script that Steer runs itself.
 	KindScript = "script"
-	// KindGoTest is one named test that stays in the repository's Go suite.
+	// KindGoTest is the retired binding of one named Go test. A manifest may
+	// still declare one; nothing runs or replays it.
 	KindGoTest = "go-test"
 )
 

@@ -341,7 +341,8 @@ func TestRemoveArchivesTheDeclaration(t *testing.T) {
 
 // A script check added under a go-test declaration's id replaces it once its
 // cases validate, and the go-test declaration is archived first. Another kind of
-// declaration under the id still refuses the add.
+// declaration under the id still refuses the add, and a new go-test declaration
+// is refused.
 func TestAddReplacesAGoTestDeclarationOfTheSameID(t *testing.T) {
 	root := checkRepo(t, noCountScript)
 	writeCases(t, root, "no-count", goodCase(), defectCase("literal test count"))
@@ -375,6 +376,12 @@ func TestAddReplacesAGoTestDeclarationOfTheSameID(t *testing.T) {
 	}
 	if m, _ := Load(root); len(m.Checks) != 0 {
 		t.Fatalf("Restore declared %+v", m.Checks)
+	}
+	if _, err := Add(root, retired); err == nil || !strings.Contains(err.Error(), "steer check add no-count --script") {
+		t.Fatalf("Add of a go-test declaration: %v; want a refusal naming its replacement", err)
+	}
+	if m, _ := Load(root); len(m.Checks) != 0 {
+		t.Fatalf("Add declared %+v", m.Checks)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -30,7 +31,7 @@ func runGit(dir string, env []string, args ...string) ([]byte, error) {
 	cmd.Dir = dir
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
-		if !containsString(gitRepoEnv, name) {
+		if !slices.Contains(gitRepoEnv, name) {
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}

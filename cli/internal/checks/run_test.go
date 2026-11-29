@@ -41,12 +41,7 @@ func testExecutor(args []string) int {
 		return 1
 	}
 	if args[1] == "go-test" {
-		code, _, err := RunGoSuite(root, GoSuiteOptions{Args: args[2:], Stdout: os.Stdout, Stderr: os.Stderr, Invocation: inv})
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return 1
-		}
-		return code
+		return testOldGoTestExecutor(root, inv, args[2])
 	}
 	if args[2] != "--all" {
 		return 2
@@ -60,6 +55,25 @@ func testExecutor(args []string) int {
 		if !r.Passed() {
 			return 1
 		}
+	}
+	return 0
+}
+
+// testOldGoTestExecutor records a pass for the go-test check id, as the go-test
+// executor of an earlier Steer did.
+func testOldGoTestExecutor(root string, inv Invocation, id string) int {
+	identity, err := RepoIdentity(root)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	now := time.Now().UTC()
+	rec := Execution{Version: ExecutionVersion, RunID: inv.RunID, Invocation: inv.RunID, Repo: identity,
+		Source: inv.Source, Executor: "go-test", CheckID: id, Kind: KindGoTest,
+		Started: now, Finished: now, Outcome: OutcomePassed}
+	if err := appendExecutions(inv.EvidenceDir, identity, []Execution{rec}); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
 	}
 	return 0
 }
@@ -150,7 +164,8 @@ func TestAnUnreportedCheckIsNotExecutedAndFailsIntegrationOnlyAfterAPass(t *test
 			!strings.Contains(records[0].Reason, tc.reason) || records[0].DetectorDigest == "" {
 			t.Fatalf("%q: records %+v; want one not-executed parent record naming %q", tc.oracle, records, tc.reason)
 		}
-		if latest, _ := LatestExecutions(root); latest["a"].RunID != run.RunID {
+		m, _ := Load(root)
+		if latest, _ := LatestExecutions(root, m.Checks); latest["a"].RunID != run.RunID {
 			t.Fatalf("%q: latest execution %+v; want the parent's record", tc.oracle, latest["a"])
 		}
 	}

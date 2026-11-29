@@ -238,6 +238,11 @@ func RunOracle(root string, opts RunOptions) (OracleRun, []Execution, error) {
 	nonpassing := map[string][]string{}
 	for _, e := range all {
 		if e.RunID == run.RunID {
+			// The oracle writes its own records after this loop, so a go-test
+			// record here comes from an earlier Steer and counts for nothing.
+			if retiredExecutor(e) {
+				continue
+			}
 			records = append(records, e)
 			reported[e.CheckID] = true
 			if !e.Passed() {

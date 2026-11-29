@@ -44,7 +44,7 @@ export type BlockRow =
 const isString = (v: unknown): v is string => typeof v === 'string'
 
 // The execution outcomes that pass, as Execution.Passed reads them (cli/internal/checks/execution.go).
-const PASSES = new Set(['passed', 'passed-cached'])
+const PASSES = new Set(['passed'])
 // The outcomes that fail, as Execution.Failed reads them; skipped and not-executed are neither.
 const FAILS = new Set(['failed', 'error', 'timeout', 'unavailable'])
 

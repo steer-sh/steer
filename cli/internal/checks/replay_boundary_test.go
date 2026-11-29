@@ -84,37 +84,3 @@ func TestReplayCaseFilesStayInsideTheCaseTree(t *testing.T) {
 		})
 	}
 }
-
-// Go test replacement cannot remove external tests or create its generated
-// detector in a package directory linked outside the tree after setup.
-func TestGoReplayDetectorReplacementStaysInsideTheCaseTree(t *testing.T) {
-	root := goCheckRepo(t, readTestdata(t, "resp_test.go.txt"))
-	outside := t.TempDir()
-	writeFile(t, outside, "existing_test.go", "external sentinel\n")
-	_, gd, err := goDetectorOf(root, respCheck)
-	if err != nil {
-		t.Fatal(err)
-	}
-	runner, err := goRunner(root, respCheck, gd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tree := t.TempDir()
-	if err := os.Mkdir(filepath.Join(tree, "svc"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, filepath.Join(tree, "svc/resp")); err != nil {
-		t.Fatal(err)
-	}
-	res := CaseResult{}
-	if reason := runner.run(tree, Case{}, &res); reason == "" {
-		t.Fatal("external package accepted")
-	}
-	got, err := os.ReadFile(filepath.Join(outside, "existing_test.go"))
-	if err != nil || string(got) != "external sentinel\n" {
-		t.Fatalf("external test removed or changed: %q, %v", got, err)
-	}
-	if _, err := os.Lstat(filepath.Join(outside, generatedTestName)); !os.IsNotExist(err) {
-		t.Fatalf("generated detector written outside: %v", err)
-	}
-}

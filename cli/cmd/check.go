@@ -328,9 +328,12 @@ func printAdoption(cmd *cobra.Command, root string, res checks.AdoptResult) {
 		since := res.Adoption.At.Local().Format("2006-01-02 15:04")
 		if identity, err := checks.RepoIdentity(root); err == nil && identity != res.Adoption.Repo {
 			fmt.Fprintf(out, "%s is a worktree of %s, adopted on this machine since %s.\n", identity, res.Adoption.Repo, since)
-			return
+		} else {
+			fmt.Fprintf(out, "%s is already adopted on this machine since %s.\n", res.Adoption.Repo, since)
 		}
-		fmt.Fprintf(out, "%s is already adopted on this machine since %s.\n", res.Adoption.Repo, since)
+		if len(res.Retired) > 0 {
+			fmt.Fprintf(out, "%s.\n", checks.RetiredError(res.Retired))
+		}
 		return
 	}
 	for _, v := range res.Validations {
@@ -457,9 +460,6 @@ var checkListCmd = &cobra.Command{
 					fmt.Fprintf(out, "  tested snapshot: %s\n", strings.Join(shas, ", "))
 				}
 			}
-			if det, err := checks.DetectorOf(root, d); err == nil && len(det.Unresolved) > 0 {
-				fmt.Fprintf(out, "  not tracked: %s\n", strings.Join(det.Unresolved, "; "))
-			}
 			if f.Latest != nil && f.Latest != f.Receipt {
 				fmt.Fprintf(out, "  latest replay: %s at %s\n", f.Latest.Verdict, f.Latest.Finished.Local().Format("2006-01-02 15:04"))
 			}
@@ -547,9 +547,6 @@ func printValidation(cmd *cobra.Command, run checks.ValidationRun) {
 	fmt.Fprintf(out, "Validation of %s: %s\n", run.CheckID, run.Verdict)
 	if run.Reason != "" {
 		fmt.Fprintf(out, "  %s\n", run.Reason)
-	}
-	if len(run.Detector.Unresolved) > 0 {
-		fmt.Fprintf(out, "  not tracked by the detector digest: %s\n", strings.Join(run.Detector.Unresolved, "; "))
 	}
 	for _, c := range run.Cases {
 		observed := "no exit"

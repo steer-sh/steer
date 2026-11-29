@@ -109,9 +109,11 @@ type AdoptValidation struct {
 }
 
 // AdoptResult is what an adoption attempt found. Already is set when the
-// repository was adopted before the call, which then runs nothing.
+// repository was adopted before the call, which then runs nothing; Retired
+// then names the go-test declarations its manifest holds.
 type AdoptResult struct {
 	Already     bool
+	Retired     []string
 	Adoption    Adoption
 	Validations []AdoptValidation
 	Oracle      OracleRun
@@ -133,6 +135,9 @@ func Adopt(root string, opts AdoptOptions) (AdoptResult, error) {
 		return res, err
 	} else if ok {
 		res.Already, res.Adoption = true, a
+		if m, err := Load(identity); err == nil {
+			res.Retired = RetiredGoTests(m.Checks)
+		}
 		return res, nil
 	}
 	if _, err := os.Stat(OraclePath(identity)); errors.Is(err, os.ErrNotExist) {

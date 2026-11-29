@@ -134,7 +134,8 @@ func TestArtifactReadsAGuardEntry(t *testing.T) {
 
 // A check is read from the repository its record binds. An edit to its detector
 // keeps it in place with the edit noted; another kind or target under its id does
-// not, and a record without a target compares the kind alone.
+// not, and a record without a target compares the kind alone. A declaration with
+// the retired go-test binding reads absent.
 func TestArtifactReadsACheckDeclaration(t *testing.T) {
 	testhome.Set(t, t.TempDir())
 	root, other := t.TempDir(), t.TempDir()
@@ -194,6 +195,16 @@ func TestArtifactReadsACheckDeclaration(t *testing.T) {
 	wantState(t, ArtifactOf(rec, ArtifactSources{RepoRoot: root}), ArtifactChanged)
 	rec[mine.CheckKindKey] = checks.KindScript
 	wantState(t, ArtifactOf(rec, ArtifactSources{RepoRoot: root}), ArtifactUnreadable)
+
+	m.Checks = []checks.Declaration{{ID: "no-count", Kind: checks.KindGoTest, Package: ".", Test: "TestCount"}}
+	if err := checks.Save(root, m); err != nil {
+		t.Fatal(err)
+	}
+	rec[mine.CheckKindKey] = checks.KindGoTest
+	if got := ArtifactOf(rec, ArtifactSources{RepoRoot: root}); got.State != ArtifactAbsent || got.Detail != checks.RetiredReason("no-count") {
+		t.Fatalf("a retired go-test declaration reads %+v; want absent with its replacement", got)
+	}
+	rec[mine.CheckKindKey] = checks.KindScript
 
 	m.Checks = nil
 	if err := checks.Save(root, m); err != nil {

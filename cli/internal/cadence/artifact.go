@@ -28,7 +28,8 @@ const (
 	// ArtifactChanged is the entry under the same id with different text, or a check
 	// declared under the same id with another binding kind.
 	ArtifactChanged = "changed"
-	// ArtifactAbsent is a readable store that no longer holds the entry.
+	// ArtifactAbsent is a readable store that no longer holds the entry, or a
+	// check still declared with the retired go-test binding, which runs nothing.
 	ArtifactAbsent = "absent"
 	// ArtifactUnreadable is a store that could not be read or parsed.
 	ArtifactUnreadable = "unreadable"
@@ -50,7 +51,8 @@ type Artifact struct {
 	Repo  string `json:"repo,omitempty"`
 	State string `json:"state"`
 	// Detail says why a store is unreadable, which binding kinds a changed check
-	// differs by, or DetectorMoved on a present check.
+	// differs by, DetectorMoved on a present check, or the replacement of an
+	// absent check's retired binding.
 	Detail string `json:"detail,omitempty"`
 	// Removed is the latest removal the owning store's archive records for a
 	// present or changed fix after the record's split, in archive.TimeLayout.
@@ -562,6 +564,10 @@ func checkArtifact(r mine.Record, repoRoot string) *Artifact {
 	for _, d := range m.Checks {
 		if d.ID != fix.ID {
 			continue
+		}
+		if d.Kind == checks.KindGoTest {
+			a.State, a.Detail = ArtifactAbsent, checks.RetiredReason(d.ID)
+			return a
 		}
 		if rebound(d, fix) {
 			a.State = ArtifactChanged

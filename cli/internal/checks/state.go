@@ -116,7 +116,7 @@ func StateOf(root string) (RepositoryState, error) {
 	if err != nil {
 		return st, err
 	}
-	latest, err := LatestExecutions(root)
+	latest, err := LatestExecutions(root, m.Checks)
 	if err != nil {
 		return st, err
 	}

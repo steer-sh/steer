@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // adoptableRepo makes a repository whose no-count check validated through Add
@@ -148,7 +149,7 @@ func TestAdoptRefusesAnOracleThatSkipsADeclaredCheck(t *testing.T) {
 }
 
 // A go-test declaration refuses adoption with its replacement before any case
-// replays or the oracle runs.
+// replays or the oracle runs, and a repository adopted already names it.
 func TestAdoptRefusesARetiredGoTestDeclaration(t *testing.T) {
 	root, opts := adoptableRepo(t)
 	m, _ := Load(root)
@@ -160,6 +161,16 @@ func TestAdoptRefusesARetiredGoTestDeclaration(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "suite") || !strings.Contains(err.Error(), GoTestRebind) ||
 		len(res.Validations) != 0 || res.Oracle.RunID != "" {
 		t.Fatalf("err %v result %+v; want a refusal naming suite before any replay or run", err, res)
+	}
+	identity, err := RepoIdentity(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := appendAdoption(Adoption{Version: AdoptionVersion, Action: ActionAdopt, Repo: identity, At: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := Adopt(root, opts); err != nil || !res.Already || strings.Join(res.Retired, ",") != "suite" {
+		t.Fatalf("err %v result %+v; want the adopted repository to name suite", err, res)
 	}
 }
 

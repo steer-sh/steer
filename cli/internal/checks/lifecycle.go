@@ -29,10 +29,14 @@ func loadForMutation(root string) (Manifest, error) {
 // Add validates a new check and declares it in the manifest only when every
 // case matched. The run is recorded whatever its verdict; an unvalidated check
 // returns the run with ErrNotValidated and leaves the manifest unchanged. A
-// go-test declaration with the same id is archived and replaced.
+// go-test declaration with the same id is archived and replaced; a new go-test
+// declaration is refused.
 func Add(root string, d Declaration) (ValidationRun, error) {
 	if err := d.Validate(); err != nil {
 		return ValidationRun{}, err
+	}
+	if d.Kind == KindGoTest {
+		return ValidationRun{}, fmt.Errorf("check %s: %s", d.ID, RetiredReason(d.ID))
 	}
 	m, err := loadForMutation(root)
 	if err != nil {
@@ -41,7 +45,7 @@ func Add(root string, d Declaration) (ValidationRun, error) {
 	replaced := -1
 	for i, existing := range m.Checks {
 		if existing.ID == d.ID {
-			if existing.Kind != KindGoTest || d.Kind == KindGoTest {
+			if existing.Kind != KindGoTest {
 				return ValidationRun{}, fmt.Errorf("check %s is already declared; use `steer check test %s` to replay it", d.ID, d.ID)
 			}
 			replaced = i
