@@ -5,6 +5,36 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixes from branch review findings
+
+- **A class found only in branch reviews can be installed or rejected**: when
+  one defect recurs across `steer review branch` runs, `steer fix match`,
+  `register` and `reject` take `--corpus branch-findings` and count the class
+  over branch reviews, one unit per review, where they used to refuse it with
+  "regex matches no unit in the scoped baseline". `steer fix score`,
+  `steer status --json` and the refresh queue score such a record over branch
+  reviews (shown as "branch reviews"), and its frozen evidence entries carry
+  `"unit": "branch"`. A machine that runs branch review alone can now graduate
+  or dismiss a class. `review-findings` stays commit chains alone, so no
+  installed fix's rate changes.
+- **Coverage follows the class's corpus**: a registered or rejected
+  `branch-findings` class decides branch findings and never a commit finding,
+  so `steer fix findings --undecided` and the queue's `undecided_chains` stop
+  showing what it decided. `[caught-after=<id>]` now marks only a branch finding
+  an active `review-findings` fix matched after its install.
+- **Overlap within one branch review needs one finding**: `match` and
+  `register` count a branch review as shared with a recorded class only when
+  one finding matches both regexes. `register`'s refusal over a rejected class
+  stays within its own corpus; `match` also lists `review-findings` decisions
+  for a branch candidate.
+- **`steer fixture mine --diff` reads a branch review's diff by name**, and its
+  candidates' `source.corpus` reads `branch-findings`.
+- **`/steer-report` and `/auto-steer`** register a class whose every member is
+  a branch review on `branch-findings` instead of holding it as an observation,
+  and `/auto-steer` installs it under the same per-tier bars as any other class.
+
 ## [0.7.0] - 2026-11-28
 
 ### Branch review before a pull request
