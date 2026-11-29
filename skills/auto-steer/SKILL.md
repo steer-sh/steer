@@ -219,6 +219,12 @@ repair, a `check.sh` wiring repair, a failure outside the task).
   under an active `review-findings` record). Report it beside that record, or
   under "Not acted on" when the record is otherwise quiet, and change nothing: no
   score reads it, so it never reworks, supersedes or removes the fix.
+- **A `branch-findings` match the audit file's commit test does not place after
+  the install**: its defect sits in commits older than the install, or those
+  commits cannot be read here. Report it beside the record, the second as unknown
+  timing, and change nothing: it never reworks, supersedes or removes the fix. The
+  test covers a reviewed rule's `deferred` chains and skips a review prompt entry,
+  whose post-install hits are recurrences.
 - **A confirmed recurrence under an installed fix.** Rework the fix when the
   reworked fix meets its tier's bar above, and supersede the record. Otherwise
   hold it. Never remove a fix because the problem came back.
