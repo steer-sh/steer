@@ -198,7 +198,7 @@ def _score(rec):
 
 def _queue(interventions=(), candidates=(), unscored=(), review_size=211):
     return {
-        "version": 19,
+        "version": 20,
         "interventions": _queued(interventions),
         "candidates": list(candidates),
         "unscored": list(unscored),
