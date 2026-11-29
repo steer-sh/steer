@@ -217,7 +217,7 @@ func TestAGoSnapshotReplaysTheTrackedDeclarationsOnTheRecordedCommit(t *testing.
 	writeCases(t, root, respCheck.ID,
 		snapshotCase("fixed", 0, "", fixed, ""),
 		snapshotCase("breaks", 1, "missing field id", fixed, breaks))
-	run, _ = Test(root, respCheck.ID)
+	run, _ = Validate(root, respCheck)
 	if c := resultNamed(t, run, "breaks"); c.Outcome != OutcomeInvalid || c.Cause != CauseIncompatible {
 		t.Fatalf("a patch that stops the build gave %+v; want invalid as an incompatible case", c)
 	}

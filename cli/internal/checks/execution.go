@@ -107,9 +107,9 @@ func InvocationFromEnv() (Invocation, error) {
 	return inv, nil
 }
 
-// deadlineWithin returns the earlier of the invocation's deadline and
+// DeadlineWithin returns the earlier of the invocation's deadline and
 // start+timeout. A zero timeout adds no bound.
-func (inv Invocation) deadlineWithin(start time.Time, timeout time.Duration) time.Time {
+func (inv Invocation) DeadlineWithin(start time.Time, timeout time.Duration) time.Time {
 	deadline := inv.Deadline
 	if timeout > 0 {
 		if own := start.Add(timeout); deadline.IsZero() || own.Before(deadline) {

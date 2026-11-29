@@ -52,10 +52,11 @@ one binding kind:
   and opens with a shebang runs under the interpreter it names, so the detector
   may be written in any language; every other script runs under bash. Windows
   has no shebang, so a script runs under bash there whatever its first line.
-- `go-test`: one top-level test function in the repository's Go suite, named by
-  its package directory (repository-relative, such as `cli/internal/status`)
-  and its exact name. The test stays in the ordinary suite; Steer reads its
-  result from that run and never runs it a second time.
+- `go-test`: retired. A declaration of this kind still loads, but nothing runs
+  it, and every run of `check.sh` reports it until it is replaced. Write a
+  script that runs the test and bind it with
+  `steer check add <id> --script <path> --input <test file>`, which archives
+  and replaces the `go-test` declaration.
 
 `inputs` lists further repository-relative files that belong to the detector:
 helpers, data files and fixtures. For a Go test, list what the test reads at
@@ -141,10 +142,10 @@ the checks.
 - `"$steer" check exec --all` runs every `script` binding, one after another,
   from the repository root. A failing check does not stop the checks after it.
   It exits non-zero when any check did not pass.
-- `"$steer" check go-test -- ./...` replaces `go test ./...`. It runs the suite
-  once with `-json`, prints the build errors, failing test output and package
-  results, and exits with the suite's status. Each `go-test` binding is read
-  from that run; no test runs twice. Put go test flags after `--`.
+- `go test ./...` runs a root Go module's suite; the scaffold adds it when the
+  root holds a `go.mod`. A `check.sh` that still calls
+  `"$steer" check go-test -- <args>` runs `go test <args>` with a notice to
+  replace the line, and fails while the manifest declares a `go-test` check.
 
 Let each line record its failure and continue, so one failing line does not
 hide the others:
@@ -152,21 +153,14 @@ hide the others:
 ```bash
 status=0
 "$steer" check exec --all || status=1
-"$steer" check go-test -- ./... || status=1
+go test ./... || status=1
 exit "$status"
 ```
 
 Each run appends one record per check to machine-local execution evidence:
 passed, failed, error (the check or a command it calls could not run),
-timeout, or not executed (the deadline came first). A `go-test` binding can
-also read skipped, passed-cached (the toolchain replayed a cached pass; this
-is not a fresh run), or unavailable (its package ran but did not build, or
-reported no result for the test, for example because `-run` excluded it). When
-a test binary exits mid-run, the stream cannot name the test that exited it: a
-started test with no result reads failed only when it was the one top-level test
-running (a goroutine an earlier test left behind looks the same), and
-unavailable when it was paused at `t.Parallel` or ran beside another. Under `-count`, any failed iteration makes the test read failed. A
-binding whose package the run never reached gets no record from the adapter.
+timeout, or not executed (the deadline came first, or the check is a retired
+`go-test` declaration).
 A passing `check.sh` alone never shows that a particular check ran.
 
 ## Running the oracle and adopting the repository
@@ -228,12 +222,8 @@ a notice to the operator.
   `check.sh` scaffold. It keeps existing files.
 - `steer check exec (--all | <id>...)` runs script checks and records each
   outcome.
-- `steer check go-test [-- <go test arguments>]` runs the Go suite once and
-  records each bound test's result.
 - `steer check add <id> --script <path> [--input <path>]...` replays the cases
   and declares the check only when every case matched.
-- `steer check add <id> --go-package <dir> --go-test <name> [--input <path>]...`
-  does the same for a test in the Go suite.
 - `steer check test <id>` replays a declared check's cases with its current
   detector. Run it after you edit the check, its inputs or its cases.
 - `steer check list` shows the adoption, the latest `check.sh` run, and each

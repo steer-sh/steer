@@ -637,3 +637,46 @@ func TestStopBlockListsAnUnreachedCheckApartFromFailures(t *testing.T) {
 		t.Errorf("reason does not name the unreached check:\n%s", d.Reason)
 	}
 }
+
+// A go-test declaration runs nothing, so whether check.sh passed or failed, the
+// block names it with its script replacement rather than as a check the oracle
+// forgot or never reached, and its record carries the same replacement.
+func TestStopBlockNamesARetiredGoTestDeclaration(t *testing.T) {
+	for name, oracle := range map[string]string{"passing": "", "failing": "exit 1\n"} {
+		t.Run(name, func(t *testing.T) {
+			root, req := stopRepo(t, map[string]string{"a": "exit 0\n"}, oracle)
+			m, _ := Load(req.CWD)
+			m.Checks = append(m.Checks, Declaration{ID: "go-one", Kind: KindGoTest, Package: ".", Test: "TestX"})
+			if err := Save(req.CWD, m); err != nil {
+				t.Fatal(err)
+			}
+			d := Stop(req)
+			if d.Disposition != DispositionBlock || d.Run == nil || strings.Contains(strings.Join(d.Run.Missing, ","), "go-one") {
+				t.Fatalf("stop %+v; want a block that lists go-one apart from checks check.sh omitted", d)
+			}
+			for _, want := range []string{"retired go-test binding ran nothing: go-one", GoTestRebind} {
+				if !strings.Contains(d.Reason, want) {
+					t.Errorf("reason lacks %q:\n%s", want, d.Reason)
+				}
+			}
+			for _, unwanted := range []string{"declared checks: go-one", "stopped before them: go-one"} {
+				if strings.Contains(d.Reason, unwanted) {
+					t.Errorf("reason has %q:\n%s", unwanted, d.Reason)
+				}
+			}
+			records, err := Executions(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var reason string
+			for _, r := range records {
+				if r.CheckID == "go-one" {
+					reason = r.Reason
+				}
+			}
+			if reason != RetiredReason("go-one") {
+				t.Errorf("go-one record reason %q; want %q", reason, RetiredReason("go-one"))
+			}
+		})
+	}
+}

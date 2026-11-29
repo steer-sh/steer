@@ -228,29 +228,53 @@ func TestStopRetryBlocksAgainAfterADetectorModeChange(t *testing.T) {
 	}
 }
 
-// TestDeclaredGoTestNeedsAPassingResult checks that a zero-exit check.sh still blocks
-// when a declared Go test reports no result, here because it was renamed.
+// TestARetiredGoTestDeclarationBlocksUntilBoundAsAScript checks the go-test
+// binding's retirement end to end: the scaffold of a Go repository runs plain go
+// test, a check.sh that still calls `steer check go-test` passes while the manifest
+// declares no go-test check, a go-test declaration blocks Stop and is named by
+// `steer check list` with its script replacement, and binding the test as a script
+// check replaces the declaration so the next Stop passes.
 //
 // pins existing behaviour
-func TestDeclaredGoTestNeedsAPassingResult(t *testing.T) {
+func TestARetiredGoTestDeclarationBlocksUntilBoundAsAScript(t *testing.T) {
 	t.Parallel()
 	s := NewSandbox(t, WithGo())
 	const mod = "module example.com/m\n\ngo 1.21\n"
 	add := func(op string) string { return "package calc\n\nfunc Add(a, b int) int { return a " + op + " b }\n" }
-	test := func(name string) string {
-		return "package calc\n\nimport \"testing\"\n\nfunc " + name +
-			"(t *testing.T) {\n\tif Add(2, 2) != 4 {\n\t\tt.Fatal(\"Add is wrong\")\n\t}\n}\n"
-	}
+	const test = "package calc\n\nimport \"testing\"\n\nfunc TestAdd(t *testing.T) {\n\tif Add(2, 2) != 4 {\n\t\tt.Fatal(\"Add is wrong\")\n\t}\n}\n"
+	s.Write("go.mod", mod)
+	s.Write("calc/calc.go", add("+"))
+	s.Write("calc/calc_test.go", test)
 	s.MustSteer("check", "init")
 	sh, err := os.ReadFile(filepath.Join(s.Repo, "check.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	exec := "\"$steer\" check exec --all || status=1\n"
-	s.Write("check.sh", strings.Replace(string(sh), exec, exec+"\"$steer\" check go-test -- ./... || status=1\n", 1))
-	s.Write("go.mod", mod)
-	s.Write("calc/calc.go", add("+"))
-	s.Write("calc/calc_test.go", test("TestAdd"))
+	const suite = "go test ./... || status=1\n"
+	if !strings.Contains(string(sh), suite) {
+		t.Fatalf("the scaffold of a Go repository lacks %q:\n%s", suite, sh)
+	}
+	s.Write("check.sh", strings.Replace(string(sh), suite, "\"$steer\" check go-test -- ./... || status=1\n", 1))
+	s.MustSteer("check", "adopt")
+	s.MustSteer("bin", "install")
+	s.MustSteer("check", "install", "--harness", "claude-code")
+	stop := s.RegisteredCommand(filepath.Join(s.Repo, ".claude", "settings.json"), "check hook")
+
+	s.Write(".steer/checks/manifest.json",
+		`{"version": 1, "checks": [{"id": "add", "kind": "go-test", "package": "calc", "test": "TestAdd"}]}`+"\n")
+	rebind := "steer check add <id> --script <path> --input <test file>"
+	r := s.Stop(stop, "sess-1", false)
+	for _, want := range []string{"retired go-test binding", "add", rebind} {
+		if r.Decision != "block" || !strings.Contains(r.Reason, want) {
+			t.Errorf("Stop over a go-test declaration lacks a block naming %q: %+v", want, r)
+		}
+	}
+	if list := s.MustSteer("check", "list"); !strings.Contains(list.Stdout, "steer check add add --script <path> --input <test file>") {
+		t.Errorf("check list does not name the replacement:\n%s", list.Stdout)
+	}
+
+	s.Write("scripts/add.sh", "set -euo pipefail\nout=$(go test -count=1 -v -run '^TestAdd$' ./calc 2>&1) || { echo \"$out\"; exit 1; }\n"+
+		"echo \"$out\"\n[[ $out == *'--- PASS: TestAdd '* ]] || { echo 'TestAdd did not run' >&2; exit 1; }\n")
 	cases, _ := json.Marshal(map[string]any{"version": 1, "cases": []any{
 		map[string]any{"name": "good", "exit_code": 0, "provenance": "Add adds",
 			"files": map[string]string{"go.mod": mod, "calc/calc.go": add("+")}},
@@ -258,21 +282,9 @@ func TestDeclaredGoTestNeedsAPassingResult(t *testing.T) {
 			"files": map[string]string{"go.mod": mod, "calc/calc.go": add("-")}},
 	}})
 	s.Write(".steer/checks/cases/add.json", string(cases))
-	s.MustSteer("check", "add", "add", "--go-package", "calc", "--go-test", "TestAdd")
-	s.MustSteer("check", "adopt")
-	s.MustSteer("bin", "install")
-	s.MustSteer("check", "install", "--harness", "claude-code")
-	stop := s.RegisteredCommand(filepath.Join(s.Repo, ".claude", "settings.json"), "check hook")
-
-	if r := s.Stop(stop, "sess-1", false); r.Decision != "" {
-		t.Fatalf("Stop blocked a passing declared test: %+v", r)
-	}
-	s.Write("calc/calc_test.go", test("TestSum"))
-	r := s.Stop(stop, "sess-2", false)
-	for _, want := range []string{"check.sh exited zero", "add (unavailable)", "renamed"} {
-		if r.Decision != "block" || !strings.Contains(r.Reason, want) {
-			t.Errorf("Stop over a renamed declared test lacks a block naming %q: %+v", want, r)
-		}
+	s.MustSteer("check", "add", "add", "--script", "scripts/add.sh", "--input", "calc/calc_test.go")
+	if r := s.Stop(stop, "sess-2", false); r.Decision != "" {
+		t.Errorf("Stop blocked after the test was bound as a script check: %+v", r)
 	}
 }
 

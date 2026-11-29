@@ -88,7 +88,7 @@ func RunGoSuite(root string, opts GoSuiteOptions) (int, []Execution, error) {
 	}
 
 	ctx := context.Background()
-	if deadline := inv.deadlineWithin(start, opts.Timeout); !deadline.IsZero() {
+	if deadline := inv.DeadlineWithin(start, opts.Timeout); !deadline.IsZero() {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithDeadline(ctx, deadline)
 		defer cancel()

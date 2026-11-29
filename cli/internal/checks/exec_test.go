@@ -102,7 +102,8 @@ func TestExecStopsAtTheDeadlineAndRecordsTheRestNotExecuted(t *testing.T) {
 	}
 }
 
-// Selecting a go-test binding by id is refused: it runs through the Go suite.
+// A go-test declaration runs nothing: selecting it by id is refused with its
+// script replacement, and --all runs the script checks and names it.
 func TestExecRefusesAGoTestBinding(t *testing.T) {
 	root := execRepo(t, map[string]string{"a": "exit 0\n"})
 	m, _ := Load(root)
@@ -110,12 +111,17 @@ func TestExecRefusesAGoTestBinding(t *testing.T) {
 	if err := Save(root, m); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Exec(root, ExecOptions{IDs: []string{"go-one"}}); err == nil || !strings.Contains(err.Error(), "go-test") {
-		t.Fatalf("err %v; want a refusal naming steer check go-test", err)
+	rebind := "steer check add go-one --script"
+	if _, err := Exec(root, ExecOptions{IDs: []string{"go-one"}}); err == nil || !strings.Contains(err.Error(), rebind) {
+		t.Fatalf("err %v; want a refusal naming %q", err, rebind)
 	}
-	records, err := Exec(root, ExecOptions{})
+	var stderr bytes.Buffer
+	records, err := Exec(root, ExecOptions{Stderr: &stderr})
 	if err != nil || len(records) != 1 || records[0].CheckID != "a" {
 		t.Fatalf("--all ran %+v (err %v); want only the script check", records, err)
+	}
+	if !strings.Contains(stderr.String(), rebind) {
+		t.Fatalf("--all stderr %q; want the go-test declaration named with %q", stderr.String(), rebind)
 	}
 }
 
@@ -160,14 +166,16 @@ func TestTheScaffoldRunsTheExecutorAndFailsWithoutSteer(t *testing.T) {
 	calls := filepath.Join(fakeDir, "calls")
 	writeFile(t, fakeDir, "steer", "#!/usr/bin/env bash\necho \"$*\" >> "+calls+"\n[ \"$2\" != exec ]\n")
 	os.Chmod(filepath.Join(fakeDir, "steer"), 0o755)
+	writeFile(t, fakeDir, "go", "#!/usr/bin/env bash\necho \"go $*\" >> "+calls+"\n")
+	os.Chmod(filepath.Join(fakeDir, "go"), 0o755)
 	cmd := exec.Command("bash", OraclePath(root))
-	cmd.Env = append(os.Environ(), "STEER_BIN="+filepath.Join(fakeDir, "steer"))
+	cmd.Env = append(os.Environ(), "STEER_BIN="+filepath.Join(fakeDir, "steer"), "PATH="+fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	if err := cmd.Run(); err == nil {
 		t.Fatal("check.sh passed although the executor failed")
 	}
 	logged, _ := os.ReadFile(calls)
-	if string(logged) != "check exec --all\ncheck go-test -- ./...\n" {
-		t.Fatalf("steer calls %q; want exec then go-test, both run", logged)
+	if string(logged) != "check exec --all\ngo test ./...\n" {
+		t.Fatalf("calls %q; want steer's exec then plain go test, both run", logged)
 	}
 
 	cmd = exec.Command("bash", OraclePath(root))

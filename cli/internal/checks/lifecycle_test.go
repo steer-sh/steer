@@ -339,6 +339,45 @@ func TestRemoveArchivesTheDeclaration(t *testing.T) {
 	}
 }
 
+// A script check added under a go-test declaration's id replaces it once its
+// cases validate, and the go-test declaration is archived first. Another kind of
+// declaration under the id still refuses the add.
+func TestAddReplacesAGoTestDeclarationOfTheSameID(t *testing.T) {
+	root := checkRepo(t, noCountScript)
+	writeCases(t, root, "no-count", goodCase(), defectCase("literal test count"))
+	retired := Declaration{ID: "no-count", Kind: KindGoTest, Package: ".", Test: "TestCount"}
+	if err := Save(root, Manifest{Version: ManifestVersion, Checks: []Declaration{retired}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Add(root, noCount); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	m, _ := Load(root)
+	if len(m.Checks) != 1 || m.Checks[0].Kind != KindScript || m.Checks[0].Script != noCount.Script {
+		t.Fatalf("manifest %+v; want the script binding alone", m.Checks)
+	}
+	entries, err := archive.List(Dir(root))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("archive %+v err %v; want the go-test declaration", entries, err)
+	}
+	var d Declaration
+	if err := json.Unmarshal(entries[0].Manifest, &d); err != nil || d.Kind != KindGoTest || d.Test != "TestCount" {
+		t.Fatalf("archived declaration = %+v, %v", d, err)
+	}
+	if _, err := Add(root, noCount); err == nil || !strings.Contains(err.Error(), "already declared") {
+		t.Fatalf("a second Add: %v; want the id refused", err)
+	}
+	if err := Save(root, Manifest{Version: ManifestVersion, Checks: []Declaration{}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Restore(root, entries[0]); err == nil || !strings.Contains(err.Error(), "steer check add no-count --script") {
+		t.Fatalf("Restore of the go-test declaration: %v; want a refusal naming its replacement", err)
+	}
+	if m, _ := Load(root); len(m.Checks) != 0 {
+		t.Fatalf("Restore declared %+v", m.Checks)
+	}
+}
+
 // A restored check replays its cases and is declared again; the entry stays.
 func TestRestoreDeclaresAnArchivedCheck(t *testing.T) {
 	root := checkRepo(t, noCountScript)

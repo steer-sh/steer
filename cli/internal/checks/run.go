@@ -250,7 +250,11 @@ func RunOracle(root string, opts RunOptions) (OracleRun, []Execution, error) {
 		if reported[d.ID] {
 			continue
 		}
-		run.Missing = append(run.Missing, d.ID)
+		if d.Kind == KindGoTest {
+			nonpassing[d.ID] = append(nonpassing[d.ID], d.ID+" (retired go-test binding)")
+		} else {
+			run.Missing = append(run.Missing, d.ID)
+		}
 		rec := Execution{
 			Version:      ExecutionVersion,
 			RunID:        run.RunID,
@@ -267,6 +271,9 @@ func RunOracle(root string, opts RunOptions) (OracleRun, []Execution, error) {
 			Outcome:      OutcomeNotExecuted,
 			Reason:       unreportedReason(run.Outcome),
 			SteerVersion: version.Version,
+		}
+		if d.Kind == KindGoTest {
+			rec.Reason = RetiredReason(d.ID)
 		}
 		if det, err := DetectorOf(root, d); err == nil {
 			rec.DetectorDigest = det.Digest

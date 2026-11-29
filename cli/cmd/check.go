@@ -1,16 +1,19 @@
 package cmd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/steer-sh/steer-cli/internal/checks"
+	"github.com/steer-sh/steer-cli/internal/procgroup"
 	"github.com/steer-sh/steer-cli/internal/status"
 	"github.com/steer-sh/steer-cli/internal/styles"
 	"github.com/steer-sh/steer-cli/internal/tier"
@@ -86,7 +89,7 @@ var checkExecCmd = &cobra.Command{
 each outcome in machine-local execution evidence. A failing check does not stop
 the checks after it. Exits non-zero when any check did not pass.
 
-check.sh calls this; go-test bindings run through ` + "`steer check go-test`" + ` instead.`,
+check.sh calls this. A go-test declaration runs nothing; --all names each one.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		all, _ := cmd.Flags().GetBool("all")
 		if all == (len(args) > 0) {
@@ -124,42 +127,47 @@ check.sh calls this; go-test bindings run through ` + "`steer check go-test`" + 
 	},
 }
 
+// checkGoTestCmd answers a check.sh that still calls `steer check go-test`, which
+// `steer check init` once wrote: it runs plain go test, and fails while the
+// manifest declares a go-test check, which nothing runs.
 var checkGoTestCmd = &cobra.Command{
-	Use:   "go-test [-- <go test arguments>]",
-	Short: "Run the Go suite once and record each bound test's result",
-	Long: `Runs ` + "`go test -json`" + ` with the given arguments, prints the build errors,
-failing test output and package results that plain ` + "`go test`" + ` prints, and
-exits with its status. Each go-test binding whose
-package ran is recorded from that run; no test runs a second time.
-
-check.sh calls this in place of ` + "`go test`" + `. Put go test flags after --.`,
-	Example: `  steer check go-test -- ./...
-  steer check go-test -- -race ./cli/...`,
+	Use:          "go-test [-- <go test arguments>]",
+	Short:        "Retired: run go test for a check.sh that still calls this",
+	Hidden:       true,
+	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		root, err := repoRootOf(".")
-		if err != nil {
-			return err
+		fmt.Fprintln(os.Stderr, checks.GoTestShimNotice)
+		if root, err := repoRootOf("."); err == nil {
+			m, err := checks.Load(root)
+			if err != nil && !errors.Is(err, checks.ErrNoManifest) {
+				return err
+			}
+			if ids := checks.RetiredGoTests(m.Checks); len(ids) > 0 {
+				return checks.RetiredError(ids)
+			}
 		}
 		inv, err := checks.InvocationFromEnv()
 		if err != nil {
 			return err
 		}
-		cwd, err := os.Getwd()
-		if err != nil {
-			return err
-		}
 		timeout, _ := cmd.Flags().GetDuration("timeout")
-		code, records, err := checks.RunGoSuite(root, checks.GoSuiteOptions{
-			Dir: cwd, Args: args, Stdout: os.Stdout, Stderr: os.Stderr, Invocation: inv, Timeout: timeout,
-		})
-		if err != nil && records == nil {
-			return err
+		ctx := context.Background()
+		if deadline := inv.DeadlineWithin(time.Now(), timeout); !deadline.IsZero() {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithDeadline(ctx, deadline)
+			defer cancel()
+		}
+		goTest := exec.CommandContext(ctx, "go", append([]string{"test"}, args...)...)
+		goTest.Stdin, goTest.Stdout, goTest.Stderr = os.Stdin, os.Stdout, os.Stderr
+		procgroup.Set(goTest)
+		goTest.WaitDelay = time.Second
+		err = goTest.Run()
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() > 0 {
+			os.Exit(exitErr.ExitCode())
 		}
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "steer check go-test:", err)
-		}
-		if code != 0 {
-			os.Exit(code)
+			return fmt.Errorf("go test: %w", err)
 		}
 		return nil
 	},
@@ -361,17 +369,16 @@ func printOracleRun(cmd *cobra.Command, run checks.OracleRun, records []checks.E
 }
 
 var checkAddCmd = &cobra.Command{
-	Use:   "add <id> (--script <path> | --go-package <dir> --go-test <name>)",
+	Use:   "add <id> --script <path>",
 	Short: "Validate a check against its cases, then declare it",
 	Long: `Replays .steer/checks/cases/<id>.json against the check and declares it in
 the manifest only when every case matched. The run is recorded in
 machine-local evidence whatever its verdict.
 
-A script binding runs a repository script. A go-test binding names one
-top-level test in the repository's Go suite by its package directory and name.`,
+A script binding runs a repository script. A go-test declaration with the same
+id is archived and replaced.`,
 	Example: `  steer check add no-count --script .steer/checks/no-count.sh
-  steer check add no-count --script scripts/no-count.sh --input scripts/lib.sh
-  steer check add json-contract --go-package cli/internal/status --go-test TestJSONContractIsStable`,
+  steer check add no-count --script scripts/no-count.sh --input scripts/lib.sh`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		root, err := repoRootOf(".")
@@ -382,15 +389,13 @@ top-level test in the repository's Go suite by its package directory and name.`,
 		goPackage, _ := cmd.Flags().GetString("go-package")
 		goTest, _ := cmd.Flags().GetString("go-test")
 		inputs, _ := cmd.Flags().GetStringSlice("input")
-		d := checks.Declaration{ID: args[0], Inputs: inputs}
-		switch {
-		case script != "" && goPackage == "" && goTest == "":
-			d.Kind, d.Script = checks.KindScript, script
-		case script == "" && goPackage != "" && goTest != "":
-			d.Kind, d.Package, d.Test = checks.KindGoTest, goPackage, goTest
-		default:
-			return fmt.Errorf("name one binding: --script, or --go-package with --go-test")
+		if goPackage != "" || goTest != "" {
+			return errors.New(checks.RetiredReason(args[0]))
 		}
+		if script == "" {
+			return fmt.Errorf("name the check's script with --script")
+		}
+		d := checks.Declaration{ID: args[0], Kind: checks.KindScript, Script: script, Inputs: inputs}
 		run, err := checks.Add(root, d)
 		printValidation(cmd, run)
 		if err != nil {
@@ -443,6 +448,9 @@ var checkListCmd = &cobra.Command{
 		for _, cs := range st.Checks {
 			d, f := cs.Declaration, cs.Freshness
 			fmt.Fprintf(out, "%s  %s %s\n", d.ID, d.Kind, bindingTarget(d))
+			if issue, ok := status.RetiredCheckIssue(status.CheckRow{ID: d.ID, Kind: d.Kind}); ok {
+				fmt.Fprintf(out, "  attention: %s. %s\n  run: %s\n", issue.Title, strings.Join(issue.Detail, " "), issue.Fix)
+			}
 			fmt.Fprintf(out, "  validation: %s\n", freshnessPhrase(f))
 			if f.Receipt != nil {
 				if shas := testedSnapshots(f.Receipt); len(shas) > 0 {
@@ -623,8 +631,10 @@ func init() {
 	checkRunCmd.Flags().Duration("timeout", checks.DefaultExecTimeout, "total bound on check.sh; its process group is stopped at the deadline")
 	checkAdoptCmd.Flags().Duration("timeout", checks.DefaultExecTimeout, "total bound on the isolated check.sh run")
 	checkAddCmd.Flags().String("script", "", "repository-relative script the check runs")
-	checkAddCmd.Flags().String("go-package", "", "repository-relative directory of the Go test's package")
-	checkAddCmd.Flags().String("go-test", "", "exact name of the top-level Go test function")
+	checkAddCmd.Flags().String("go-package", "", "retired: bind the test as a script check")
+	checkAddCmd.Flags().String("go-test", "", "retired: bind the test as a script check")
+	_ = checkAddCmd.Flags().MarkHidden("go-package")
+	_ = checkAddCmd.Flags().MarkHidden("go-test")
 	checkAddCmd.Flags().StringSlice("input", nil, "further repository-relative detector file (repeatable)")
 	checkRemoveCmd.Flags().String("reason", "", "why the check is removed; the archive entry keeps it")
 }

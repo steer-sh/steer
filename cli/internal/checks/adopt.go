@@ -144,6 +144,9 @@ func Adopt(root string, opts AdoptOptions) (AdoptResult, error) {
 	} else if !errors.Is(err, ErrNoManifest) {
 		return res, err
 	}
+	if ids := RetiredGoTests(declared); len(ids) > 0 {
+		return res, RetiredError(ids)
+	}
 	history, err := History(identity)
 	if err != nil {
 		return res, err

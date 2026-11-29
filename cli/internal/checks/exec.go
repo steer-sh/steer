@@ -46,6 +46,12 @@ func Exec(root string, opts ExecOptions) ([]Execution, error) {
 	if err != nil {
 		return nil, err
 	}
+	stdout, stderr := orDiscard(opts.Stdout), orDiscard(opts.Stderr)
+	if len(opts.IDs) == 0 {
+		for _, id := range RetiredGoTests(m.Checks) {
+			fmt.Fprintf(stderr, "steer check %s: %s\n", id, RetiredReason(id))
+		}
+	}
 	identity, err := RepoIdentity(root)
 	if err != nil {
 		return nil, err
@@ -57,13 +63,12 @@ func Exec(root string, opts ExecOptions) ([]Execution, error) {
 	if err != nil {
 		return nil, fmt.Errorf("steer check exec needs bash: %w", err)
 	}
-	stdout, stderr := orDiscard(opts.Stdout), orDiscard(opts.Stderr)
 	inv := opts.Invocation
 	if inv.Source == "" {
 		inv.Source = SourceShell
 	}
 	invocation := newRunID()
-	deadline := inv.deadlineWithin(time.Now(), opts.Timeout)
+	deadline := inv.DeadlineWithin(time.Now(), opts.Timeout)
 	records := make([]Execution, 0, len(selected))
 	expired := false
 	for _, d := range selected {
@@ -120,8 +125,8 @@ func selectScripts(m Manifest, ids []string) ([]Declaration, error) {
 		if !ok {
 			return nil, fmt.Errorf("%w: %s", ErrNotDeclared, id)
 		}
-		if d.Kind != KindScript {
-			return nil, fmt.Errorf("check %s is a %s binding: it runs through `steer check go-test`", id, d.Kind)
+		if d.Kind == KindGoTest {
+			return nil, fmt.Errorf("check %s: %s", id, RetiredReason(id))
 		}
 		out = append(out, d)
 	}

@@ -102,6 +102,20 @@ func TestCheckIssuesNameThePanelThatRepairsThem(t *testing.T) {
 	}
 }
 
+// A retired go-test declaration is named with its script replacement even in a
+// repository this machine has not adopted, because nothing runs it anywhere.
+func TestCheckIssuesNameARetiredGoTestInAnUnadoptedRepository(t *testing.T) {
+	m := New(gate.Defaults(), "global")
+	m.snap = &status.SystemStatus{Checks: status.CheckTier{
+		Repo: "/repo", Manifest: true,
+		Checks: []status.CheckRow{{ID: "suite", Kind: checks.KindGoTest, Validation: status.ValidationNone}},
+	}}
+	issues := m.checkIssues()
+	if len(issues) != 1 || !strings.Contains(issues[0].detail, "steer check add suite --script") {
+		t.Errorf("issues %+v; want the go-test declaration named with its replacement", issues)
+	}
+}
+
 // Each history count appears once, with the noun it counts. The review count was
 // printed twice, once as a corpus size and once as telemetry.
 func TestHistoryCountsAppearOnceWithTheirNoun(t *testing.T) {

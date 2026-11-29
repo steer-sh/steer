@@ -28,7 +28,8 @@ func loadForMutation(root string) (Manifest, error) {
 
 // Add validates a new check and declares it in the manifest only when every
 // case matched. The run is recorded whatever its verdict; an unvalidated check
-// returns the run with ErrNotValidated and leaves the manifest unchanged.
+// returns the run with ErrNotValidated and leaves the manifest unchanged. A
+// go-test declaration with the same id is archived and replaced.
 func Add(root string, d Declaration) (ValidationRun, error) {
 	if err := d.Validate(); err != nil {
 		return ValidationRun{}, err
@@ -37,9 +38,13 @@ func Add(root string, d Declaration) (ValidationRun, error) {
 	if err != nil {
 		return ValidationRun{}, err
 	}
-	for _, existing := range m.Checks {
+	replaced := -1
+	for i, existing := range m.Checks {
 		if existing.ID == d.ID {
-			return ValidationRun{}, fmt.Errorf("check %s is already declared; use `steer check test %s` to replay it", d.ID, d.ID)
+			if existing.Kind != KindGoTest || d.Kind == KindGoTest {
+				return ValidationRun{}, fmt.Errorf("check %s is already declared; use `steer check test %s` to replay it", d.ID, d.ID)
+			}
+			replaced = i
 		}
 	}
 	run, err := Validate(root, d)
@@ -49,7 +54,14 @@ func Add(root string, d Declaration) (ValidationRun, error) {
 	if run.Verdict != VerdictValidated {
 		return run, fmt.Errorf("%w: %s", ErrNotValidated, run.Verdict)
 	}
-	m.Checks = append(m.Checks, d)
+	if replaced < 0 {
+		m.Checks = append(m.Checks, d)
+		return run, Save(root, m)
+	}
+	if _, err := archiveDeclaration(root, m.Checks[replaced], "replaced by a "+d.Kind+" binding"); err != nil {
+		return run, err
+	}
+	m.Checks[replaced] = d
 	return run, Save(root, m)
 }
 
@@ -63,6 +75,9 @@ func Test(root, id string) (ValidationRun, error) {
 	d, ok := find(m, id)
 	if !ok {
 		return ValidationRun{}, fmt.Errorf("no check %q is declared", id)
+	}
+	if d.Kind == KindGoTest {
+		return ValidationRun{}, fmt.Errorf("check %s: %s", id, RetiredReason(id))
 	}
 	run, err := Validate(root, d)
 	if err != nil {
@@ -87,24 +102,9 @@ func Remove(root, id, reason string) (Declaration, string, error) {
 	if !ok {
 		return Declaration{}, "", fmt.Errorf("%w: %s", ErrNotDeclared, id)
 	}
-	// Save refuses this path after the archive is written, which would record a
-	// removal that never happened.
-	if err := refuseOutsideManifest(root); err != nil {
-		return Declaration{}, "", err
-	}
-	raw, err := json.Marshal(d)
+	archivePath, err := archiveDeclaration(root, d, reason)
 	if err != nil {
 		return Declaration{}, "", err
-	}
-	archivePath, err := archive.Write(Dir(root), archive.Entry{
-		Tier:     string(tier.Check),
-		ID:       d.ID,
-		Scope:    steerpath.ProjectScope,
-		Reason:   reason,
-		Manifest: raw,
-	}, nil)
-	if err != nil {
-		return Declaration{}, "", fmt.Errorf("failed to archive check %s, so it was not removed: %w", d.ID, err)
 	}
 	kept := make([]Declaration, 0, len(m.Checks)-1)
 	for _, c := range m.Checks {
@@ -114,6 +114,31 @@ func Remove(root, id, reason string) (Declaration, string, error) {
 	}
 	m.Checks = kept
 	return d, archivePath, Save(root, m)
+}
+
+// archiveDeclaration writes the archive entry that keeps d with reason, before
+// the manifest drops it.
+func archiveDeclaration(root string, d Declaration, reason string) (string, error) {
+	// Save refuses this path after the archive is written, which would record a
+	// removal that never happened.
+	if err := refuseOutsideManifest(root); err != nil {
+		return "", err
+	}
+	raw, err := json.Marshal(d)
+	if err != nil {
+		return "", err
+	}
+	archivePath, err := archive.Write(Dir(root), archive.Entry{
+		Tier:     string(tier.Check),
+		ID:       d.ID,
+		Scope:    steerpath.ProjectScope,
+		Reason:   reason,
+		Manifest: raw,
+	}, nil)
+	if err != nil {
+		return "", fmt.Errorf("failed to archive check %s, so it was not removed: %w", d.ID, err)
+	}
+	return archivePath, nil
 }
 
 // Restore declares an archived check again through Add, so its cases replay
@@ -126,6 +151,9 @@ func Restore(root string, s archive.Stored) (Declaration, ValidationRun, error) 
 	var d Declaration
 	if err := json.Unmarshal(s.Manifest, &d); err != nil {
 		return Declaration{}, ValidationRun{}, fmt.Errorf("archive entry %s: %w", s.Dir, err)
+	}
+	if d.Kind == KindGoTest {
+		return d, ValidationRun{}, fmt.Errorf("archive entry %s: %s", s.Dir, RetiredReason(d.ID))
 	}
 	run, err := Add(root, d)
 	return d, run, err
