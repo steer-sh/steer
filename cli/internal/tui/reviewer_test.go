@@ -2,6 +2,7 @@ package tui
 
 import (
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -40,7 +41,7 @@ func key(s string) tea.KeyMsg {
 	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)}
 }
 
-// The panel is the same editor as `steer config`, so it lists the same keys. It
+// The panel is the same editor as `steer config`, so it lists the same reviewer keys. It
 // names each in the reader's words and keeps the stored key in the details, where
 // somebody editing the file by hand still finds it.
 func TestReviewerPanelNamesEverySetting(t *testing.T) {
@@ -50,7 +51,8 @@ func TestReviewerPanelNamesEverySetting(t *testing.T) {
 	m.active = panelReviewer
 	view := m.View()
 	for _, f := range settings.Fields {
-		if f.Name == settings.ProtectionField.Name {
+		if f.Name == settings.ProtectionField.Name || slices.ContainsFunc(settings.BeforePRFields,
+			func(g settings.Field) bool { return g.Name == f.Name }) {
 			continue
 		}
 		if !strings.Contains(view, settings.LabelOf(f)) {

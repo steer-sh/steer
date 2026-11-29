@@ -87,7 +87,8 @@ type Choice struct {
 }
 
 // Fields is the whole editable surface, in the order an editor lists it.
-var Fields = append(append(append([]Field{}, ReviewerFields...), BranchReviewerFields...), ProtectionField)
+var Fields = append(append(append(append([]Field{}, ReviewerFields...), BranchReviewerFields...),
+	BeforePRFields...), ProtectionField)
 
 // providerChoices lists every reviewer provider a provider key offers.
 func providerChoices() []Choice {
@@ -123,22 +124,26 @@ var ProtectionField = Field{
 		"registrations. Turning it off removes the guard.",
 	Kind:         KindChoice,
 	DefaultLabel: "on",
-	Choices: func() []Choice {
-		return []Choice{{Value: "on", Label: "On"}, {Value: "off", Label: "Off"}}
+	Choices:      onOffChoices,
+	Usage:        "Self-protection (on|off); unset means on",
+	Get:          func(c config.Config) string { return c.Protection.Self },
+	Set: func(c *config.Config, v string) error {
+		return setOnOff(&c.Protection.Self, "protection.self", v)
 	},
-	Usage:         "Self-protection (on|off); unset means on",
-	Get:           func(c config.Config) string { return c.Protection.Self },
-	Set:           setProtection,
 	FileEffective: protectionInForce,
 }
 
-// setProtection stores on, off, or nothing for the default; any other value is a
-// typo, which is refused rather than read as on.
-func setProtection(c *config.Config, v string) error {
+func onOffChoices() []Choice {
+	return []Choice{{Value: "on", Label: "On"}, {Value: "off", Label: "Off"}}
+}
+
+// setOnOff stores on, off, or nothing for the default in dst; any other value is a
+// typo, which is refused rather than read as either.
+func setOnOff(dst *string, name, v string) error {
 	if v != "" && v != "on" && v != "off" {
-		return fmt.Errorf("protection.self takes on or off")
+		return fmt.Errorf("%s takes on or off", name)
 	}
-	c.Protection.Self = v
+	*dst = v
 	return nil
 }
 

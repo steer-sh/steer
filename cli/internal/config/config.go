@@ -29,6 +29,12 @@ type BranchReviewer struct {
 	Effort   string `json:"effort,omitempty"`
 	Runs     int    `json:"runs,omitempty"`
 	Timeout  int    `json:"timeout,omitempty"`
+	// BeforePR is "on", "off", or empty for the default, which is off: whether a
+	// pull request waits for a branch review of HEAD.
+	BeforePR string `json:"before_pr,omitempty"`
+	// BeforePRMinCommits is the fewest commits since the base that need that
+	// review, or zero for the default.
+	BeforePRMinCommits int `json:"before_pr_min_commits,omitempty"`
 }
 
 // Protection configures the guard that keeps an agent from changing Steer's own

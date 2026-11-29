@@ -251,3 +251,44 @@ func TestBranchProviderRefusesAgyAtSet(t *testing.T) {
 		t.Errorf("config.json = %s (%v), want branch_reviewer.provider codex", data, err)
 	}
 }
+
+// covered runs `steer -C <repo> review covered --json` from the sandbox's scratch
+// directory, requires exit 0 and decodes the answer.
+func (s *Sandbox) covered() map[string]any {
+	s.t.Helper()
+	r := s.Run(s.path("tmp"), "", nil, "steer", "-C", s.Repo, "review", "covered", "--json")
+	var out map[string]any
+	if err := json.Unmarshal([]byte(r.Stdout), &out); r.Code != 0 || err != nil {
+		s.t.Fatalf("review covered exited %d (%v):\n%s", r.Code, err, r.Output())
+	}
+	return out
+}
+
+// TestReviewCoveredAnswersFromTheSettingsAndTheStore checks steer review covered
+// through -C: off by default, below the minimum, needed at it, then covered by a
+// clean branch review of HEAD and needed again once HEAD moves.
+//
+// pins existing behaviour
+func TestReviewCoveredAnswersFromTheSettingsAndTheStore(t *testing.T) {
+	t.Parallel()
+	s := branchSandbox(t)
+	want := func(step, reason string, needed bool) {
+		t.Helper()
+		if out := s.covered(); out["reason"] != reason || out["needed"] != needed {
+			t.Fatalf("%s: covered = %v, want reason %s and needed %v", step, out, reason, needed)
+		}
+	}
+	want("default", "off", false)
+	s.MustSteer("config", "set", "branch_reviewer.before_pr", "on")
+	want("one commit", "below-min-commits", false)
+	s.MustSteer("config", "set", "branch_reviewer.before_pr_min_commits", "1")
+	want("at the minimum", "not-covered", true)
+	s.Script("clean")
+	if out := s.reviewBranch(); out["phase"] != "clean" {
+		t.Fatalf("review branch = %v, want clean", out)
+	}
+	want("after a clean review", "reviewed", false)
+	s.StageCode("more.py")
+	s.Git("commit", "-q", "-m", "more")
+	want("after another commit", "not-covered", true)
+}

@@ -22,6 +22,8 @@ import sys
 
 SELF_NAME = "steer-self-protection"
 SETTING_KEY = "protection.self"
+# Settings only the user changes: the guard's own, and the before-PR review gate's.
+PROTECTED_SETTINGS = (SETTING_KEY, "branch_reviewer.before_pr", "branch_reviewer.before_pr_min_commits")
 
 # Value-taking flags of steer's root, guard, remove, register, config, sleep and
 # wake commands, each long form beside its shorthand. A flag its command does not define makes the CLI exit, so one table
@@ -843,8 +845,8 @@ def evaluate_steer_invocation(positionals, self_path, cwd):
     operand = positionals[1] if len(positionals) > 1 else ""
 
     if operation == "config":
-        if operand == "set" and len(positionals) > 2 and positionals[2] == SETTING_KEY:
-            return "Steer's self-protection blocks changing the " + SETTING_KEY + " setting. Only the user turns it off."
+        if operand == "set" and len(positionals) > 2 and positionals[2] in PROTECTED_SETTINGS:
+            return "Steer's self-protection blocks changing the " + positionals[2] + " setting. Only the user changes it."
         return None
     if operation in ("remove", "register") and names_self(operand, self_path, cwd):
         return "Steer's self-protection blocks " + operation + " of its own guard. Only the user turns it off."
