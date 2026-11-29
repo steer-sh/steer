@@ -183,9 +183,11 @@ func TestAFindingCitationCarriesALineNumber(t *testing.T) {
 }
 
 // TestABareDiffNameResolvesInEitherReviewStore checks that a bare diff_file is
-// read from the commit review's diffs, then the branch review's, and names the
-// corpus whose review stored it. The commit state directory is overridden, which
-// the branch review writer ignores and the miners' branch store follows.
+// read from the commit review's diffs, then the branch review's, that a path
+// names the corpus whose directory holds it and no corpus outside them, and that
+// each candidate mined without a finding names that corpus and the diff. The
+// commit state directory is overridden, which the branch review writer ignores
+// and the miners' branch store follows.
 func TestABareDiffNameResolvesInEitherReviewStore(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	stateDir := filepath.Join(t.TempDir(), "commit-review")
@@ -206,6 +208,9 @@ func TestABareDiffNameResolvesInEitherReviewStore(t *testing.T) {
 	write(commitDiffs, "1737000000-abc-r1.diff")
 	write(branchDiffs, "0f2c.patch")
 	write(minedDiffs, "9a1b.patch")
+	outsideDir := t.TempDir()
+	write(outsideDir, "elsewhere.patch")
+	outside := filepath.Join(outsideDir, "elsewhere.patch")
 
 	cases := []struct {
 		name, wantSource, wantCorpus, wantErr string
@@ -213,6 +218,9 @@ func TestABareDiffNameResolvesInEitherReviewStore(t *testing.T) {
 		{"1737000000-abc-r1.diff", filepath.Join(commitDiffs, "1737000000-abc-r1.diff"), "review-findings", ""},
 		{"0f2c.patch", filepath.Join(branchDiffs, "0f2c.patch"), "branch-findings", ""},
 		{"9a1b.patch", filepath.Join(minedDiffs, "9a1b.patch"), "branch-findings", ""},
+		{filepath.Join(minedDiffs, "9a1b.patch"), filepath.Join(minedDiffs, "9a1b.patch"), "branch-findings", ""},
+		{filepath.Join(commitDiffs, "1737000000-abc-r1.diff"), filepath.Join(commitDiffs, "1737000000-abc-r1.diff"), "review-findings", ""},
+		{outside, outside, "", ""},
 		{"missing.patch", "", "", "is in none of"},
 	}
 	for _, c := range cases {
@@ -232,6 +240,37 @@ func TestABareDiffNameResolvesInEitherReviewStore(t *testing.T) {
 			}
 			if len(got.hunks) != 3 {
 				t.Errorf("parsed %d hunks, want 3", len(got.hunks))
+			}
+
+			outPath := filepath.Join(t.TempDir(), "out.json")
+			prev := fixtureOut
+			fixtureOut = outPath
+			defer func() { fixtureOut = prev }()
+			if err := mineDiff(c.name, ""); err != nil {
+				t.Fatalf("mineDiff: %v", err)
+			}
+			data, err := os.ReadFile(outPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out struct {
+				Candidates []struct {
+					Source struct {
+						Corpus   string `json:"corpus"`
+						DiffFile string `json:"diff_file"`
+					} `json:"source"`
+				} `json:"candidates"`
+			}
+			if err := json.Unmarshal(data, &out); err != nil {
+				t.Fatal(err)
+			}
+			if len(out.Candidates) != 3 {
+				t.Fatalf("mined %d candidates, want 3", len(out.Candidates))
+			}
+			for i, cand := range out.Candidates {
+				if cand.Source.Corpus != c.wantCorpus || cand.Source.DiffFile != filepath.Base(c.name) {
+					t.Errorf("candidate %d names %s (%s), want %s (%s)", i, cand.Source.DiffFile, cand.Source.Corpus, filepath.Base(c.name), c.wantCorpus)
+				}
 			}
 		})
 	}

@@ -567,8 +567,8 @@ fixtures afterwards and report failures without preventing removal or repair.
 Fixture mining reconstructs candidates from stored diffs; it does not recover a
 historical hook payload. A bare `diff_file` resolves in the commit review's diff
 directory, then in the branch review store's (`readStoredDiff`, `cmd/fixture.go`), and
-each candidate's `source.corpus` is `branch-findings` for a branch review's diff
-found by name and `review-findings` otherwise. The git unified-diff parser emits candidates per hunk,
+each candidate's `source.corpus` names the review whose diff directory holds the
+file, by name or by path, and is absent for a path outside them. The git unified-diff parser emits candidates per hunk,
 each Edit carrying the hunk's removed lines as `old_string` beside its added lines,
 and checks whether required diff content survived truncation. A deleted file becomes
 the runtime's path-only delete Edit: its stored content never enters the payload. `gate.ParseFindings` narrows candidates by finding file. Selection and

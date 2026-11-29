@@ -226,28 +226,39 @@ type storedDiff struct {
 // readStoredDiff resolves a review row's diff_file, or a path, and parses it. A
 // bare name is looked up in the commit review's diff directory, then in the
 // branch review writer's, then in the branch store the miners read beside the
-// gate's state directory.
+// gate's state directory. The corpus is the one whose directory holds the diff;
+// a path outside all of them names no corpus.
 func readStoredDiff(name string) (storedDiff, error) {
-	d := storedDiff{source: name, corpus: mine.CorpusReviewFindings}
-	if !filepath.IsAbs(name) && !strings.ContainsRune(name, filepath.Separator) {
-		cfg := gateConfig()
-		dirs := []string{cfg.DiffDir(), filepath.Join(branchreview.Dir(), "diffs")}
-		if mined := filepath.Join(mine.BranchReviewDirFor(cfg.StateDir), "diffs"); mined != dirs[1] {
-			dirs = append(dirs, mined)
+	cfg := gateConfig()
+	dirs := []string{cfg.DiffDir(), filepath.Join(branchreview.Dir(), "diffs")}
+	if mined := filepath.Join(mine.BranchReviewDirFor(cfg.StateDir), "diffs"); mined != dirs[1] {
+		dirs = append(dirs, mined)
+	}
+	corpusOf := func(i int) string {
+		if i == 0 {
+			return mine.CorpusReviewFindings
 		}
+		return mine.CorpusBranchFindings
+	}
+	d := storedDiff{source: name}
+	if !filepath.IsAbs(name) && !strings.ContainsRune(name, filepath.Separator) {
 		d.source = ""
 		for i, dir := range dirs {
 			if path := filepath.Join(dir, name); isFile(path) {
-				d.source = path
-				if i > 0 {
-					d.corpus = mine.CorpusBranchFindings
-				}
+				d.source, d.corpus = path, corpusOf(i)
 				break
 			}
 		}
 		if d.source == "" {
 			return storedDiff{}, fmt.Errorf("failed to read the stored diff: %s is in none of %s",
 				name, strings.Join(dirs, ", "))
+		}
+	} else if abs, err := filepath.Abs(name); err == nil {
+		for i, dir := range dirs {
+			if absDir, err := filepath.Abs(dir); err == nil && filepath.Dir(abs) == absDir {
+				d.corpus = corpusOf(i)
+				break
+			}
 		}
 	}
 	data, err := os.ReadFile(d.source)
@@ -353,7 +364,7 @@ func mineDiff(name, path string) error {
 		"source":        diff.source,
 		"dropped_files": trunc.DroppedFiles,
 		"stat_only":     trunc.StatOnly,
-		"candidates":    candidateRows(selected, nil),
+		"candidates":    candidateRows(selected, &fixture.Source{Corpus: diff.corpus, DiffFile: filepath.Base(diff.source)}),
 	}
 	return emitJSON(out)
 }
