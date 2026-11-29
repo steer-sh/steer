@@ -59,9 +59,9 @@ one binding kind:
   and replaces the `go-test` declaration.
 
 `inputs` lists further repository-relative files that belong to the detector:
-helpers, data files and fixtures. For a Go test, list what the test reads at
-run time; for a script, list every file it sources or calls. Production code
-under test is not a detector input.
+helpers, data files and fixtures. List every file the script sources or
+calls; for a script that runs a test, list the test file and what the test
+reads at run time. Production code under test is not a detector input.
 
 ## Cases
 
@@ -85,26 +85,13 @@ detector (the script and its `inputs`). `setup` is an optional Bash script run
 in the tree first, for state plain files cannot express, such as `git init`.
 The repository itself is never written.
 
-For a `go-test` binding, a case supplies the module and the production code
-(`go.mod` and the package's non-test files); `exit_code` 0 means the named test
-passes and 1 means it fails. Steer removes the package's test files from the
-tree and writes one generated test file holding the named test and the
-test-side declarations it reaches: helpers, types, variables and constants.
-Replay runs `go test -count=1` with `GOPROXY=off`, so a missing module makes the
-case invalid instead of downloading. The diagnostic must appear in the named
-test's own output.
-
-What the Go analysis sees but cannot track, such as an imported helper package
-or a `testdata` path, is listed as not tracked. Declare such files with
-`--input` so an edit to them marks the receipt stale.
-
 A defect case matches only when the check exits with its `exit_code` and prints
 its `diagnostic`. A failed setup, a command that cannot run (exit 126 or 127),
 or a timeout makes the case invalid: it proves nothing either way.
 
 ## Snapshot cases
 
-When the defect lives in code too large to copy into `files`, such as a Go
+When the defect lives in code too large to copy into `files`, such as a
 package and its dependencies, start the case from a commit instead:
 
 ```json
@@ -125,11 +112,43 @@ file makes the case invalid. A snapshot case takes no `files`.
 
 Validation keeps each commit a case names under `refs/steer/snapshots/`, so
 garbage collection does not remove it. A clone that lacks the commit reports
-the case as snapshot unavailable. A patch that no longer applies, or code that
-no longer builds with the current detector, is an incompatible case: author it
-again. A module or toolchain that the offline replay cannot load is an
-unavailable environment. None of these satisfies an expected outcome, and the
-previous receipt stays as history.
+the case as snapshot unavailable. A patch that no longer applies is an
+incompatible case: author it again. Neither satisfies an expected outcome, and
+the previous receipt stays as history.
+
+## A check that runs one test
+
+A `script` check can run one test from the repository's suite, in any language.
+
+- Put the test in its own test file, such as `pkg/steer_<id>_test.go`, and
+  declare that file with `--input`. Replay copies the current detector over each
+  case's tree, so a snapshot case runs the test file as it is now. A toolchain
+  that compiles every test file of a package or crate together, such as Go's or
+  Rust's, fails to build when another test in that file refers to code newer
+  than the snapshot. A file of its own also keeps an edit to another test from
+  making the check's validation stale. Keep the helpers the test calls in that
+  file, and give the test and its helpers names no earlier snapshot declares,
+  such as `TestSteerAdd`: a snapshot from before the file existed may still hold
+  the original test, and two declarations of one name do not build.
+- The script fails unless the bound test ran and passed. Many runners exit 0
+  when a filter matches no test or the test skips: `go test -run` with no match
+  prints a warning and exits 0, and so does a test that calls `t.Skip`. Run the
+  test verbosely and require the runner's line that reports this test passed;
+  without that line, exit non-zero. For Go:
+
+  ```bash
+  #!/usr/bin/env bash
+  set -euo pipefail
+  out=$(go test -count=1 -v -run '^TestSteerAdd$' ./pkg 2>&1) || { printf '%s\n' "$out"; exit 1; }
+  printf '%s\n' "$out"
+  grep -q '^--- PASS: TestSteerAdd ' <<<"$out" || { echo "TestSteerAdd did not run and pass" >&2; exit 1; }
+  ```
+
+  The anchor and the trailing space keep a subtest's indented line and a test
+  such as `TestSteerAddition` from matching.
+- Snapshot cases written for a retired `go-test` binding ran against a generated
+  file holding only the declarations the test reached. As script cases they
+  build the whole package, so they may need authoring again.
 
 ## Running checks from check.sh
 
@@ -173,8 +192,7 @@ records under that run ID. A declared check with no record is recorded as not
 executed. When `check.sh` passed without running a declared check, that is an
 integration failure: the oracle does not call its executor, which says nothing
 about the check's assertion. A zero-exit oracle also fails integration when a
-declared check reports a nonpassing result, including an unavailable or skipped
-Go test. Cached passes count as passing results. `check run` exits non-zero
+declared check reports a nonpassing result. `check run` exits non-zero
 unless `check.sh` passed and every declared check has a passing result.
 
 Automatic runs need adoption. `steer check adopt [repo]` authorizes them for
