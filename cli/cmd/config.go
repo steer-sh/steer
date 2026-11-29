@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	"github.com/steer-sh/steer-cli/internal/builtinguard"
+	"github.com/steer-sh/steer-cli/internal/builtinsetting"
 	"github.com/steer-sh/steer-cli/internal/config"
 	"github.com/steer-sh/steer-cli/internal/gate/reviewers"
 	"github.com/steer-sh/steer-cli/internal/settings"
@@ -110,7 +110,7 @@ changes the instrument the ledger stamps on every later review row.`,
 		}
 		if next == file {
 			utils.Info(fmt.Sprintf("%s is already %s.", f.Name, settings.StoredLabel(value)))
-			if b, ok := builtinFor(f.Name); ok {
+			if b, ok := builtinsetting.For(f.Name); ok {
 				// A write whose guard change failed is retried by setting it again.
 				applyBuiltinSetting(b, next)
 			}
@@ -140,7 +140,7 @@ changes the instrument the ledger stamps on every later review row.`,
 			// written is not the one that runs until that registration is stripped.
 			reportPinnedRegistrations()
 		}
-		if b, ok := builtinFor(f.Name); ok {
+		if b, ok := builtinsetting.For(f.Name); ok {
 			applyBuiltinSetting(b, next)
 		}
 		if f.Name == "reviewer.timeout" {
@@ -161,26 +161,16 @@ changes the instrument the ledger stamps on every later review row.`,
 
 // applyBuiltinSetting installs or removes a built-in guard to match the value
 // just written, in the harnesses Steer is set up in.
-func applyBuiltinSetting(b builtinSetting, next config.Config) {
-	targets, err := protectionTargets()
-	if err != nil {
-		utils.Warning("The guard was not changed: " + err.Error() + "; steer bin install applies the setting.")
-		return
+func applyBuiltinSetting(b builtinsetting.Setting, next config.Config) {
+	o := b.Written(next)
+	switch {
+	case o.Err != nil:
+		utils.Warning(b.Line(o))
+	case o.Waiting:
+		utils.Info(b.Line(o))
+	default:
+		reportBuiltinChange(&installReport{out: os.Stdout}, b, o.Change, o.Targets)
 	}
-	enabled := b.enabled(next)
-	if len(targets) == 0 {
-		if enabled {
-			utils.Info("No agent has Steer set up yet; Steer's " + b.guard.Label + " is installed once one does (steer bin install).")
-		}
-		return
-	}
-	change, err := b.guard.Reconcile(enabled, targets, builtinguard.Options{})
-	if err != nil {
-		utils.Warning("The guard was not changed: " + err.Error())
-		return
-	}
-	r := &installReport{out: os.Stdout}
-	reportBuiltinChange(r, b, change, targets)
 }
 
 // previewReviewer resolves the reviewer the pending change would run, so its warnings

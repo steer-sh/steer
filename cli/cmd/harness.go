@@ -65,13 +65,7 @@ func harnessNamed() bool {
 
 // harnessNames renders the targets for the line a command prints after writing,
 // so a Codex user reading "Claude Code" sees the mismatch and re-runs.
-func harnessNames(targets []harness.Registrar) string {
-	names := make([]string, 0, len(targets))
-	for _, target := range targets {
-		names = append(names, target.Harness().DisplayName)
-	}
-	return strings.Join(names, ", ")
-}
+func harnessNames(targets []harness.Registrar) string { return harness.DisplayNames(targets) }
 
 func init() {
 	rootCmd.PersistentFlags().StringVar(&harnessFlag, "harness", "",

@@ -1,13 +1,17 @@
 package tui
 
 import (
+	"os"
+	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/steer-sh/steer-cli/internal/beforepr"
+	"github.com/steer-sh/steer-cli/internal/builtinguard"
+	"github.com/steer-sh/steer-cli/internal/claude"
 	"github.com/steer-sh/steer-cli/internal/config"
 	"github.com/steer-sh/steer-cli/internal/gate"
 	"github.com/steer-sh/steer-cli/internal/gate/reviewers"
@@ -51,8 +55,7 @@ func TestReviewerPanelNamesEverySetting(t *testing.T) {
 	m.active = panelReviewer
 	view := m.View()
 	for _, f := range settings.Fields {
-		if f.Name == settings.ProtectionField.Name || slices.ContainsFunc(settings.BeforePRFields,
-			func(g settings.Field) bool { return g.Name == f.Name }) {
+		if f.Name == settings.ProtectionField.Name {
 			continue
 		}
 		if !strings.Contains(view, settings.LabelOf(f)) {
@@ -454,5 +457,58 @@ func TestReviewerPanelClearsTheBranchProvider(t *testing.T) {
 	}
 	if got.BranchReviewer.Provider != "" {
 		t.Fatalf("stored branch provider %q, want it unset", got.BranchReviewer.Provider)
+	}
+}
+
+// Turning the before-PR review gate on or off here installs or removes its guard
+// in the agents Steer is set up in, as steer config set does, and the gate's row
+// then reads what stands rather than only the setting.
+func TestReviewerPanelTurnsTheBeforePRGateOnAndOff(t *testing.T) {
+	tempSettingsHome(t)
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := claude.RegisterCommitGateAndResolver(claude.GlobalScope, "steer commit-gate review", 460,
+		"steer commit-gate backfill --if-due --apply --quiet", 30); err != nil {
+		t.Fatal(err)
+	}
+	m := New(gate.Defaults(), "global")
+	m.width = 200
+	m.active = panelReviewer
+	m.cursor[panelReviewer] = indexOfField(t, settings.BeforePRKey)
+	f := reviewerPanelFields[m.cursor[panelReviewer]]
+
+	if m.Update(key("enter")); m.reviewer.choice != choiceIndex(f, "off") {
+		t.Fatalf("the unset gate's editor opens on row %d, not on off, the value in force", m.reviewer.choice)
+	}
+	m.Update(key("esc"))
+
+	for _, tc := range []struct {
+		value, store, state, note string
+	}{
+		{"on", builtinguard.StoreCurrent, status.ProtectionOn, "Installed Steer's before-PR review gate"},
+		{"off", builtinguard.StoreAbsent, status.ProtectionOff, "Removed Steer's before-PR review gate"},
+	} {
+		m.Update(key("enter"))
+		m.reviewer.choice = choiceIndex(f, tc.value)
+		m.Update(key("enter"))
+		if note := m.visibleMessage(); !strings.Contains(note, tc.note) {
+			t.Errorf("setting the gate %s leaves the note %q", tc.value, note)
+		}
+
+		if store, err := beforepr.Guard.StoreState(claude.GlobalScope); err != nil || store != tc.store {
+			t.Fatalf("after setting the gate %s the guard reads %q (%v), want %q", tc.value, store, err, tc.store)
+		}
+		reading := m.snap.Posture.BeforePR
+		if reading.State != tc.state {
+			t.Fatalf("after setting the gate %s the panel reads %+v, want %s", tc.value, reading, tc.state)
+		}
+		if view := m.View(); !strings.Contains(view, status.GuardLine(reading)) {
+			t.Errorf("the gate's row omits %q after setting it %s", status.GuardLine(reading), tc.value)
+		}
 	}
 }

@@ -409,10 +409,12 @@ rows still reach the audit log, where `firingaudit.Audited` and the status firin
 counts leave them out. `steer remove` and the dashboard name the same label and
 command. The guards Steer ships share the shell-word helpers in
 `internal/builtinguard/shell.py`, which `builtinguard.WithShellHelpers` places at
-each source's `# steer: shell helpers` line, since a store guard is one file. `cmd`'s
-`builtinSettings` (`cli/cmd/protection.go`) lists each with its setting key, and
-`steer bin install`, `steer config set` of that key and a global `hooks rebuild`
-reconcile every one of them. Status reads
+each source's `# steer: shell helpers` line, since a store guard is one file.
+`builtinsetting.Settings` (`internal/builtinsetting/`) lists each with its setting
+key, and `steer bin install`, a global `hooks rebuild`, and `steer config set` of
+that key or the dashboard's write of it (`Setting.Written`) reconcile it in the
+harnesses Steer is set up in. `status.ReadBeforePR` reads the before-PR gate
+through the same helper as `ReadProtection`, for the dashboard alone. Status reads
 `on` only while every set-up harness runs it: it registers the global master,
 the master carries the guard (`claude.MasterCovers`), and Codex's approval of it
 reads as present; an unreadable approval is not counted as one.
@@ -1657,7 +1659,11 @@ HEAD through `status.AddendumInventory`, which `steer commit-gate addendum list`
 shares, so an entry removed on disk but still committed stays listed. Every fix
 archives through its tier's remove function except a guard Steer installed: enter
 and x on a factory orphan name `steer remove <name>` for its scope, and on a
-guard Steer ships the setting its policy names, which the dashboard does not edit. The Archived section shows the newest
+guard Steer ships the setting its policy names. The Reviewer panel edits the
+before-PR review gate's two keys beside the branch reviewer's, and a write of
+`branch_reviewer.before_pr` installs or removes the gate as `steer config set`
+does; its row reads `status.GuardLine` over `Posture.BeforePR`. Self-protection is
+edited by command alone. The Archived section shows the newest
 entry of each tier and id per store and restores it through the same code as
 `steer archive restore`. Check adoption, replay and restore run as background
 commands; the check runner's registration belongs to Arming. Shared styles and geometry

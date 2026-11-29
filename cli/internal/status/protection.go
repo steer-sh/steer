@@ -1,12 +1,15 @@
 package status
 
 import (
+	"github.com/steer-sh/steer-cli/internal/beforepr"
+	"github.com/steer-sh/steer-cli/internal/builtinguard"
 	"github.com/steer-sh/steer-cli/internal/claude"
 	"github.com/steer-sh/steer-cli/internal/codex"
 	"github.com/steer-sh/steer-cli/internal/config"
 	"github.com/steer-sh/steer-cli/internal/guardscope"
 	"github.com/steer-sh/steer-cli/internal/harness"
 	"github.com/steer-sh/steer-cli/internal/protection"
+	"github.com/steer-sh/steer-cli/internal/settings"
 )
 
 // Self-protection states, as ProtectionReading.State spells them.
@@ -36,16 +39,16 @@ const (
 // ProtectionRepair is the command that installs or updates the guard.
 const ProtectionRepair = "steer bin install"
 
-// ProtectionReading is whether Steer's self-protection guard stands where the
-// setting says it should.
+// ProtectionReading is whether a guard Steer ships, self-protection or the
+// before-PR review gate, stands where its setting says it should.
 type ProtectionReading struct {
 	State string `json:"state"`
 	// Setting is "on" or "off", the value in force.
 	Setting string `json:"setting"`
 	// Store is protection.StoreState of the global store, or "unknown".
 	Store string `json:"store"`
-	// Legacy lists the scopes still holding the guard an earlier Steer installed
-	// from its preset catalog.
+	// Legacy lists the scopes still holding the self-protection guard an earlier
+	// Steer installed from its preset catalog.
 	Legacy []string `json:"legacy"`
 	// Reason says why a not-running guard does not run.
 	Reason string `json:"reason,omitempty"`
@@ -55,38 +58,54 @@ type ProtectionReading struct {
 // ReadProtection reads the setting, the global store and the harnesses Steer is
 // set up in.
 func ReadProtection() ProtectionReading {
-	r := ProtectionReading{Setting: protection.SettingOn, Store: ProtectionUnknown, Legacy: []string{}}
-	cfg, err := config.Load()
-	if err != nil {
-		r.State, r.Error = ProtectionUnknown, err.Error()
+	r, loaded := readBuiltin(protection.Guard, protection.Enabled)
+	if !loaded {
 		return r
-	}
-	enabled := protection.Enabled(cfg)
-	if !enabled {
-		r.Setting = protection.SettingOff
 	}
 	for _, scope := range []string{claude.GlobalScope, claude.ProjectScope} {
 		if legacy, err := protection.LegacyIn(scope); err == nil && legacy {
 			r.Legacy = append(r.Legacy, scope)
 		}
 	}
-	store, err := protection.StoreState(claude.GlobalScope)
+	return r
+}
+
+// ReadBeforePR reads the before-PR review gate's setting against the global store
+// and the harnesses Steer is set up in, in the states self-protection reads in.
+func ReadBeforePR() ProtectionReading {
+	r, _ := readBuiltin(beforepr.Guard, settings.BeforePROn)
+	return r
+}
+
+// readBuiltin reads one built-in guard's setting, its global store state and
+// whether every harness Steer is set up in runs it. loaded reports that the
+// settings file was read.
+func readBuiltin(g builtinguard.Guard, on func(config.Config) bool) (r ProtectionReading, loaded bool) {
+	r = ProtectionReading{Setting: settingWord(on(config.Config{})), Store: ProtectionUnknown, Legacy: []string{}}
+	cfg, err := config.Load()
 	if err != nil {
 		r.State, r.Error = ProtectionUnknown, err.Error()
-		return r
+		return r, false
+	}
+	enabled := on(cfg)
+	r.Setting = settingWord(enabled)
+	store, err := g.StoreState(claude.GlobalScope)
+	if err != nil {
+		r.State, r.Error = ProtectionUnknown, err.Error()
+		return r, true
 	}
 	r.Store = store
 	candidates, err := guardscope.HookRegistrars(true)
 	if err != nil {
 		r.State, r.Error = ProtectionUnknown, err.Error()
-		return r
+		return r, true
 	}
 	targets := SetUpTargets(candidates)
 	if store == protection.StoreCurrent {
 		reason, err := notRunningReason(targets)
 		if err != nil {
 			r.State, r.Error = ProtectionUnknown, err.Error()
-			return r
+			return r, true
 		}
 		r.Reason = reason
 	}
@@ -94,7 +113,43 @@ func ReadProtection() ProtectionReading {
 	if r.State != ProtectionNotRunning {
 		r.Reason = ""
 	}
-	return r
+	return r, true
+}
+
+func settingWord(on bool) string {
+	if on {
+		return protection.SettingOn
+	}
+	return protection.SettingOff
+}
+
+// GuardLine says, in one sentence, whether a built-in guard stands where its
+// setting puts it, and the repair when it does not.
+func GuardLine(r ProtectionReading) string {
+	switch r.State {
+	case ProtectionOn:
+		return "Installed; every agent Steer is set up in runs it."
+	case ProtectionOff:
+		if r.Store == protection.StoreCurrent || r.Store == protection.StoreOutdated {
+			return "Off, but the guard is still installed. Repair: " + ProtectionRepair
+		}
+		return "Not installed, as the setting is off."
+	case ProtectionNotSetUp:
+		return "Not running: no agent has Steer set up yet."
+	case ProtectionMissing:
+		if r.Store == protection.StoreForeign {
+			return "On but not installed: a guard Steer did not install holds its name."
+		}
+		return "On but not installed. Repair: " + ProtectionRepair
+	case ProtectionOutdated:
+		return "Installed but out of date. Repair: " + ProtectionRepair
+	case ProtectionNotRunning:
+		return "Installed, but an agent does not run it: " + r.Reason + ". Repair: " + notRunningFix(r.Reason)
+	}
+	if r.Error != "" {
+		return "Steer could not read it: " + r.Error
+	}
+	return "Steer could not read it."
 }
 
 // The reasons a current guard does not run.
@@ -159,6 +214,20 @@ func protectionState(enabled, setUp, running bool, store string) string {
 	return ProtectionMissing
 }
 
+// notRunningFix is the step that makes an agent run a guard it does not, for
+// the reason the reading gave.
+func notRunningFix(reason string) string {
+	switch reason {
+	case reasonUnapproved:
+		return "Open /hooks in Codex and approve Steer's hooks."
+	case reasonUnreadable:
+		return "Inspect /hooks in Codex."
+	case reasonPiUnloaded:
+		return "Run /reload in each running Pi session, or start Pi again."
+	}
+	return ProtectionRepair
+}
+
 // protectionIssues reports a guard the setting expects and the store lacks, the
 // setting turning it off, and an earlier Steer's copy a scope still holds.
 func protectionIssues(p ProtectionReading, folded bool) []Issue {
@@ -177,17 +246,8 @@ func protectionIssues(p ProtectionReading, folded bool) []Issue {
 	case ProtectionOutdated:
 		out = append(out, Issue{Severity: SeverityAttention, Title: "Self-protection is out of date", Fix: ProtectionRepair})
 	case ProtectionNotRunning:
-		fix := ProtectionRepair
-		switch p.Reason {
-		case reasonUnapproved:
-			fix = "Open /hooks in Codex and approve Steer's hooks."
-		case reasonUnreadable:
-			fix = "Inspect /hooks in Codex."
-		case reasonPiUnloaded:
-			fix = "Run /reload in each running Pi session, or start Pi again."
-		}
 		out = append(out, Issue{Severity: SeverityAttention, Title: "Self-protection is installed but an agent does not run it",
-			Detail: []string{p.Reason}, Fix: fix})
+			Detail: []string{p.Reason}, Fix: notRunningFix(p.Reason)})
 	case ProtectionUnknown:
 		out = append(out, Issue{Severity: SeverityUnchecked, Title: "Steer could not check self-protection",
 			Detail: []string{p.Error}})

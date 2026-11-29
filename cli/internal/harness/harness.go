@@ -160,6 +160,16 @@ func Targets(targets []Registrar, fallback Registrar) []Registrar {
 	return targets
 }
 
+// DisplayNames names the targets for a line a command prints after writing, so a
+// Codex user reading "Claude Code" sees the mismatch.
+func DisplayNames(targets []Registrar) string {
+	names := make([]string, 0, len(targets))
+	for _, target := range targets {
+		names = append(names, target.Harness().DisplayName)
+	}
+	return strings.Join(names, ", ")
+}
+
 // order fixes the iteration order of All, so every listing renders the same way.
 var order = []ID{ClaudeCode, Codex, Pi}
 

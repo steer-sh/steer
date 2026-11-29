@@ -102,8 +102,9 @@ Read the linked architecture section before changing the corresponding boundary:
   in `cli/internal/builtinguard/policy/`; a policy field the runtime reads is
   stamped by `manifestStamps` and listed in `manifestStampFields`.
   A new guard Steer ships (as `cli/internal/beforepr/`) declares a
-  `builtinguard.Guard` and joins `builtinSettings` (`cli/cmd/protection.go`), which
-  every reconcile entry point walks; its source carries the
+  `builtinguard.Guard` and joins `builtinsetting.Settings`
+  (`cli/internal/builtinsetting/`), which every reconcile entry point and the
+  dashboard's settings write walk; its source carries the
   `# steer: shell helpers` line `builtinguard.WithShellHelpers` fills.
   `steer archive restore` (`cli/cmd/archive.go`) goes back through each tier's
   installer, so a change to an installer's refusals changes restore too.
