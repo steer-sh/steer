@@ -136,7 +136,15 @@ for another reason, the rulings are not recorded: say so in Step 6.
 
 ## Step 6: Report
 
-The user has not read the review. Give them one line per distinct defect: what it
-claimed, in your own words, the ruling, and what you did. Name each finding ruled ACCEPTED,
-not fixed, as a defect the branch still carries. Open a pull request only if the
-user asked for it.
+The user has not read the review. Report it in the shape the commit gate's author
+uses, so the two reviews read the same way:
+
+**Branch review <review_id>** — <answered> of <runs> reviewers, <N> findings, <K> distinct defects.
+
+- **ACCEPTED** — <the defect in one clause> → needed by <the requirement>; <the change you made, file:line or commit>
+- **ACCEPTED, not fixed** — <the defect in one clause> → <why it stays unfixed>
+- **REJECTED** — <the defect in one clause> → <the premise, and why it is false>
+
+Give one line per distinct defect, in your own words, never one per finding. A
+line ruled ACCEPTED, not fixed, names a defect the branch still carries; say so
+after the list. Open a pull request only if the user asked for it.
