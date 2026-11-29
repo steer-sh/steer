@@ -641,6 +641,14 @@ const goldenStatusJSON = `{
         },
         {
           "severity": "info",
+          "title": "The check json-contract has an out-of-date validation",
+          "detail": [
+            "Its detector changed or could not be read after its last passing validation, so nothing here shows the check as it is now fails on the problem it names."
+          ],
+          "fix": "steer check test json-contract"
+        },
+        {
+          "severity": "info",
           "title": "Claude Code mod guard@m handles tool.call{tool=Bash}, tool.check, so it can skip or override Steer's hooks"
         }
       ]
