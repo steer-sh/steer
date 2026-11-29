@@ -617,6 +617,9 @@ func checkIssues(c CheckTier) []Issue {
 				Detail: []string{"Nothing here shows it fails on the problem it names, so a passing run proves nothing about it."},
 				Fix:    "steer check test " + row.ID})
 		}
+		if issue, ok := StaleCheckIssue(row); ok {
+			out = append(out, issue)
+		}
 	}
 	for _, a := range c.Runner {
 		if !a.Registered {

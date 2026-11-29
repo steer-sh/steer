@@ -7,6 +7,7 @@ package status
 
 import (
 	"os"
+	"strings"
 	"time"
 
 	"github.com/steer-sh/steer-cli/internal/checks"
@@ -18,12 +19,26 @@ import (
 const checkCorpus = "check-runs"
 
 // CheckStale is a declared check whose receipt no longer covers the detector as
-// it is now. It keeps running: the label reports what moved, not a repair.
+// it is now. It keeps running, and StaleCheckIssue names its repair.
 const CheckStale = checks.FreshStale
 
+// StaleCheckIssue is the information issue for a check whose last passing
+// validation no longer covers its detector, cases or executor as they are now,
+// or covers one Steer could not read. The check still runs, so the issue leaves
+// the verdict alone.
+func StaleCheckIssue(row CheckRow) (Issue, bool) {
+	if row.Validation != CheckStale {
+		return Issue{}, false
+	}
+	return Issue{Severity: SeverityInfo,
+		Title: "The check " + row.ID + " has an out-of-date validation",
+		Detail: []string{"Its " + strings.Join(row.Changed, " and ") +
+			" changed or could not be read after its last passing validation, so nothing here shows the check as it is now fails on the problem it names."},
+		Fix: "steer check test " + row.ID}, true
+}
+
 // ValidationNone is a declared check this machine never replayed. The other two
-// states are checks.FreshCurrent and checks.FreshStale, and a stale check keeps
-// running: the label reports what moved since its receipt, not a repair.
+// states are checks.FreshCurrent and checks.FreshStale.
 const ValidationNone = checks.FreshNone
 
 // ExecutionUnobserved is a check no run on this machine recorded. It is never a

@@ -377,9 +377,9 @@ candidate's `undecided_chains`; `interventions[]` still reads commit chains alon
   test), `validation` (`current`, `stale` or `none`) with `changed` naming what
   moved since the receipt in `receipt` / `validated_at`, and `execution` /
   `executed_at` / `execution_run` from the newest execution record here. **A
-  stale check keeps running:** staleness is a label on the proof, never a repair
-  the loop demands, and `steer check test <id>` replays the cases when a fix
-  registration needs fresh proof. An absent `execution` is unobserved and never a
+  stale check keeps running:** `posture.health` names it at info with
+  `steer check test <id>` as the fix, and the verdict stays healthy. The loop
+  demands no replay; it runs one when a fix registration needs fresh proof. An absent `execution` is unobserved and never a
   pass — an aggregate `check.sh` outcome attributes no result to one assertion.
   `latest_run` is the newest run that did any work: `run_id`, `source`,
   `harness`, `outcome`, `disposition`, `finished`, `missing[]`,

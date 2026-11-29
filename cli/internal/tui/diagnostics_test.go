@@ -89,6 +89,12 @@ func TestCheckIssuesNameThePanelThatRepairsThem(t *testing.T) {
 	if strings.Contains(view, "--harness claude-code --scope global") {
 		t.Errorf("the runner hint still names one harness and scope:\n%s", view)
 	}
+	m.snap.Checks.Checks[0] = status.CheckRow{ID: "fmt", Validation: status.CheckStale, Changed: []string{"detector"}}
+	view = strings.Join(strings.Fields(m.viewDiagnostics()), " ")
+	if !strings.Contains(view, "fmt has an out-of-date validation") ||
+		!strings.Contains(view, "Open Fixes and press enter on its row, or run: steer check test fmt") {
+		t.Errorf("a stale check is not named with its repair:\n%s", view)
+	}
 	m.snap.Checks.LatestRun = &status.CheckRun{Outcome: checks.OutcomePassed, IntegrationFailure: true}
 	view = strings.Join(strings.Fields(m.viewDiagnostics()), " ")
 	if !strings.Contains(view, "incomplete verification") || strings.Contains(view, "Add the managed line") {

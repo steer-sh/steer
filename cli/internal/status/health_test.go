@@ -113,6 +113,24 @@ func TestHealthVerdictPerReading(t *testing.T) {
 	}
 }
 
+// A check whose detector changed after its last passing validation is named with
+// its repair, and leaves the healthy verdict: the check still runs at turn end.
+func TestAStaleCheckIsInformationWithItsRepair(t *testing.T) {
+	s := healthyFixture()
+	s.Checks = CheckTier{Adopted: true, Runner: []ScopeArming{{Harness: "codex", Scope: "project", Registered: true}},
+		Checks: []CheckRow{{ID: "fmt", Validation: CheckStale, Changed: []string{"detector", "executor"}}}}
+	h := HealthOf(s, availableProbe())
+	if h.Verdict != VerdictHealthy || len(h.Issues) != 1 {
+		t.Fatalf("health = %+v, want healthy with one issue", h)
+	}
+	issue := h.Issues[0]
+	if issue.Severity != SeverityInfo || issue.Fix != "steer check test fmt" ||
+		!strings.Contains(issue.Title, "fmt has an out-of-date validation") ||
+		!strings.Contains(strings.Join(issue.Detail, " "), "detector and executor changed or could not be read") {
+		t.Errorf("issue = %+v", issue)
+	}
+}
+
 // A steer-team.lock.json left at the repository root needs attention until the
 // file is gone, because clones no longer install the guards it holds.
 func TestALeftoverTeamLockfileIsInformation(t *testing.T) {

@@ -226,8 +226,7 @@ func (m *Model) diagnosticIssues() []diagnosticIssue {
 // checkIssues are the open steps in this repository's check tier. A repository
 // this machine has not adopted asks for none: adoption trusts its committers, so
 // declining it is a choice, and Fixes names the state on the repository row. A
-// stale proof is not among them either: a stale check keeps running, and its
-// label reports what moved rather than asking for a repair.
+// stale proof is named with its repair as status.StaleCheckIssue phrases it.
 func (m *Model) checkIssues() []diagnosticIssue {
 	c := m.snap.Checks
 	if c.Repo == "" || !c.Adopted {
@@ -253,6 +252,14 @@ func (m *Model) checkIssues() []diagnosticIssue {
 		})
 	}
 	for _, row := range c.Checks {
+		if issue, ok := status.StaleCheckIssue(row); ok {
+			out = append(out, diagnosticIssue{
+				headline: issue.Title,
+				detail: strings.Join(issue.Detail, " ") +
+					" Open Fixes and press enter on its row, or run: " + issue.Fix,
+			})
+			continue
+		}
 		if row.Validation != status.ValidationNone {
 			continue
 		}
