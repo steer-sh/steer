@@ -47,6 +47,8 @@ func TestRetiredGoTestCommandsNameTheScriptReplacement(t *testing.T) {
 			[]string{"check", "go-test", "--", "./..."}, 1, "", []string{checks.GoTestShimNotice, "suite", checks.GoTestRebind}},
 		{"add refuses a go-test binding", nil, []string{"check", "add", "suite", "--go-package", ".", "--go-test", "TestX"}, 1, "",
 			[]string{"steer check add suite --script"}},
+		{"exec --all fails while a go-test declaration remains", []checks.Declaration{{ID: "suite", Kind: checks.KindGoTest, Package: ".", Test: "TestX"}},
+			[]string{"check", "exec", "--all"}, 1, "", []string{"suite", "steer check add suite --script"}},
 		{"test refuses a go-test declaration", []checks.Declaration{{ID: "suite", Kind: checks.KindGoTest, Package: ".", Test: "TestX"}},
 			[]string{"check", "test", "suite"}, 1, "", []string{"steer check add suite --script"}},
 	} {

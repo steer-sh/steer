@@ -89,7 +89,8 @@ var checkExecCmd = &cobra.Command{
 each outcome in machine-local execution evidence. A failing check does not stop
 the checks after it. Exits non-zero when any check did not pass.
 
-check.sh calls this. A go-test declaration runs nothing; --all names each one.`,
+check.sh calls this. A go-test declaration runs nothing; --all names each one
+and exits non-zero while one remains.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		all, _ := cmd.Flags().GetBool("all")
 		if all == (len(args) > 0) {
@@ -104,6 +105,10 @@ check.sh calls this. A go-test declaration runs nothing; --all names each one.`,
 			return err
 		}
 		timeout, _ := cmd.Flags().GetDuration("timeout")
+		var retired []string
+		if m, err := checks.Load(root); all && err == nil {
+			retired = checks.RetiredGoTests(m.Checks)
+		}
 		records, err := checks.Exec(root, checks.ExecOptions{
 			IDs: args, Stdout: os.Stdout, Stderr: os.Stderr, Invocation: inv, Timeout: timeout,
 		})
@@ -121,6 +126,9 @@ check.sh calls this. A go-test declaration runs nothing; --all names each one.`,
 		}
 		if failed > 0 {
 			fmt.Fprintf(os.Stderr, "steer check exec: %d of %d checks did not pass\n", failed, len(records))
+			os.Exit(1)
+		}
+		if len(retired) > 0 {
 			os.Exit(1)
 		}
 		return nil

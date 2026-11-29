@@ -70,6 +70,8 @@ type fixRow struct {
 	unremovable string
 	// archived is the entry an archived row restores.
 	archived *archivedEntry
+	// retired marks a check whose binding nothing runs, so it offers no test.
+	retired bool
 }
 
 // display is the name the row shows.
@@ -234,10 +236,14 @@ func (m *Model) checkRows() []fixRow {
 	rows := []fixRow{{kind: fixRepo, label: "this repository", description: c.Repo,
 		state: status.CheckAdoptionPhrase(c) + "; " + lastRunPhrase(c.LatestRun)}}
 	for _, row := range c.Checks {
-		rows = append(rows, fixRow{kind: fixCheck, name: row.ID, description: row.Binding,
+		fr := fixRow{kind: fixCheck, name: row.ID, description: row.Binding,
 			state:     status.CheckStatePhrase(row),
 			attention: c.Adopted && row.Validation == status.ValidationNone,
-			scope:     claude.ProjectScope, removable: true})
+			scope:     claude.ProjectScope, removable: true}
+		if issue, ok := status.RetiredCheckIssue(row); ok {
+			fr.state, fr.attention, fr.retired = issue.Title+"; replace it: "+issue.Fix, true, true
+		}
+		rows = append(rows, fr)
 	}
 	return rows
 }
@@ -365,6 +371,9 @@ func (m *Model) fixesLegend() string {
 			return "enter authorize the whole repository (runs check.sh) · "
 		}
 	case fixCheck:
+		if row.retired {
+			return archive
+		}
 		if m.checking == "" {
 			return "enter test this one check · " + archive
 		}
@@ -420,7 +429,7 @@ func (m *Model) fixesKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.startCheckAction(checkAdopt, "")
 	case fixCheck:
-		if m.checking != "" {
+		if m.checking != "" || row.retired {
 			return m, nil
 		}
 		return m, m.startCheckAction(checkTest, row.name)
