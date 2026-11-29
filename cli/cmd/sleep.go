@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"github.com/steer-sh/steer-cli/internal/protection"
+	"github.com/steer-sh/steer-cli/internal/builtinguard/policy"
 	"github.com/steer-sh/steer-cli/internal/sleep"
 	"github.com/steer-sh/steer-cli/internal/status"
 )
@@ -48,8 +48,8 @@ var sleepGuardCmd = &cobra.Command{
 	Short: "Let one guard pass the calls it would block in one session",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if args[0] == protection.HookName {
-			return fmt.Errorf("the self-protection guard has no sleep; turning it off needs %s", "steer config set protection.self off")
+		if p, ok := policy.Of(args[0]); ok && !p.Sleepable {
+			return fmt.Errorf("the %s guard has no sleep; turning it off needs %s", p.Label, p.OffCommand)
 		}
 		if err := guardCanSleep(args[0]); err != nil {
 			return err

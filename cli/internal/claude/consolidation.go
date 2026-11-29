@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/steer-sh/steer-cli/internal/atomicfile"
+	"github.com/steer-sh/steer-cli/internal/builtinguard/policy"
 	"github.com/steer-sh/steer-cli/internal/guard"
 	"github.com/steer-sh/steer-cli/internal/hookstore"
 	"github.com/steer-sh/steer-cli/internal/shellword"
@@ -358,12 +359,22 @@ func manifestStamps(manifest *Manifest, hook HookFile) map[string]string {
 	if entry.Once {
 		stamps["once"] = "true"
 	}
+	// The runtime reads a built-in guard's off command and sleepability from these.
+	if strings.EqualFold(stamps["source"], SourceSteer) {
+		if p, ok := policy.Of(owned.Name); ok {
+			stamps["off_command"] = p.OffCommand
+			stamps["sleepable"] = "false"
+			if p.Sleepable {
+				stamps["sleepable"] = "true"
+			}
+		}
+	}
 	return stamps
 }
 
 // manifestStampFields names every field manifestStamps can write, in the order a
 // reading reports them.
-var manifestStampFields = []string{"hook_name", "once", "rule", "rule_hash", "source", "source_id"}
+var manifestStampFields = []string{"hook_name", "off_command", "once", "rule", "rule_hash", "sleepable", "source", "source_id"}
 
 // refuseUnsafeGuardNames refuses a store whose guard file stem or owning manifest
 // key falls outside hookstore.GuardName. The stem is written into the master's

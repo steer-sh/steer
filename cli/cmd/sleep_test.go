@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/steer-sh/steer-cli/internal/builtinguard/policy"
 	"github.com/steer-sh/steer-cli/internal/claude"
 	"github.com/steer-sh/steer-cli/internal/hookstore"
 	"github.com/steer-sh/steer-cli/internal/protection"
@@ -18,13 +19,17 @@ import (
 
 // steer sleep sets a sleep that the readers then find, steer wake ends it, and
 // steer sleep list shows both; the self-protection guard, and a sleep naming no
-// session, are refused.
+// session, are refused, and a built-in guard whose policy lets it sleep is not.
 func TestSleepAndWakeSetAndEndASleepButNeverOfSelfProtection(t *testing.T) {
 	testhome.Set(t, t.TempDir())
 	withCmdProjectTempDir(t)
 	run := runSleep
 	if _, err := run("sleep", "guard", protection.HookName, "--session", "s"); err == nil {
 		t.Error("the self-protection guard was put to sleep")
+	}
+	defer policy.Add(policy.Policy{HookName: "test-gate", Label: "test gate", Sleepable: true})()
+	if _, err := run("sleep", "guard", "test-gate", "--session", "s"); err != nil {
+		t.Errorf("a sleepable built-in guard was refused a sleep: %v", err)
 	}
 	if _, err := run("sleep", "guard", "g"); err == nil {
 		t.Error("a sleep naming no session was set")

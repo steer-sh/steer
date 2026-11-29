@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+	"github.com/steer-sh/steer-cli/internal/builtinguard/policy"
 	"github.com/steer-sh/steer-cli/internal/checks"
 	"github.com/steer-sh/steer-cli/internal/claude"
 	"github.com/steer-sh/steer-cli/internal/status"
@@ -272,5 +273,30 @@ func TestRemoveReportsTheStemFileItLeaves(t *testing.T) {
 	})
 	if _, err := os.Stat(filepath.Join(dir, "a.py")); !os.IsNotExist(err) {
 		t.Errorf("a.py was not removed: %v", err)
+	}
+}
+
+// steer remove refuses a guard Steer ships, naming the guard by its policy's label
+// and the setting that turns it off.
+func TestRemoveOfABuiltInGuardNamesItsOwnOffCommand(t *testing.T) {
+	gate := policy.Policy{HookName: "test-gate", Label: "test gate", OffCommand: "steer config set test.gate off"}
+	defer policy.Add(gate)()
+	dir := seedMovedGuard(t)
+	manifest := &claude.Manifest{Hooks: map[string]claude.ManifestEntry{}}
+	builtins := []policy.Policy{policy.SelfProtection, gate}
+	for _, p := range builtins {
+		if err := os.WriteFile(filepath.Join(dir, p.HookName+".py"), []byte("def main():\n    pass\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		manifest.Hooks[p.HookName] = claude.ManifestEntry{File: p.HookName + ".py", Rule: "rule of " + p.HookName, Source: claude.SourceSteer}
+	}
+	if err := claude.SaveManifest(claude.GlobalScope, manifest); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range builtins {
+		want := "is Steer's " + p.Label + ", which its setting keeps installed; turn it off with: " + p.OffCommand
+		if err := removeCmd.RunE(removeCmd, []string{p.HookName}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("remove %s = %v; want %q", p.HookName, err, want)
+		}
 	}
 }

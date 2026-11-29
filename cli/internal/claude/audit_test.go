@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/steer-sh/steer-cli/internal/builtinguard/policy"
 	"github.com/steer-sh/steer-cli/internal/hookstore"
 	"github.com/steer-sh/steer-cli/internal/sleep"
 	"github.com/steer-sh/steer-cli/internal/testhome"
@@ -743,5 +744,46 @@ func TestASleepingGuardLetsCallsThroughAndLogsEach(t *testing.T) {
 	}
 	if want := "s1:slept s1:slept s2:block s3:block s1:block"; strings.Join(got, " ") != want {
 		t.Errorf("audit rows %v; want %s", got, want)
+	}
+}
+
+// A guard Steer ships sleeps only when its policy says it can, and its block
+// names its own off command through the stable executable or the one on PATH.
+func TestABuiltInGuardSleepsAndTurnsOffByItsPolicy(t *testing.T) {
+	requirePython3(t)
+	for _, p := range []policy.Policy{
+		{HookName: "test-sleepy", Label: "sleepy gate", OffCommand: "steer config set test.sleepy off", Sleepable: true},
+		{HookName: "test-awake", Label: "awake gate", OffCommand: "steer config set test.awake off"},
+	} {
+		t.Run(p.HookName, func(t *testing.T) {
+			defer policy.Add(p)()
+			withProjectTempDir(t)
+			testhome.Set(t, t.TempDir())
+			if _, err := InstallManagedHook(ProjectScope, InstallManagedHookInput{
+				HookName: p.HookName,
+				FileName: p.HookName + ".py",
+				Rule:     "never use var",
+				Content:  []byte(blockingHookContent),
+				Metadata: HookInstallMetadata{Source: SourceSteer, SourceID: p.HookName},
+			}); err != nil {
+				t.Fatalf("InstallManagedHook returned error: %v", err)
+			}
+			call := func(session string) string {
+				data, _ := json.Marshal(map[string]any{"session_id": session, "tool_name": "Bash",
+					"tool_input": map[string]any{"command": "var x = 1"}})
+				return string(data)
+			}
+			reason := masterReason(t, runMasterHook(t, call("s2")))
+			if !strings.Contains(reason, "approval: steer"+strings.TrimPrefix(p.OffCommand, "steer")) ||
+				strings.Contains(reason, "protection.self") {
+				t.Errorf("the block names another off command: %q", reason)
+			}
+			if _, err := sleep.Put("s1", sleep.KindGuard, p.HookName, 5*time.Minute, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if blocked := masterBlocked(runMasterHook(t, call("s1"))); blocked == p.Sleepable {
+				t.Errorf("under a live sleep the guard blocked = %v; sleepable %v", blocked, p.Sleepable)
+			}
+		})
 	}
 }

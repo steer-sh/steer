@@ -416,7 +416,7 @@ candidate's `undecided_chains`.
   transcript row adds `refreshed_at`, when the snapshot build its candidate was
   counted from ran, or `fix`, as in the queue.
 - `hooks[]` — the registered managed hooks in both scopes: `name`, `scope`,
-  `source` (`generated`, `manual`, `steer` for Steer's own self-protection, or
+  `source` (`generated`, `manual`, `steer` for a guard Steer ships, such as its self-protection, or
   `factory` for a guard from a preset Steer no longer ships), `rule`, and `fixtures`, the guard's stored cases read against the
   guard installed now, in the shape `audit.md` gives for a score row's `fixtures`.
   Every guard carries it, whether or not a record names the guard. One name can

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/steer-sh/steer-cli/internal/builtinguard"
+	"github.com/steer-sh/steer-cli/internal/builtinguard/policy"
 	"github.com/steer-sh/steer-cli/internal/claude"
 	"github.com/steer-sh/steer-cli/internal/config"
 	"github.com/steer-sh/steer-cli/internal/harness"
@@ -46,8 +47,7 @@ func Enabled(cfg config.Config) bool {
 
 // guard is the self-protection guard's lifecycle in the global store.
 var guard = builtinguard.Guard{
-	HookName:    HookName,
-	Label:       "self-protection",
+	Policy:      policy.SelfProtection,
 	Rule:        Rule,
 	HookVersion: HookVersion,
 	Content:     guardSource,

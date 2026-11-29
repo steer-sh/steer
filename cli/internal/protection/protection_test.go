@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/steer-sh/steer-cli/internal/archive"
+	"github.com/steer-sh/steer-cli/internal/builtinguard/policy"
 	"github.com/steer-sh/steer-cli/internal/claude"
 	"github.com/steer-sh/steer-cli/internal/config"
 	"github.com/steer-sh/steer-cli/internal/harness"
@@ -150,6 +151,9 @@ func TestReconcileFollowsTheSetting(t *testing.T) {
 	}
 	if !Enabled(config.Config{}) || Enabled(config.Config{Protection: config.Protection{Self: SettingOff}}) {
 		t.Fatal("unset must read as on and off as off")
+	}
+	if p, ok := policy.Of(HookName); !ok || p.OffCommand != OffCommand || p.Sleepable || !p.Audited {
+		t.Fatalf("the guard's policy %+v (found %v) must name %s, never sleep and be audited", p, ok, OffCommand)
 	}
 }
 

@@ -9,17 +9,16 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/steer-sh/steer-cli/internal/builtinguard/policy"
 	"github.com/steer-sh/steer-cli/internal/claude"
 	"github.com/steer-sh/steer-cli/internal/harness"
 	"github.com/steer-sh/steer-cli/internal/hookstore"
 )
 
-// Guard is one built-in guard: what this binary installs under HookName.
+// Guard is one built-in guard: what this binary installs under HookName, and the
+// policy every reader looks up by that id. Its file is HookName + ".py".
 type Guard struct {
-	// HookName is the guard's id in the store; its file is HookName + ".py".
-	HookName string
-	// Label names the guard in refusals, as in "<Label> cannot be installed".
-	Label string
+	policy.Policy
 	// Rule is the line the guard adds to each harness's Steer Rules section.
 	Rule string
 	// HookVersion labels the guard's revision in the manifest.

@@ -398,8 +398,13 @@ path in the sleep directory `~/.steer/state/sleep/`. A shell command is split in
 where its command writes it (an output redirection, an operand of `rm` or `mv`
 or a directory holding a protected file, the last operand of `cp`), and a quoted
 `>` stays an argument, so reading a protected file is never blocked. A
-command behind `bash -c`, an interpreter, `eval` or a variable gets past it. The
-runtime footer of a `steer` guard names the setting, not a removal. Status reads
+command behind `bash -c`, an interpreter, `eval` or a variable gets past it. Each guard Steer ships declares its policy in `internal/builtinguard/policy/`,
+looked up by id: the label its messages name it by, the command that turns it off,
+whether it can sleep and whether its blocks enter the firing audit. Consolidation
+stamps a `source: steer` guard's `off_command` and `sleepable` into
+`STEER_HOOK_META`; the runtime footer of such a guard names its off command, not a
+removal, and falls back to `protection.self` on a master that lacks the stamp.
+`steer remove` and the dashboard name the same label and command. Status reads
 `on` only while every set-up harness runs it: it registers the global master,
 the master carries the guard (`claude.MasterCovers`), and Codex's approval of it
 reads as present; an unreadable approval is not counted as one.
@@ -422,8 +427,9 @@ target, the session and the start and end in milliseconds, so a sleep and a wake
 write one file and need no lock. Its readers are the guard runtime
 (`steer_sleeping`), the Stop runner (`sleep.Find`) and the mod; each treats a record
 of another version, target or session, one longer than the longest sleep, or a link
-in its place as no sleep. The self-protection guard never sleeps: the command
-refuses it and the runtime ignores a record for a guard of `source: steer`.
+in its place as no sleep. A guard Steer ships sleeps only where its policy says it can, and the
+self-protection guard never does: the command refuses it, and the runtime ignores a
+record for a guard of `source: steer` whose `sleepable` stamp is not `true`.
 `steer sleep guard` writes no record, and names the rebuild, while a registered
 master of the global scope or of a repository `--repo` names (default: the working
 directory's) runs the guard without declaring the runtime's `STEER_SLEEP_VERSION`:
@@ -1343,7 +1349,9 @@ at HEAD, so a removal that never reached HEAD can still show.
 `mine.LoadFirings` reads it for counting: every field the master wrote, the
 locators by key presence, and the bundle held inline or in a sidecar. Both
 deduplicate on the same key. `Load` stamps each row with the store it came from,
-which resolves the row's sidecar and names the master that recorded it.
+which resolves the row's sidecar and names the master that recorded it. The queue
+reads `Audited`, which leaves out the blocks of a guard Steer ships whose policy
+keeps it out of the audit; a contest still finds them through `Load`.
 
 `Reach` decides what join a row's own locators allow before a transcript is
 opened. Claude Code reaches the blocked call: `cc.Continuation` finds the
@@ -1626,8 +1634,8 @@ the Archived section opens from a row that counts it. `fixRows` returns rows in 
 HEAD through `status.AddendumInventory`, which `steer commit-gate addendum list`
 shares, so an entry removed on disk but still committed stays listed. Every fix
 archives through its tier's remove function except a guard Steer installed: enter
-and x on a factory orphan name `steer remove <name>` for its scope, and on
-self-protection the setting that turns it off, which the dashboard does not edit. The Archived section shows the newest
+and x on a factory orphan name `steer remove <name>` for its scope, and on a
+guard Steer ships the setting its policy names, which the dashboard does not edit. The Archived section shows the newest
 entry of each tier and id per store and restores it through the same code as
 `steer archive restore`. Check adoption, replay and restore run as background
 commands; the check runner's registration belongs to Arming. Shared styles and geometry
