@@ -129,10 +129,10 @@ failure it reads:
 
 ```bash
 <STEER_BIN> audit record RUN_ID \
-  --failure check:go-test=valid,introduced,fixed \
+  --failure check:no-todo=valid,introduced,fixed \
   --failure oracle=valid,introduced,fixed \
   --rationale "..." \
-  --selection "reader inline, case cap 3, stratum flagged, flags contest, unit check:go-test@REPO" \
+  --selection "reader inline, case cap 3, stratum flagged, flags contest, unit check:no-todo@REPO" \
   --continuation-inspected --inspected-steps 6
 ```
 

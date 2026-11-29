@@ -114,6 +114,9 @@ Read the linked architecture section before changing the corresponding boundary:
   [repository checks](ARCHITECTURE.md#repository-checks). Start with
   `cli/internal/checks/`. Its `guide.md` is embedded in the binary and is the
   authoring contract the skills cite, so a change to it needs a rebuild too.
+  The `go-test` kind is retired but still loads; `cli/internal/checks/retired.go`
+  owns the replacement text every reader prints, and a new reader of declarations
+  must handle `KindGoTest` rather than run it.
 - Commit review, reviewer settings, or outcome reconciliation:
   [commit gate](ARCHITECTURE.md#commit-gate-and-resolver). Start with
   `cli/internal/gate/`; its adapters own harness payloads and replies.
