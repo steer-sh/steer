@@ -16,6 +16,7 @@ gets past it.
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 
@@ -324,13 +325,18 @@ def coverage(cwd, base):
 
 
 def block_reason(answer):
+    """The deny reason, naming the base and the repository the query read."""
     commits = answer.get("commits")
     base = answer.get("base_ref") or answer.get("base") or "its base"
     count = str(commits) + (" commit" if commits == 1 else " commits") if isinstance(commits, int) else "commits"
+    repo = answer.get("repo")
+    where = " in repository " + repo if isinstance(repo, str) and repo else ""
+    flag = " -C " + shlex.quote(repo) if where else ""
     return ("Steer's before-PR review gate holds this pull request: the branch has " + count
-            + " since " + str(base) + " and HEAD has no branch review. Run the steer-review skill "
-            "against base " + str(base) + " (steer review branch --base " + str(base) + "), which "
-            "records the rulings, then run gh pr create again.")
+            + " since " + str(base) + " and HEAD" + where + " has no branch review. Run the "
+            "steer-review skill" + where + " against base " + str(base) + " (steer" + flag
+            + " review branch --base " + str(base) + "), which records the rulings, then run "
+            "gh pr create again.")
 
 
 def main():

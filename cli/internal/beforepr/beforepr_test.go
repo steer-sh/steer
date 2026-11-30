@@ -28,7 +28,7 @@ cat "$HOME/covered-reply"
 `
 
 const (
-	needed  = `{"needed":true,"reason":"not-covered","base_ref":"develop","commits":3}`
+	needed  = `{"needed":true,"reason":"not-covered","repo":"/work/my repo","base_ref":"develop","commits":3}`
 	covered = `{"needed":false,"reason":"ruled","base_ref":"develop","commits":3}`
 	belowIt = `{"needed":false,"reason":"below-min-commits","base_ref":"develop","commits":1}`
 	offIt   = `{"needed":false,"reason":"off"}`
@@ -105,7 +105,7 @@ func (g gateHome) bash(command string) string {
 
 // The gate denies gh pr create, on every attempt, only when steer review covered
 // answers that HEAD needs a review, forwarding the pull request's base; its reason
-// sends the agent to the steer-review skill, and its footer names the off command
+// sends the agent to the steer-review skill in the repository the query read, and its footer names the off command
 // as the user's and offers no contest.
 func TestTheGateDeniesOnlyANeededReviewAndForwardsTheBase(t *testing.T) {
 	g := setupGate(t)
@@ -133,7 +133,8 @@ func TestTheGateDeniesOnlyANeededReviewAndForwardsTheBase(t *testing.T) {
 	} {
 		for attempt := 1; attempt <= 2; attempt++ {
 			reason := g.bash(command)
-			if !strings.Contains(reason, "3 commits since develop") || !strings.Contains(reason, "steer-review skill") ||
+			if !strings.Contains(reason, "3 commits since develop") || !strings.Contains(reason, "steer-review skill in repository /work/my repo") ||
+				!strings.Contains(reason, "steer -C '/work/my repo' review branch --base develop") ||
 				!strings.Contains(reason, "run gh pr create again") {
 				t.Fatalf("%s, attempt %d: reason %q", command, attempt, reason)
 			}

@@ -37,6 +37,11 @@ not be resolved.
 
 ## Step 1: Make sure HEAD is the change
 
+When the before-PR review gate's denial names a repository, do all of this skill's
+work in it: `git -C <repo> …`, `<STEER_BIN> -C <repo> review …`, and file reads,
+edits and checks under that path. Step 6 then reruns the denied command as written,
+its `cd` included, so its relative paths keep their meaning.
+
 The reviewer reads files from disk, while the diff ends at HEAD.
 
 ```bash
