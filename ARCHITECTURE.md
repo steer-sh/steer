@@ -401,10 +401,18 @@ or a directory holding a protected file, the last operand of `cp`), and a quoted
 command behind `bash -c`, an interpreter, `eval` or a variable gets past it. Each guard Steer ships declares its policy in `internal/builtinguard/policy/`,
 looked up by id: the label its messages name it by, the command that turns it off,
 whether it can sleep and whether its blocks enter the firing audit. Consolidation
-stamps a `source: steer` guard's `off_command` and `sleepable` into
+stamps a `source: steer` guard's `off_command`, `sleepable` and `audited` into
 `STEER_HOOK_META`; the runtime footer of such a guard names its off command, not a
-removal, and falls back to `protection.self` on a master that lacks the stamp.
-`steer remove` and the dashboard name the same label and command. Status reads
+removal, and falls back to `protection.self` on a master that lacks the stamp, and
+an `audited: false` guard's footer names no firing and offers no contest. Its block
+rows still reach the audit log, where `firingaudit.Audited` and the status firing
+counts leave them out. `steer remove` and the dashboard name the same label and
+command. The guards Steer ships share the shell-word helpers in
+`internal/builtinguard/shell.py`, which `builtinguard.WithShellHelpers` places at
+each source's `# steer: shell helpers` line, since a store guard is one file. `cmd`'s
+`builtinSettings` (`cli/cmd/protection.go`) lists each with its setting key, and
+`steer bin install`, `steer config set` of that key and a global `hooks rebuild`
+reconcile every one of them. Status reads
 `on` only while every set-up harness runs it: it registers the global master,
 the master carries the guard (`claude.MasterCovers`), and Codex's approval of it
 reads as present; an unreadable approval is not counted as one.
@@ -1100,6 +1108,20 @@ receipt ruled at HEAD or at HEAD's tree, or a review of HEAD that leaves nothing
 rule (clean, a skip, or findings with an unparsed reply). The review must have read
 from the queried base or an ancestor of it, and a `head_elsewhere` receipt or an
 ungated review never covers.
+The before-PR review gate (`internal/beforepr/`, id `steer-before-pr-review`) is a
+guard Steer ships through `internal/builtinguard/`, installed in the global store
+while `settings.BeforePROn` holds. It reads a Bash `gh pr create` (or `gh pr new`)
+and a `mcp__*__create_pull_request` call, which reaches it only where the master's
+matcher passes every tool (Claude Code's `.*`; Codex's `Bash|apply_patch` does
+not), and runs `~/.steer/bin/steer -C <dir> review covered --json` in the directory
+the command's `cd` segments leave it in, forwarding `--base`/`-B`, or the branch's
+`gh-merge-base` setting, as `origin/<base>` where this checkout tracks that branch. It denies on every attempt when the answer
+is `needed`, naming the base the review must read from, and allows when the
+executable is missing, the query fails, times out or answers no JSON, the directory
+cannot be read (a `cd` inside a subshell or group included), or the pull request
+names another repository (`-R`/`--repo`, `GH_REPO`, an MCP owner and repository
+other than origin's, a fork's `owner:branch` head), another head than the
+checked-out branch, or `--dry-run`. Its policy is sleepable and unaudited.
 
 ## Transcripts and session evidence
 

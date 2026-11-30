@@ -154,7 +154,7 @@ func migrateProtection(scope string, targets []harness.Registrar) error {
 		return nil
 	}
 	r := &installReport{out: os.Stdout}
-	reconcileProtection(r, func(string) {})
+	reconcileBuiltins(r, func(string) {})
 	return nil
 }
 

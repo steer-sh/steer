@@ -45,18 +45,18 @@ func Enabled(cfg config.Config) bool {
 	return strings.TrimSpace(cfg.Protection.Self) != SettingOff
 }
 
-// guard is the self-protection guard's lifecycle in the global store.
-var guard = builtinguard.Guard{
+// Guard is the self-protection guard's lifecycle in the global store.
+var Guard = builtinguard.Guard{
 	Policy:      policy.SelfProtection,
 	Rule:        Rule,
 	HookVersion: HookVersion,
-	Content:     guardSource,
+	Content:     builtinguard.WithShellHelpers(guardSource),
 	OffReason:   "self-protection was turned off",
 	Legacy:      Legacy,
 }
 
 // Desired is the guard this binary installs.
-func Desired() claude.DesiredHook { return guard.Desired() }
+func Desired() claude.DesiredHook { return Guard.Desired() }
 
 // Installed states of the global store's self-protection guard; see builtinguard.
 const (
@@ -67,7 +67,7 @@ const (
 )
 
 // StoreState reads the scope's self-protection guard against Desired.
-func StoreState(scope string) (string, error) { return guard.StoreState(scope) }
+func StoreState(scope string) (string, error) { return Guard.StoreState(scope) }
 
 // Legacy reports whether entry is the self-protection guard an earlier Steer
 // installed from its preset catalog.
@@ -77,7 +77,7 @@ func Legacy(entry claude.ManifestEntry) bool {
 }
 
 // LegacyIn reports whether the scope's store holds that earlier guard.
-func LegacyIn(scope string) (bool, error) { return guard.LegacyIn(scope) }
+func LegacyIn(scope string) (bool, error) { return Guard.LegacyIn(scope) }
 
 // Change is what Reconcile did to the global store.
 type Change = builtinguard.Change
@@ -95,7 +95,7 @@ type Options = builtinguard.Options
 // Reconcile brings the global store in line with the setting; see
 // builtinguard.Guard.Reconcile.
 func Reconcile(enabled bool, targets []harness.Registrar, opts Options) (Change, error) {
-	return guard.Reconcile(enabled, targets, opts)
+	return Guard.Reconcile(enabled, targets, opts)
 }
 
 // RetireLegacy archives and removes the self-protection guard an earlier Steer

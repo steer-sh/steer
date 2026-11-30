@@ -176,7 +176,7 @@ A correction occurrence can carry two context fields, each `{text, cut}` with `c
 
 An `after_interrupt` occurrence carries the same two fields, read from before the interrupt. A `correction_candidates` occurrence carries them too.
 
-### The `steer status --json` contract (`status_version: 41`)
+### The `steer status --json` contract (`status_version: 42`)
 
 Step 1 reads this snapshot for posture and the full class inventory. The unit is
 the failure class and what the corpus recorded about it, not the hook count. This
@@ -407,7 +407,8 @@ candidate's `undecided_chains`.
   `unread` is false when the row is unchanged since the last pass read it),
   `unscored[]` (ids of records no engine reads), and `checks[]` — the open steps
   in this repository's check tier, the same rows the queue carries.
-- `telemetry` — corpus sizes: `review_chains`, `audit_firings`, `check_blocks`
+- `telemetry` — corpus sizes: `review_chains`, `audit_firings` (guard blocks,
+  without those of a guard Steer ships that the audit does not read), `check_blocks`
   (the check.sh Stop blocks recorded here that no exclusion retires),
   `session_snapshots`, plus `harnesses[]` — one row per harness with its
   `sessions`, `firings`, `check_blocks` and `chains`, so a harness that contributed

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 
+	"github.com/steer-sh/steer-cli/internal/builtinguard/policy"
 	"github.com/steer-sh/steer-cli/internal/cadence"
 	"github.com/steer-sh/steer-cli/internal/gate/mine"
 )
@@ -64,7 +65,8 @@ func observationOf(v any) mine.Observation {
 }
 
 // countBlockRows counts an audit log's rows that are not a sleeping guard's
-// pass. A line that is not JSON counts, as every line did before sleeps.
+// pass nor the block of a guard Steer ships that stays out of the firing audit. A
+// line that is not JSON counts, as every line did before sleeps.
 func countBlockRows(path string) int {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -77,8 +79,9 @@ func countBlockRows(path string) int {
 		}
 		var row struct {
 			Enforcement string `json:"enforcement"`
+			HookName    string `json:"hook_name"`
 		}
-		if json.Unmarshal(line, &row) == nil && !mine.IsBlockRow(row.Enforcement) {
+		if json.Unmarshal(line, &row) == nil && (!mine.IsBlockRow(row.Enforcement) || policy.Unaudited(row.HookName)) {
 			continue
 		}
 		count++

@@ -4,6 +4,8 @@
 package builtinguard
 
 import (
+	"bytes"
+	_ "embed"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,6 +16,23 @@ import (
 	"github.com/steer-sh/steer-cli/internal/harness"
 	"github.com/steer-sh/steer-cli/internal/hookstore"
 )
+
+//go:embed shell.py
+var shellHelpers []byte
+
+// ShellMarker is the line in a guard's source where WithShellHelpers places the
+// shared shell-word helpers.
+const ShellMarker = "# steer: shell helpers\n"
+
+// WithShellHelpers returns a guard's source with the shared shell-word helpers in
+// place of its ShellMarker line. A source without the marker is a build defect, so
+// it panics.
+func WithShellHelpers(source []byte) []byte {
+	if !bytes.Contains(source, []byte(ShellMarker)) {
+		panic("builtinguard: guard source carries no " + strings.TrimSpace(ShellMarker) + " line")
+	}
+	return bytes.Replace(source, []byte(ShellMarker), shellHelpers, 1)
+}
 
 // Guard is one built-in guard: what this binary installs under HookName, and the
 // policy every reader looks up by that id. Its file is HookName + ".py".

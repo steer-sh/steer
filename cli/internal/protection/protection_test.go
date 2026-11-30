@@ -1,15 +1,13 @@
 package protection
 
 import (
-	"bytes"
-	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/steer-sh/steer-cli/internal/archive"
+	"github.com/steer-sh/steer-cli/internal/builtinguard/guardtest"
 	"github.com/steer-sh/steer-cli/internal/builtinguard/policy"
 	"github.com/steer-sh/steer-cli/internal/claude"
 	"github.com/steer-sh/steer-cli/internal/config"
@@ -83,35 +81,7 @@ func fireMaster(t *testing.T, repo, command string) string {
 // Codex's apply_patch, to the global master and returns its reason when it denies.
 func fireMasterTool(t *testing.T, repo, toolName, command string) string {
 	t.Helper()
-	master, err := claude.GetMasterHookPath(claude.GlobalScope)
-	if err != nil {
-		t.Fatal(err)
-	}
-	payload, _ := json.Marshal(map[string]any{"hook_event_name": "PreToolUse", "tool_name": toolName,
-		"tool_input": map[string]any{"command": command}, "cwd": repo})
-	cmd := exec.Command("python3", master)
-	cmd.Dir = repo
-	cmd.Stdin = bytes.NewReader(payload)
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("master: %v", err)
-	}
-	var reply struct {
-		HookSpecificOutput struct {
-			PermissionDecision       string `json:"permissionDecision"`
-			PermissionDecisionReason string `json:"permissionDecisionReason"`
-		} `json:"hookSpecificOutput"`
-	}
-	if len(bytes.TrimSpace(out)) == 0 {
-		return ""
-	}
-	if err := json.Unmarshal(out, &reply); err != nil {
-		t.Fatalf("master output %q: %v", out, err)
-	}
-	if reply.HookSpecificOutput.PermissionDecision != "deny" {
-		return ""
-	}
-	return reply.HookSpecificOutput.PermissionDecisionReason
+	return guardtest.Fire(t, repo, toolName, map[string]any{"command": command})
 }
 
 // The setting decides the global guard: on installs it and registers the master in

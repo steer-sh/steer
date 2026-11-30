@@ -1,11 +1,14 @@
 package cmd
 
 import (
+	"github.com/steer-sh/steer-cli/internal/beforepr"
+	"github.com/steer-sh/steer-cli/internal/builtinguard"
 	"github.com/steer-sh/steer-cli/internal/claude"
 	"github.com/steer-sh/steer-cli/internal/config"
 	"github.com/steer-sh/steer-cli/internal/guardscope"
 	"github.com/steer-sh/steer-cli/internal/harness"
 	"github.com/steer-sh/steer-cli/internal/protection"
+	"github.com/steer-sh/steer-cli/internal/settings"
 	"github.com/steer-sh/steer-cli/internal/status"
 )
 
@@ -44,11 +47,40 @@ func globallyCovered(targets []harness.Registrar) bool {
 	return true
 }
 
-// reconcileProtection brings the global self-protection guard in line with its
-// setting and reports the change through r. A failure is a step left to the
-// operator, never a failed install: the rest of the install still stands. With
-// verifyLater set, the fixture rerun after a change runs off this process.
-func reconcileProtection(r *installReport, verifyLater func(scope string)) {
+// builtinSetting is a guard Steer ships and installs in the global store while
+// its setting is on.
+type builtinSetting struct {
+	guard builtinguard.Guard
+	// key is the steer config key that turns the guard on or off.
+	key     string
+	enabled func(config.Config) bool
+	// does says what the installed guard does, as one clause after "it".
+	does string
+}
+
+// builtinSettings are the guards Steer ships, in the order an install reconciles them.
+var builtinSettings = []builtinSetting{
+	{guard: protection.Guard, key: protection.SettingKey, enabled: protection.Enabled,
+		does: "blocks an agent from changing Steer's own hooks, settings and registrations"},
+	{guard: beforepr.Guard, key: "branch_reviewer.before_pr", enabled: settings.BeforePROn,
+		does: "holds an agent's gh pr create until a branch review covers HEAD"},
+}
+
+// builtinFor returns the built-in guard a settings key turns on or off.
+func builtinFor(key string) (builtinSetting, bool) {
+	for _, b := range builtinSettings {
+		if b.key == key {
+			return b, true
+		}
+	}
+	return builtinSetting{}, false
+}
+
+// reconcileBuiltins brings each built-in guard in line with its setting and
+// reports each change through r. A failure is a step left to the operator, never a
+// failed install: the rest of the install still stands. With verifyLater set, the
+// fixture rerun after a change runs off this process.
+func reconcileBuiltins(r *installReport, verifyLater func(scope string)) {
 	cfg, err := config.Load()
 	if err != nil {
 		r.action("Steer could not read its settings, so self-protection was not checked: " + err.Error())
@@ -59,34 +91,35 @@ func reconcileProtection(r *installReport, verifyLater func(scope string)) {
 		r.action("Self-protection was not checked: " + err.Error())
 		return
 	}
-	change, err := protection.Reconcile(protection.Enabled(cfg), targets,
-		protection.Options{Unverified: verifyLater != nil})
-	if err != nil {
-		r.action("Self-protection was not installed: " + err.Error())
-		return
+	for _, b := range builtinSettings {
+		change, err := b.guard.Reconcile(b.enabled(cfg), targets,
+			builtinguard.Options{Unverified: verifyLater != nil})
+		if err != nil {
+			r.action("Steer's " + b.guard.Label + " was not installed: " + err.Error())
+			continue
+		}
+		if change != builtinguard.Unchanged && verifyLater != nil {
+			verifyLater(claude.GlobalScope)
+		}
+		reportBuiltinChange(r, b, change, targets)
 	}
-	if change != protection.Unchanged && verifyLater != nil {
-		verifyLater(claude.GlobalScope)
-	}
-	reportProtectionChange(r, change, targets)
 	if legacy, err := protection.LegacyIn(claude.ProjectScope); err == nil && legacy && globalProtectionRuns() {
 		r.action("This repository carries the self-protection guard an earlier Steer installed; " +
 			"the global guard now protects it. Run: steer hooks rebuild --scope project")
 	}
 }
 
-// reportProtectionChange names what a reconcile did, and the approval Codex or the
-// /reload Pi needs before it runs the guard runner.
-func reportProtectionChange(r *installReport, change protection.Change, targets []harness.Registrar) {
+// reportBuiltinChange names what a reconcile of one built-in guard did, and the
+// approval Codex or the /reload Pi needs before it runs the guard runner.
+func reportBuiltinChange(r *installReport, b builtinSetting, change builtinguard.Change, targets []harness.Registrar) {
 	switch change {
-	case protection.Installed:
-		r.success("Installed Steer's self-protection for " + harnessNames(targets) +
-			"; it blocks an agent from changing Steer's own hooks, settings and registrations. " +
-			protection.OffCommand + " turns it off.")
-	case protection.Updated:
-		r.success("Updated Steer's self-protection guard.")
-	case protection.Removed:
-		r.success("Removed Steer's self-protection guard, as its setting is off.")
+	case builtinguard.Installed:
+		r.success("Installed Steer's " + b.guard.Label + " for " + harnessNames(targets) +
+			"; it " + b.does + ". " + b.guard.OffCommand + " turns it off.")
+	case builtinguard.Updated:
+		r.success("Updated Steer's " + b.guard.Label + " guard.")
+	case builtinguard.Removed:
+		r.success("Removed Steer's " + b.guard.Label + " guard, as its setting is off.")
 		return
 	default:
 		return

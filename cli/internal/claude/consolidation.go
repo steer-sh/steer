@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -359,14 +360,13 @@ func manifestStamps(manifest *Manifest, hook HookFile) map[string]string {
 	if entry.Once {
 		stamps["once"] = "true"
 	}
-	// The runtime reads a built-in guard's off command and sleepability from these.
+	// The runtime reads a built-in guard's off command, sleepability and whether
+	// its block offers a contest from these.
 	if strings.EqualFold(stamps["source"], SourceSteer) {
 		if p, ok := policy.Of(owned.Name); ok {
 			stamps["off_command"] = p.OffCommand
-			stamps["sleepable"] = "false"
-			if p.Sleepable {
-				stamps["sleepable"] = "true"
-			}
+			stamps["sleepable"] = strconv.FormatBool(p.Sleepable)
+			stamps["audited"] = strconv.FormatBool(p.Audited)
 		}
 	}
 	return stamps
@@ -374,7 +374,7 @@ func manifestStamps(manifest *Manifest, hook HookFile) map[string]string {
 
 // manifestStampFields names every field manifestStamps can write, in the order a
 // reading reports them.
-var manifestStampFields = []string{"hook_name", "off_command", "once", "rule", "rule_hash", "sleepable", "source", "source_id"}
+var manifestStampFields = []string{"audited", "hook_name", "off_command", "once", "rule", "rule_hash", "sleepable", "source", "source_id"}
 
 // refuseUnsafeGuardNames refuses a store whose guard file stem or owning manifest
 // key falls outside hookstore.GuardName. The stem is written into the master's

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/steer-sh/steer-cli/internal/adjudication"
+	"github.com/steer-sh/steer-cli/internal/builtinguard/policy"
 	"github.com/steer-sh/steer-cli/internal/cadence"
 	"github.com/steer-sh/steer-cli/internal/checks"
 	"github.com/steer-sh/steer-cli/internal/claude"
@@ -80,7 +81,9 @@ import (
 // v40 adds rules[].review: a reviewed rule's paths on disk and at HEAD, and its state.
 // v41 counts branch review chains in the review corpora[] row and the review
 // candidate's undecided_chains; interventions[] still reads commit chains alone.
-const StatusVersion = 41
+// v42 leaves the blocks of a guard Steer ships whose policy is unaudited out of
+// telemetry.audit_firings and telemetry.harnesses[].firings.
+const StatusVersion = 42
 
 // recentChainLimit caps the chain list a snapshot carries.
 const recentChainLimit = 20
@@ -1141,9 +1144,10 @@ func trustState(id harness.ID, known, present bool) string {
 // telemetry counts each corpus and splits the session, firing and check block
 // counts per harness. blocks is checkBlocks' count per harness.
 func telemetry(ev mine.EvidenceSet, blocks map[string]int) Telemetry {
+	firings := auditedFirings(ev.Firings)
 	t := Telemetry{
 		ReviewChains:     len(ev.Chains),
-		AuditFirings:     len(ev.Firings),
+		AuditFirings:     len(firings),
 		SessionSnapshots: len(ev.Sessions),
 		Harnesses:        []HarnessTelemetry{},
 	}
@@ -1165,7 +1169,7 @@ func telemetry(ev mine.EvidenceSet, blocks map[string]int) Telemetry {
 	for _, u := range ev.Sessions {
 		row(u.Harness).Sessions++
 	}
-	for _, f := range ev.Firings {
+	for _, f := range firings {
 		row(f.Harness).Firings++
 	}
 	for id, n := range blocks {
@@ -1185,6 +1189,18 @@ func telemetry(ev mine.EvidenceSet, blocks map[string]int) Telemetry {
 		t.Harnesses = append(t.Harnesses, r)
 	}
 	return t
+}
+
+// auditedFirings drops the blocks of a guard Steer ships whose blocks stay out of
+// the firing audit, which no audit step reads.
+func auditedFirings(firings []mine.Firing) []mine.Firing {
+	var out []mine.Firing
+	for _, f := range firings {
+		if !policy.Unaudited(f.HookID) {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // auditFirings counts the block decisions the global master hook logged. The log

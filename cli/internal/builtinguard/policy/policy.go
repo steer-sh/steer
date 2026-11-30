@@ -31,9 +31,19 @@ var SelfProtection = Policy{
 	Audited:    true,
 }
 
+// BeforePR is the guard that holds an agent's gh pr create until a branch review
+// covers HEAD. The user can sleep it, and its blocks stay out of the firing audit:
+// each one is the gate working as configured.
+var BeforePR = Policy{
+	HookName:   "steer-before-pr-review",
+	Label:      "before-PR review gate",
+	OffCommand: "steer config set branch_reviewer.before_pr off",
+	Sleepable:  true,
+}
+
 var (
 	mu       sync.RWMutex
-	builtins = []Policy{SelfProtection}
+	builtins = []Policy{SelfProtection, BeforePR}
 )
 
 // Of returns the policy of the built-in guard with that id, and whether there is one.
@@ -46,6 +56,13 @@ func Of(hookName string) (Policy, bool) {
 		}
 	}
 	return Policy{}, false
+}
+
+// Unaudited reports whether the guard with that id is one Steer ships whose blocks
+// stay out of the firing audit.
+func Unaudited(hookName string) bool {
+	p, ok := Of(hookName)
+	return ok && !p.Audited
 }
 
 // Add declares one more built-in guard until the returned function runs. Tests use

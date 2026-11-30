@@ -159,7 +159,7 @@ func Load(dirs ...string) (rows []Row, present bool) {
 func Audited(rows []Row) []Row {
 	var out []Row
 	for _, row := range rows {
-		if p, ok := policy.Of(row.HookName); ok && !p.Audited {
+		if policy.Unaudited(row.HookName) {
 			continue
 		}
 		out = append(out, row)
