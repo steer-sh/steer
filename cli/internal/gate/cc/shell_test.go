@@ -46,6 +46,7 @@ func TestRepoDir(t *testing.T) {
 		{`git ` + c + ` -m "fix -C flag parsing"`, testCWD, "-C inside a message is prose"},
 		{`git ` + c + ` -m "fix git -C /p handling"`, testCWD, "...even spelled `git -C`"},
 		{"cd /tmp/r1 && cd /tmp/r2 && git " + c + " -m y", "/tmp/r2", "last cd wins, as the shell does"},
+		{"pushd /tmp/r && git " + c + " -m y", "/tmp/r", "pushd moves the shell as cd does"},
 		{"cd /tmp/base && git -C sub " + c + " -m y", "/tmp/base/sub", "relative -C resolves off the cd"},
 		{`git ` + c + ` -m "msg" && git -C /other status`, testCWD, "-C outside the commit invocation"},
 		{"git -c user.email=x -C /tmp/r " + c + " -m y", "/tmp/r", "leading -c takes a non-dash value"},
@@ -435,7 +436,10 @@ func TestRepoSelectedExplicitly(t *testing.T) {
 		// A -C after the subcommand names a commit to reuse, not a directory.
 		`git commit -C HEAD`: false,
 		// The cd follows the commit, so it moves nothing the commit reads.
-		`git commit -m "x" && cd /r`: false,
+		`git commit -m "x" && cd /r`:    false,
+		`pushd /r && git commit -m "x"`: true,
+		// popd returns to a directory the command does not name.
+		`pushd /r; popd; git commit -m "x"`: false,
 	}
 	for cmd, want := range cases {
 		if got := RepoSelectedExplicitly(cmd); got != want {

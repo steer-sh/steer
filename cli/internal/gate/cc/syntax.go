@@ -118,7 +118,7 @@ func gitInvocation(args []shellsyntax.Word) (int, string, bool) {
 // gitLocationOption checks git calls before or on the commit, including a bundled add.
 func (p *parsedGit) gitLocationOption() string {
 	for _, call := range p.program.Calls {
-		if call.Start >= p.call.End || !scopeAffects(call.Scopes, p.call.Scopes) {
+		if call.Start >= p.call.End || !shellsyntax.ScopeAffects(call.Scopes, p.call.Scopes) {
 			continue
 		}
 		gitArg, location, ok := gitInvocation(call.Args)
@@ -177,9 +177,9 @@ func gitSubcommand(args []shellsyntax.Word, gitArg int, cwd string) (sub int, gi
 			}
 			switch name {
 			case "-C":
-				gitCWD = resolveDir(value, tilde, gitCWD)
+				gitCWD = shellsyntax.ResolveDir(value, tilde, gitCWD)
 			case "--work-tree":
-				workTree = resolveDir(value, tilde, gitCWD)
+				workTree = shellsyntax.ResolveDir(value, tilde, gitCWD)
 			case "--git-dir":
 				gitDir = true
 			}
@@ -399,16 +399,9 @@ func (p *parsedGit) repoDir() (string, bool) {
 }
 
 func (p *parsedGit) resolvedDirs() (gitCWD, workTree string, ok bool) {
-	base := p.baseCWD
-	for _, call := range p.program.Calls[:p.callIndex] {
-		if !scopeAffects(call.Scopes, p.call.Scopes) || len(call.Args) == 0 || call.Args[0].Base() != "cd" {
-			continue
-		}
-		path, ok := cdPath(call.Args[1:])
-		if !ok {
-			return "", "", false
-		}
-		base = resolveDir(path.Value, path.TildePrefix(), base)
+	base, ok := p.program.WorkDir(p.callIndex, p.baseCWD)
+	if !ok {
+		return "", "", false
 	}
 	// Git applies -C after the shell has applied cd. Re-evaluate it from that base.
 	_, gitCWD, workTree, gitDirOnly, ok := gitSubcommand(p.call.Args, p.gitArg, base)
@@ -418,34 +411,9 @@ func (p *parsedGit) resolvedDirs() (gitCWD, workTree string, ok bool) {
 	return gitCWD, workTree, true
 }
 
-func scopeAffects(candidate, target []int) bool {
-	if len(candidate) > len(target) {
-		return false
-	}
-	for i := range candidate {
-		if candidate[i] != target[i] {
-			return false
-		}
-	}
-	return true
-}
-
-func cdPath(args []shellsyntax.Word) (shellsyntax.Word, bool) {
-	for _, arg := range args {
-		if !arg.Static {
-			return shellsyntax.Word{}, false
-		}
-		if arg.Value == "--" || strings.HasPrefix(arg.Value, "-") {
-			continue
-		}
-		return arg, true
-	}
-	return shellsyntax.Word{}, false
-}
-
 // knownDir reports a directory that does not depend on the tool's cwd.
 func knownDir(value string, tilde bool) bool {
-	return filepath.IsAbs(expandToken(value, tilde)) || (tilde && strings.HasPrefix(value, "~/"))
+	return filepath.IsAbs(shellsyntax.ExpandTilde(value, tilde)) || (tilde && strings.HasPrefix(value, "~/"))
 }
 
 func (p *parsedGit) explicitlySelectsRepo() bool {
@@ -453,15 +421,11 @@ func (p *parsedGit) explicitlySelectsRepo() bool {
 		return false
 	}
 	known := false
-	for _, call := range p.program.Calls[:p.callIndex] {
-		if !scopeAffects(call.Scopes, p.call.Scopes) || len(call.Args) == 0 || call.Args[0].Base() != "cd" {
-			continue
-		}
-		path, ok := cdPath(call.Args[1:])
-		if !ok {
+	for _, move := range p.program.DirMoves(p.callIndex) {
+		if !move.Known {
 			return false
 		}
-		known = known || knownDir(path.Value, path.TildePrefix())
+		known = known || knownDir(move.Path.Value, move.Path.TildePrefix())
 	}
 	for i := p.gitArg + 1; i < p.subcommand; i++ {
 		if !p.call.Args[i].Static {
@@ -908,15 +872,12 @@ func (p *parsedGit) uncertainCD() string {
 	}
 	uncertain := ""
 	base := p.baseCWD
-	for _, call := range p.program.Calls[:p.callIndex] {
-		if !scopeAffects(call.Scopes, p.call.Scopes) || len(call.Args) == 0 || call.Args[0].Base() != "cd" {
-			continue
-		}
+	for _, move := range p.program.DirMoves(p.callIndex) {
+		call, path, ok := move.Call, move.Path, move.Known
 		step := nodePath(file, statementAt(file, call.Start))
 		ran, succeeded := ranBefore(step, commitPath)
-		path, ok := cdPath(call.Args[1:])
 		if ok {
-			base = resolveDir(path.Value, path.TildePrefix(), base)
+			base = shellsyntax.ResolveDir(path.Value, path.TildePrefix(), base)
 			// A plain cd into an enterable directory succeeds unless a redirect fails first.
 			succeeded = succeeded || ran && plainCD(call.Args[1:]) && !redirected(step) && enterableDir(base)
 		}

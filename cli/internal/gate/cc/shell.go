@@ -4,7 +4,6 @@
 package cc
 
 import (
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -245,31 +244,6 @@ func RepoSelectedExplicitly(cmd string) bool {
 		return parsed.explicitlySelectsRepo()
 	}
 	return false
-}
-
-// expandToken strips the shell quoting and expands a leading `~`.
-// expandToken expands a leading `~` when tilde is set, as the shell does for an
-// unquoted one. The token is a word's value, after quote removal.
-func expandToken(token string, tilde bool) string {
-	path := token
-	if tilde && strings.HasPrefix(path, "~") {
-		if home, err := os.UserHomeDir(); err == nil {
-			if path == "~" {
-				path = home
-			} else if strings.HasPrefix(path, "~/") {
-				path = filepath.Join(home, path[2:])
-			}
-		}
-	}
-	return path
-}
-
-func resolveDir(token string, tilde bool, base string) string {
-	path := expandToken(token, tilde)
-	if filepath.IsAbs(path) {
-		return path
-	}
-	return filepath.Join(base, path)
 }
 
 // CommitsAllTracked reports `git commit -a` / --all, where the diff is not yet staged.
