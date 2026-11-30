@@ -409,9 +409,8 @@ removal, and falls back to `protection.self` on a master that lacks the stamp, a
 an `audited: false` guard's footer names no firing and offers no contest. Its block
 rows still reach the audit log, where `firingaudit.Audited` and the status firing
 counts leave them out. `steer remove` and the dashboard name the same label and
-command. The guards Steer ships share the shell-word helpers in
-`internal/builtinguard/shell.py`, which `builtinguard.WithShellHelpers` places at
-each source's `# steer: shell helpers` line, since a store guard is one file.
+command. A store guard is one file, so self-protection carries its own
+shell-word helpers.
 `builtinsetting.Settings` (`internal/builtinsetting/`) lists each with its setting
 key, and `steer bin install`, a global `hooks rebuild`, and `steer config set` of
 that key or the dashboard's write of it (`Setting.Written`) reconcile it in the
@@ -1115,18 +1114,25 @@ from the queried merge base itself, never an older one, and a `head_elsewhere` r
 ungated review never covers.
 The before-PR review gate (`internal/beforepr/`, id `steer-before-pr-review`) is a
 guard Steer ships through `internal/builtinguard/`, installed in the global store
-while `settings.BeforePROn` holds. It reads a Bash `gh pr create` (or `gh pr new`)
-and a `mcp__*__create_pull_request` call, which reaches it only where the master's
+while `settings.BeforePROn` holds. Its Python source is a prefilter: a Bash command
+holding the words `gh`, `pr` and `create` or `new`, and a
+`mcp__*__create_pull_request` call, which reaches it only where the master's
 matcher passes every tool (Claude Code's `.*`; Codex's `Bash|apply_patch` does
-not), and runs `~/.steer/bin/steer -C <dir> review covered --json` in the directory
-the command's `cd` segments leave it in, forwarding `--base`/`-B`, or the branch's
-`gh-merge-base` setting, as `origin/<base>` where this checkout tracks that branch. It denies on every attempt when the answer
-is `needed`, naming the base the review must read from, and allows when the
-executable is missing, the query fails, times out or answers no JSON, the directory
-cannot be read (a `cd` inside a subshell or group included), or the pull request
-names another repository (`-R`/`--repo`, `GH_REPO`, an MCP owner and repository
-other than origin's, a fork's `owner:branch` head), another head than the
-checked-out branch, or `--dry-run`. Its policy is sleepable and unaudited.
+not), go on stdin to `~/.steer/bin/steer review before-pr`, and every other call
+starts no process. That hidden command reads the call through `beforepr.Decide`:
+`shellsyntax.Parse` finds each `gh pr create` (or `gh pr new`) call, the
+directory its `cd` and `pushd` calls leave it in (`Program.WorkDir`), and a
+`GH_REPO` its prefix or an earlier `export` sets (`Program.Sets`), and the
+answer is the covered query `steer review covered` gives (`coverageIn`,
+`cli/cmd/review.go`), against `--base`/`-B` or the branch's `gh-merge-base`
+setting, as `origin/<base>` where this checkout tracks that branch. It denies on
+every attempt when the answer is `needed`, naming the base the review must read
+from, and allows when the executable is missing, gives no block reply within the
+guard's three seconds, the command does not parse, the directory or a flag the
+gate reads needs expansion, or the pull request names another repository
+(`-R`/`--repo`, `GH_REPO`, an MCP owner and repository other than origin's, a
+fork's `owner:branch` head), another head than the checked-out branch, or
+`--dry-run`. Its policy is sleepable and unaudited.
 
 ## Transcripts and session evidence
 

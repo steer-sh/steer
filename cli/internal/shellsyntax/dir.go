@@ -16,12 +16,14 @@ type DirMove struct {
 }
 
 // DirMoves returns the cd, pushd and popd calls before p.Calls[index] whose shell is
-// that call's or one enclosing it, so each one moves the directory it runs in.
+// that call's or one enclosing it, so each one moves the directory it runs in. A
+// call whose words hold the target, as in cd "$(target)", runs after it.
 func (p *Program) DirMoves(index int) []DirMove {
 	target := p.Calls[index]
 	var out []DirMove
 	for _, call := range p.Calls[:index] {
-		if !ScopeAffects(call.Scopes, target.Scopes) || len(call.Args) == 0 {
+		if !ScopeAffects(call.Scopes, target.Scopes) || len(call.Args) == 0 ||
+			call.Start <= target.Start && target.End <= call.End {
 			continue
 		}
 		switch call.Args[0].Base() {

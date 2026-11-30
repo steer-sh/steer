@@ -104,8 +104,8 @@ Read the linked architecture section before changing the corresponding boundary:
   A new guard Steer ships (as `cli/internal/beforepr/`) declares a
   `builtinguard.Guard` and joins `builtinsetting.Settings`
   (`cli/internal/builtinsetting/`), which every reconcile entry point and the
-  dashboard's settings write walk; its source carries the
-  `# steer: shell helpers` line `builtinguard.WithShellHelpers` fills.
+  dashboard's settings write walk. A store guard is one file the master loads
+  alone, so a guard Steer ships carries every helper it calls.
   `steer archive restore` (`cli/cmd/archive.go`) goes back through each tier's
   installer, so a change to an installer's refusals changes restore too.
 - Guard execution or fixture mining: [runtime and fixtures](ARCHITECTURE.md#guard-runtime-and-fixtures).
@@ -172,7 +172,10 @@ Read the linked architecture section before changing the corresponding boundary:
   `branch_reviewer.*` keys resolve through `settings.BranchConfig`, not `gate.WithFile`.
   The before-PR review gate (`cli/internal/beforepr/`) denies by `steer review
   covered` (`branchreview.Covers`), so a change to what a review row or ruling
-  receipt records can change which pull requests it holds.
+  receipt records can change which pull requests it holds. Its `guard.py` only
+  prefilters and runs `steer review before-pr`; what it reads in a command is
+  `beforepr.Decide` (`request.go`), so the prefilter's words must stay a superset
+  of what `Decide` can deny.
 - Transcript ingestion, classification, or snapshots:
   [transcripts](ARCHITECTURE.md#transcripts-and-session-evidence).
   `cli/internal/transcript/` owns normalization; `cli/internal/report/` classifies

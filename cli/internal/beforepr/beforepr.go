@@ -2,8 +2,9 @@
 // global store while branch_reviewer.before_pr is on, which denies an agent's gh pr
 // create until steer review covered reports that HEAD needs no branch review.
 //
-// It is best-effort and lexical, and it fails open: any failure to read the answer
-// allows the call.
+// Its guard passes a call that may open a pull request to steer review before-pr,
+// which reads it with shellsyntax and answers through Decide. It fails open: any
+// failure to read the call or the answer allows it.
 package beforepr
 
 import (
@@ -29,6 +30,6 @@ var Guard = builtinguard.Guard{
 	Policy:      policy.BeforePR,
 	Rule:        Rule,
 	HookVersion: HookVersion,
-	Content:     builtinguard.WithShellHelpers(guardSource),
+	Content:     guardSource,
 	OffReason:   "the before-PR review gate was turned off",
 }

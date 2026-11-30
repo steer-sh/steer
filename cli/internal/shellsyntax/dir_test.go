@@ -19,6 +19,7 @@ func TestWorkDirFollowsTheMovesInTheCallsShell(t *testing.T) {
 		{"cd outer && (cd inner && target)", "/base/outer/inner", true},
 		{`cd outer && x="$(target)"`, "/base/outer", true},
 		{"target && cd later", "/base", true},
+		{`cd sub && cd "$(target)"`, "/base/sub", true},
 		{"cd - && target", "", false},
 		{"cd && target", "", false},
 		{`cd "$DIR" && target`, "", false},
