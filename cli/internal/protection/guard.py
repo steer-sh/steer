@@ -24,6 +24,11 @@ import sys
 
 SELF_NAME = "steer-self-protection"
 SETTING_KEY = "protection.self"
+# Every guard Steer ships in its binary, by id, with the command that turns it off.
+BUILTIN_GUARDS = {
+    SELF_NAME: "steer config set " + SETTING_KEY + " off",
+    "steer-before-pr-review": "steer config set branch_reviewer.before_pr off",
+}
 # Settings only the user changes: the guard's own, and the before-PR review gate's.
 PROTECTED_SETTINGS = (SETTING_KEY, "branch_reviewer.before_pr", "branch_reviewer.before_pr_min_commits")
 
@@ -124,15 +129,22 @@ STEER_FILE_COMMANDS = {
     "steer-manifest.json": "steer register or steer remove",
     "steer-audit.jsonl": "steer audit",
     "config.json": "steer config set",
-    SELF_NAME + ".py": "steer config set " + SETTING_KEY + " off",
     "steer-guards.ts": "steer hooks rebuild",
     "steer-commit-gate.ts": "steer commit-gate install or steer commit-gate remove",
     "steer-checks.ts": "steer check install or steer check uninstall",
 }
+STEER_FILE_COMMANDS.update((name + ".py", command) for name, command in BUILTIN_GUARDS.items())
 
 
 # The command a user runs in place of a write to the sleep state.
 SLEEP_COMMAND = "steer sleep or steer wake"
+
+
+def builtin_guard_files(store_dir):
+    """Each built-in guard's file path -> its id, in the running store and in the
+    neutral global store, which Steer checks for the guard wherever it runs from."""
+    stores = (store_dir, os.path.join(os.path.expanduser("~"), ".steer", "hooks"))
+    return {os.path.join(store, name + ".py"): name for store in stores for name in BUILTIN_GUARDS}
 
 
 def sleep_dir(cwd):
@@ -160,7 +172,7 @@ def protected_paths(store_dir, cwd):
     for Steer's own files or ("harness", kind) for a harness configuration file."""
     home = os.path.expanduser("~")
     steer_files = [os.path.join(store_dir, name) for name in STORE_FILES]
-    steer_files.append(os.path.join(store_dir, SELF_NAME + ".py"))
+    steer_files.extend(builtin_guard_files(store_dir))
     steer_files.append(os.path.join(home, ".steer", "config.json"))
     root = repo_root(cwd)
     for store in (os.path.join(root, ".steer", "hooks"), os.path.join(root, ".claude", "hooks")):
@@ -595,15 +607,18 @@ def is_steer_binary(token):
     return os.path.basename(token).lower() in ("steer", "steer.exe")
 
 
-def names_self(identifier, self_path, cwd):
+def builtin_named(identifier, guard_paths, cwd):
+    """The id of the built-in guard an operand names, in any case: by id, file name, the id with
+    its hyphens as spaces, or a path resolving to its file in the global
+    store; None otherwise."""
     cleaned = str(identifier).strip()
     if not cleaned:
-        return False
-    base = os.path.basename(cleaned)
-    stem = base[:-3] if base.endswith(".py") else base
-    if stem == SELF_NAME:
-        return True
-    return canonicalize_path(cleaned, cwd) == self_path
+        return None
+    base = os.path.basename(cleaned).lower()
+    stem = (base[:-3] if base.endswith(".py") else base).replace(" ", "-")
+    if stem in BUILTIN_GUARDS:
+        return stem
+    return guard_paths.get(canonicalize_path(cleaned, cwd))
 
 
 # The root flag that runs steer as if it started in another directory.
@@ -740,7 +755,7 @@ def file_reason(path, entry):
     return HARNESS_SHELL_REASON.format(path=path)
 
 
-def evaluate_bash_command(command_text, protected, self_path, cwd):
+def evaluate_bash_command(command_text, protected, guard_paths, cwd):
     # The path scan runs before the steer-command reading, so a compound command
     # cannot carry a protected-file write past an allowed steer subcommand.
     for segment in command_segments(scan_words(command_text)):
@@ -758,13 +773,13 @@ def evaluate_bash_command(command_text, protected, self_path, cwd):
             positionals, workdir = steer_positionals(words, idx + 1, value_after_redirection)
             # steer resolves an operand against its -C directory.
             base = canonicalize_path(workdir, cwd) if workdir else cwd
-            reason = evaluate_steer_invocation(positionals, self_path, base)
+            reason = evaluate_steer_invocation(positionals, guard_paths, base)
             if reason:
                 return reason
     return None
 
 
-def evaluate_steer_invocation(positionals, self_path, cwd):
+def evaluate_steer_invocation(positionals, guard_paths, cwd):
     if not positionals:
         return None
     # steer guard <verb> is the same command as steer <verb>.
@@ -779,8 +794,11 @@ def evaluate_steer_invocation(positionals, self_path, cwd):
         if operand == "set" and len(positionals) > 2 and positionals[2] in PROTECTED_SETTINGS:
             return "Steer's self-protection blocks changing the " + positionals[2] + " setting. Only the user changes it."
         return None
-    if operation in ("remove", "register") and names_self(operand, self_path, cwd):
+    named = builtin_named(operand, guard_paths, cwd) if operation in ("remove", "register") else None
+    if named == SELF_NAME:
         return "Steer's self-protection blocks " + operation + " of its own guard. Only the user turns it off."
+    if named:
+        return "Steer's self-protection blocks " + operation + " of " + named + ", a guard Steer ships. Only the user turns it off."
     if operation in ("sleep", "wake") and operand != "list":
         return ("Steer's self-protection blocks steer " + operation + ": only the user puts a guard or "
                 "check.sh to sleep or wakes it. Continue with a permitted approach.")
@@ -802,7 +820,7 @@ def main():
     if not isinstance(cwd, str) or not cwd:
         cwd = os.getcwd()
     store_dir = os.path.dirname(os.path.realpath(__file__))
-    self_path = canonicalize_path(os.path.join(store_dir, SELF_NAME + ".py"), cwd)
+    guard_paths = {canonicalize_path(path, cwd): name for path, name in builtin_guard_files(store_dir).items()}
     protected = protected_paths(store_dir, cwd)
 
     tool_name = data.get("tool_name", "")
@@ -813,7 +831,7 @@ def main():
     if tool_name == "Bash":
         command = tool_input.get("command", "")
         if isinstance(command, str):
-            reason = evaluate_bash_command(command, protected, self_path, cwd)
+            reason = evaluate_bash_command(command, protected, guard_paths, cwd)
             if reason:
                 block(reason)
         sys.exit(0)

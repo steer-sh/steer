@@ -364,7 +364,8 @@ SessionStart update), `steer config set protection.self` and
 are checks and reviews still holds one guard and a registered master. The guard
 is lexical and best-effort: it matches protected files by full path, resolving a
 relative one against the payload's `cwd`, in two classes. Steer's own files (the
-global store's master, manifest, audit log and its own file,
+global store's master, manifest, audit log and the file of every guard Steer
+ships in its binary (`policy.All`), its own among them,
 `~/.steer/config.json`, the current repository's stores, and the Pi bridges
 `steer-guards.ts`, `steer-commit-gate.ts` and `steer-checks.ts` in Pi's global and
 the repository's `extensions` directories, where they carry Steer's stamp)
@@ -392,7 +393,8 @@ no saved decision. A patch hunk out of its context is judged on its lines, and a
 lines is blocked, since its table is unknown. A deletion of one is blocked, and so
 is a shell write, whose block sends the agent to Edit or Write. It also blocks
 `config set` of `protection.self`, `branch_reviewer.before_pr` or
-`branch_reviewer.before_pr_min_commits`, `remove` or `register` of itself, and `sleep` or
+`branch_reviewer.before_pr_min_commits`, `remove` or `register` of any guard Steer
+ships, and `sleep` or
 `wake` other than `sleep list`, with or without the `guard` group word, and every
 path in the sleep directory `~/.steer/state/sleep/`. A shell command is split into simple commands, and a path counts only
 where its command writes it (an output redirection, an operand of `rm` or `mv`

@@ -58,6 +58,13 @@ func Of(hookName string) (Policy, bool) {
 	return Policy{}, false
 }
 
+// All returns every built-in guard's policy, in declaration order.
+func All() []Policy {
+	mu.RLock()
+	defer mu.RUnlock()
+	return append([]Policy(nil), builtins...)
+}
+
 // Unaudited reports whether the guard with that id is one Steer ships whose blocks
 // stay out of the firing audit.
 func Unaudited(hookName string) bool {

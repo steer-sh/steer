@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/steer-sh/steer-cli/internal/builtinguard/policy"
 )
 
 // guardRuntime is a home holding the guard in its global store, and a repository
@@ -93,6 +95,7 @@ func TestSelfProtectionBlocksSteerStateByFullPath(t *testing.T) {
 		filepath.Join(store, "steer-manifest.json"),
 		filepath.Join(store, "steer-audit.jsonl"),
 		filepath.Join(store, HookName+".py"),
+		filepath.Join(store, policy.BeforePR.HookName+".py"),
 		filepath.Join(rt.home, ".steer", "config.json"),
 		filepath.Join(rt.repo, ".steer", "hooks", "steer-manifest.json"),
 		filepath.Join(rt.repo, ".claude", "hooks", "steer-hooks.py"),
@@ -231,6 +234,12 @@ func TestSelfProtectionReadsEverySteerInvocationPastFlagsAndPunctuation(t *testi
 		{"removing the guard in another directory", "steer -C /tmp/other remove steer-self-protection", true},
 		{"removing the guard with an attached directory", "steer -C/tmp/other remove steer-self-protection", true},
 		{"registering over the guard through the guard group", "steer --directory /tmp/other guard register --rule x steer-self-protection", true},
+		{"removing the before-PR guard", "steer remove steer-before-pr-review", true},
+		{"removing the before-PR guard by its file", "steer remove --scope global ~/.steer/hooks/steer-before-pr-review.py", true},
+		{"removing the before-PR guard by its readable name", "steer remove --scope global \"Steer before PR review\"", true},
+		{"removing the guard by its readable name", "steer remove 'steer self protection'", true},
+		{"registering over the before-PR guard in upper case", "steer register --scope global --rule x ./steer-before-pr-review.PY", true},
+		{"registering over the before-PR guard", "steer register --scope global --rule x ./steer-before-pr-review.py", true},
 		{"another guard in another directory", "steer -C /tmp/other remove user-custom", false},
 		{"another setting", "steer config set reviewer.effort high", false},
 		{"reading the setting", "steer config get protection.self", false},
@@ -466,5 +475,47 @@ func TestSelfProtectionLetsASessionRemoveItsLinkedWorktree(t *testing.T) {
 		if blocked, reason := rt.run(t, worktree, bash(tc.command)); blocked != tc.blocked {
 			t.Errorf("%q: blocked = %v, want %v (reason %q)", tc.command, blocked, tc.blocked, reason)
 		}
+	}
+}
+
+// The guard reserves every guard Steer ships, each file naming the command that
+// turns that guard off, so a new built-in guard is closed to an agent's register,
+// remove and writes.
+func TestSelfProtectionReservesEveryBuiltinGuard(t *testing.T) {
+	rt := setupGuardRuntime(t)
+	cmd := exec.Command("python3", "-c",
+		"import json, runpy, sys; print(json.dumps(runpy.run_path(sys.argv[1])['BUILTIN_GUARDS']))", rt.hookPath)
+	raw, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("reading BUILTIN_GUARDS: %v", err)
+	}
+	var got map[string]string
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{}
+	for _, p := range policy.All() {
+		want[p.HookName] = p.OffCommand
+	}
+	if len(got) != len(want) {
+		t.Fatalf("guard table = %v, built-in guards = %v", got, want)
+	}
+	for name, off := range want {
+		if got[name] != off {
+			t.Fatalf("guard table = %v, built-in guards = %v", got, want)
+		}
+	}
+}
+
+// Steer looks for a built-in guard in the neutral global store even while the
+// master runs from the legacy one, so a guard running there closes both copies.
+func TestSelfProtectionFromTheLegacyStoreReservesTheNeutralGuardFiles(t *testing.T) {
+	rt := setupGuardRuntime(t)
+	legacy := filepath.Join(rt.home, ".claude", "hooks", HookName+".py")
+	writeFile(t, legacy, string(Desired().Content))
+	rt.hookPath = legacy
+	neutral := filepath.Join(rt.home, ".steer", "hooks", policy.BeforePR.HookName+".py")
+	if blocked, reason := rt.run(t, rt.repo, edit(neutral)); !blocked || !strings.Contains(reason, policy.BeforePR.OffCommand) {
+		t.Fatalf("an Edit of %s was allowed or names no off command: %q", neutral, reason)
 	}
 }
