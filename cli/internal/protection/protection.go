@@ -50,7 +50,7 @@ var Guard = builtinguard.Guard{
 	Policy:      policy.SelfProtection,
 	Rule:        Rule,
 	HookVersion: HookVersion,
-	Content:     builtinguard.WithShellHelpers(guardSource),
+	Content:     guardSource,
 	OffReason:   "self-protection was turned off",
 	Legacy:      Legacy,
 }

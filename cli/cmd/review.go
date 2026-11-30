@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/steer-sh/steer-cli/internal/beforepr"
 	"github.com/steer-sh/steer-cli/internal/branchreview"
 	"github.com/steer-sh/steer-cli/internal/config"
 	"github.com/steer-sh/steer-cli/internal/gate"
@@ -242,21 +243,13 @@ It exits 0 whenever it answers, and non-zero only when it cannot read the answer
   steer -C /path/to/repo review covered --base origin/main --json`),
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		file, err := config.Load()
+		cwd, err := os.Getwd()
 		if err != nil {
 			return err
 		}
-		c := branchreview.Coverage{Reason: branchreview.CoverOff}
-		if settings.BeforePROn(file) {
-			repo, err := reviewRepo()
-			if err != nil {
-				return err
-			}
-			c, err = branchreview.Covered(branchreview.Dir(), gate.HostID(), repo, reviewBase,
-				settings.BeforePRMinCommits(file))
-			if err != nil {
-				return err
-			}
+		c, err := coverageIn(cwd, reviewBase)
+		if err != nil {
+			return err
 		}
 		if reviewJSON {
 			return writeJSON(cmd.OutOrStdout(), c)
@@ -264,6 +257,44 @@ It exits 0 whenever it answers, and non-zero only when it cannot read the answer
 		fmt.Fprintln(cmd.OutOrStdout(), coveredLine(c))
 		return nil
 	},
+}
+
+var reviewBeforePRCmd = &cobra.Command{
+	Use:   "before-pr",
+	Short: "Answer the before-PR review gate's guard for one tool call",
+	Long: `before-pr reads one PreToolUse payload on stdin and prints the block reply when a
+pull request it opens for the checked-out branch needs a branch review, as steer
+review covered answers. It prints nothing to allow the call, and nothing when it
+cannot read the call or the answer.`,
+	Hidden: true,
+	Args:   cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		payload, err := io.ReadAll(cmd.InOrStdin())
+		if err != nil {
+			return nil
+		}
+		if reply := beforepr.Decide(payload, coverageIn); reply != nil {
+			fmt.Fprintln(cmd.OutOrStdout(), string(reply))
+		}
+		return nil
+	},
+}
+
+// coverageIn is steer review covered's answer for the repository holding dir
+// against base: no review needed while the gate's setting is off.
+func coverageIn(dir, base string) (branchreview.Coverage, error) {
+	file, err := config.Load()
+	if err != nil {
+		return branchreview.Coverage{}, err
+	}
+	if !settings.BeforePROn(file) {
+		return branchreview.Coverage{Reason: branchreview.CoverOff}, nil
+	}
+	repo, err := repoOf(dir)
+	if err != nil {
+		return branchreview.Coverage{}, err
+	}
+	return branchreview.Covered(branchreview.Dir(), gate.HostID(), repo, base, settings.BeforePRMinCommits(file))
 }
 
 // coveredLine is steer review covered's answer in words.
@@ -313,9 +344,14 @@ func reviewRepo() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	out, ok := gate.Git(cwd, 15*time.Second, "rev-parse", "--show-toplevel")
+	return repoOf(cwd)
+}
+
+// repoOf is the git toplevel of dir.
+func repoOf(dir string) (string, error) {
+	out, ok := gate.Git(dir, 15*time.Second, "rev-parse", "--show-toplevel")
 	if !ok {
-		return "", fmt.Errorf("%s is not inside a git repository", cwd)
+		return "", fmt.Errorf("%s is not inside a git repository", dir)
 	}
 	return gate.Canonical(strings.TrimSpace(out)), nil
 }
@@ -438,6 +474,6 @@ func init() {
 	reviewListCmd.Flags().BoolVar(&reviewJSON, "json", false, "emit JSON")
 	reviewCoveredCmd.Flags().StringVar(&reviewBase, "base", "", "the base branch or commit (default: origin's HEAD, then main or master)")
 	reviewCoveredCmd.Flags().BoolVar(&reviewJSON, "json", false, "emit JSON")
-	reviewCmd.AddCommand(reviewBranchCmd, reviewRuleCmd, reviewListCmd, reviewCoveredCmd)
+	reviewCmd.AddCommand(reviewBranchCmd, reviewRuleCmd, reviewListCmd, reviewCoveredCmd, reviewBeforePRCmd)
 	rootCmd.AddCommand(reviewCmd)
 }

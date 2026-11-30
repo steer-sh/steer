@@ -58,6 +58,20 @@ type Call struct {
 type Program struct {
 	Source string
 	Calls  []Call
+	// Assigns are the source's variable assignments, in source order.
+	Assigns []Assignment
+}
+
+// Assignment is one variable assignment: a simple command's prefix (`X=1 cmd`),
+// which sets X for that command alone, a bare one (`X=1`), or an operand of export
+// (`export X=1`, `export X`), which puts X in the environment of later commands.
+type Assignment struct {
+	Name   string
+	Start  int
+	End    int
+	Scopes []int
+	Prefix bool
+	Export bool
 }
 
 type scopeNode struct {
@@ -98,6 +112,7 @@ func parse(source string, parser *syntax.Parser) (*Program, error) {
 	var scopes []scopeNode
 	var calls []*syntax.CallExpr
 	var stmts []*syntax.Stmt
+	var assigns []Assignment
 	syntax.Walk(file, func(node syntax.Node) bool {
 		switch n := node.(type) {
 		case *syntax.Subshell:
@@ -106,6 +121,21 @@ func parse(source string, parser *syntax.Parser) (*Program, error) {
 			scopes = append(scopes, scopeNode{offset(n.Pos()), offset(n.End()), len(scopes) + 1})
 		case *syntax.CallExpr:
 			calls = append(calls, n)
+			for _, a := range n.Assigns {
+				if a.Name != nil {
+					assigns = append(assigns, Assignment{Name: a.Name.Value, Start: offset(a.Pos()),
+						End: offset(a.End()), Prefix: len(n.Args) > 0})
+				}
+			}
+		case *syntax.DeclClause:
+			if n.Variant != nil && n.Variant.Value == "export" {
+				for _, a := range n.Args {
+					if a.Name != nil {
+						assigns = append(assigns, Assignment{Name: a.Name.Value, Start: offset(a.Pos()),
+							End: offset(a.End()), Export: true})
+					}
+				}
+			}
 		case *syntax.Stmt:
 			stmts = append(stmts, n)
 		}
@@ -121,18 +151,7 @@ func parse(source string, parser *syntax.Parser) (*Program, error) {
 		for _, word := range expr.Args {
 			call.Args = append(call.Args, normalizeWord(source, word))
 		}
-		var enclosing []scopeNode
-		for _, scope := range scopes {
-			if scope.start < call.Start && call.End <= scope.end {
-				enclosing = append(enclosing, scope)
-			}
-		}
-		sort.SliceStable(enclosing, func(i, j int) bool {
-			return enclosing[i].end-enclosing[i].start > enclosing[j].end-enclosing[j].start
-		})
-		for _, scope := range enclosing {
-			call.Scopes = append(call.Scopes, scope.id)
-		}
+		call.Scopes = scopesOf(scopes, call.Start, call.End)
 		if len(call.Scopes) > 0 {
 			call.Scope = call.Scopes[len(call.Scopes)-1]
 		}
@@ -159,7 +178,49 @@ func parse(source string, parser *syntax.Parser) (*Program, error) {
 		p.Calls = append(p.Calls, call)
 	}
 	sort.SliceStable(p.Calls, func(i, j int) bool { return p.Calls[i].Start < p.Calls[j].Start })
+	for _, a := range assigns {
+		a.Scopes = scopesOf(scopes, a.Start, a.End)
+		p.Assigns = append(p.Assigns, a)
+	}
+	sort.SliceStable(p.Assigns, func(i, j int) bool { return p.Assigns[i].Start < p.Assigns[j].Start })
 	return p, nil
+}
+
+// scopesOf returns the ids of the scopes enclosing the range start..end, outermost first.
+func scopesOf(scopes []scopeNode, start, end int) []int {
+	var enclosing []scopeNode
+	for _, scope := range scopes {
+		if scope.start < start && end <= scope.end {
+			enclosing = append(enclosing, scope)
+		}
+	}
+	sort.SliceStable(enclosing, func(i, j int) bool {
+		return enclosing[i].end-enclosing[i].start > enclosing[j].end-enclosing[j].start
+	})
+	var ids []int
+	for _, scope := range enclosing {
+		ids = append(ids, scope.id)
+	}
+	return ids
+}
+
+// Sets reports whether p.Calls[index] runs with name set in its environment by the
+// source: a prefix assignment of that call, or an export of name before it in its
+// shell or one enclosing it.
+func (p *Program) Sets(index int, name string) bool {
+	call := p.Calls[index]
+	for _, a := range p.Assigns {
+		if a.Name != name {
+			continue
+		}
+		if a.Prefix && a.Start >= call.Start && len(call.Args) > 0 && a.End <= call.Args[0].Start && slices.Equal(a.Scopes, call.Scopes) {
+			return true
+		}
+		if a.Export && a.End <= call.Start && ScopeAffects(a.Scopes, call.Scopes) {
+			return true
+		}
+	}
+	return false
 }
 
 func offset(pos syntax.Pos) int { return int(pos.Offset()) }
