@@ -749,11 +749,13 @@ func TestASleepingGuardLetsCallsThroughAndLogsEach(t *testing.T) {
 
 // A guard Steer ships sleeps only when its policy says it can, and its block
 // names its own off command through the stable executable or the one on PATH.
+// Its block offers a contest only when its policy audits it, and the block's row
+// claims a contest protocol exactly when the footer offered one.
 func TestABuiltInGuardSleepsAndTurnsOffByItsPolicy(t *testing.T) {
 	requirePython3(t)
 	for _, p := range []policy.Policy{
 		{HookName: "test-sleepy", Label: "sleepy gate", OffCommand: "steer config set test.sleepy off", Sleepable: true},
-		{HookName: "test-awake", Label: "awake gate", OffCommand: "steer config set test.awake off"},
+		{HookName: "test-awake", Label: "awake gate", OffCommand: "steer config set test.awake off", Audited: true},
 	} {
 		t.Run(p.HookName, func(t *testing.T) {
 			defer policy.Add(p)()
@@ -777,6 +779,16 @@ func TestABuiltInGuardSleepsAndTurnsOffByItsPolicy(t *testing.T) {
 			if !strings.Contains(reason, "approval: steer"+strings.TrimPrefix(p.OffCommand, "steer")) ||
 				strings.Contains(reason, "protection.self") {
 				t.Errorf("the block names another off command: %q", reason)
+			}
+			if offered := strings.Contains(reason, " contest "); offered != p.Audited {
+				t.Errorf("the block offers a contest = %v; audited %v: %q", offered, p.Audited, reason)
+			}
+			rows := readAudit(t)
+			if len(rows) != 1 || rows[0]["firing_id"] == nil {
+				t.Fatalf("the block wrote no identified row: %v", rows)
+			}
+			if _, claimed := rows[0]["contest_protocol"]; claimed != p.Audited {
+				t.Errorf("the row claims a contest protocol = %v; audited %v: %v", claimed, p.Audited, rows[0])
 			}
 			if _, err := sleep.Put("s1", sleep.KindGuard, p.HookName, 5*time.Minute, time.Now()); err != nil {
 				t.Fatal(err)

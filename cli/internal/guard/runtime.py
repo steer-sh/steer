@@ -573,18 +573,22 @@ def steer_cli():
     return "steer"
 
 
+def steer_offers_contest(hook_name):
+    """Report whether the guard's block offers a contest. A guard Steer ships
+    stamped unaudited offers none: its blocks stay out of the firing audit."""
+    meta = STEER_HOOK_META.get(hook_name, {})
+    return not (meta.get("source", "") == "steer" and meta.get("audited") == "false")
+
+
 def steer_block_footer(hook_name, firing_id):
     """Name the hook and the firing, tell the agent how to contest the block,
-    and name the removal command as the user's decision. A built-in guard
-    stamped unaudited names no firing and offers no contest."""
+    and name the removal command as the user's decision. A block with no
+    firing_id names no firing and offers no contest."""
     meta = STEER_HOOK_META.get(hook_name, {})
     hook_name = meta.get("hook_name", hook_name)
     source = meta.get("source", "")
     cli = steer_cli()
     footer = "\n\n— steer hook: " + hook_name
-    # A guard Steer ships whose blocks stay out of the firing audit offers no contest.
-    if source == "steer" and meta.get("audited") == "false":
-        firing_id = ""
     if firing_id:
         footer += " · firing: " + firing_id
         footer += ("\nIf this block is wrong for this task, record why: " + cli
@@ -820,7 +824,10 @@ def steer_run(hook_names):
                 steer_audit_log(hook_name, payload, edit, harness, edit_index,
                                 enforcement=STEER_ENFORCEMENT_SLEPT)
                 break
-            firing_id = steer_new_firing_id()
+            # The footer and the row agree: a block that offers no contest
+            # passes no firing, so its row takes its own identifier and no
+            # contest_protocol.
+            firing_id = steer_new_firing_id() if steer_offers_contest(hook_name) else ""
             steer_audit_log(hook_name, payload, edit, harness, edit_index, firing_id)
             print(steer_render_block(output, result, hook_name, harness, firing_id))
             sys.exit(0)
