@@ -75,6 +75,7 @@ func (s auditSource) classify() {
 // implementation, which is the opposite of what it means.
 func loadAudit() (auditSource, error) {
 	rows, present := firingaudit.Load(evidence.GuardStores()...)
+	rows = firingaudit.Audited(rows)
 	receipts, err := adjudication.Load(adjudication.Dir())
 	if err != nil {
 		return auditSource{}, err

@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/steer-sh/steer-cli/internal/archive"
+	"github.com/steer-sh/steer-cli/internal/builtinguard/policy"
 	"github.com/steer-sh/steer-cli/internal/checks"
 	"github.com/steer-sh/steer-cli/internal/claude"
 	"github.com/steer-sh/steer-cli/internal/gate"
@@ -107,14 +108,17 @@ func TestArchiveIsOfferedOnEveryFixButABuiltInGuard(t *testing.T) {
 
 // A guard an earlier Steer installed from a built-in guard this one no longer
 // ships has no switch, so enter and x name the command that removes it from the
-// dashboard's scope, and Steer's self-protection names the setting that turns it
-// off. Nothing offers a built-in guard or promises to bring one back.
+// dashboard's scope, and a guard Steer ships names the setting its policy turns it
+// off with. Nothing offers a built-in guard or promises to bring one back.
 func TestAGuardWhoseBuiltInLeftSteerNamesItsRemoval(t *testing.T) {
+	defer policy.Add(policy.Policy{HookName: "test-gate", Label: "test gate",
+		OffCommand: "steer config set test.gate off"})()
 	m := New(gate.Defaults(), "global")
 	m.width = 200
 	m.snap = &status.SystemStatus{Hooks: []status.HookInfo{
 		{Name: "eval-usage-security", Source: claude.SourceFactory},
 		{Name: "steer-self-protection", Source: claude.SourceSteer},
+		{Name: "test-gate", Source: claude.SourceSteer},
 	}}
 	m.active = panelFixes
 	view := strings.Join(strings.Fields(m.viewFixes()), " ")
@@ -126,6 +130,7 @@ func TestAGuardWhoseBuiltInLeftSteerNamesItsRemoval(t *testing.T) {
 	want := map[string]string{
 		"eval-usage-security":   "steer remove eval-usage-security --scope global",
 		"steer-self-protection": "steer config set protection.self off",
+		"test-gate":             "steer config set test.gate off",
 	}
 	found := 0
 	for i, row := range m.fixRows() {

@@ -10,11 +10,11 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/steer-sh/steer-cli/internal/builtinguard/policy"
 	"github.com/steer-sh/steer-cli/internal/checks"
 	"github.com/steer-sh/steer-cli/internal/claude"
 	"github.com/steer-sh/steer-cli/internal/harness"
 	"github.com/steer-sh/steer-cli/internal/hookstore"
-	"github.com/steer-sh/steer-cli/internal/protection"
 	"github.com/steer-sh/steer-cli/internal/status"
 	"github.com/steer-sh/steer-cli/internal/tier"
 )
@@ -104,7 +104,7 @@ func (m *Model) fixRows() []fixRow {
 	rows := m.guardRepairs()
 	for _, h := range m.snap.Hooks {
 		rows = append(rows, fixRow{kind: guardInstalled, name: h.Name,
-			origin: guardOrigin(h.Source), source: h.Source, scope: m.scope,
+			origin: guardOrigin(h.Name, h.Source), source: h.Source, scope: m.scope,
 			removable: h.Source != claude.SourceFactory && h.Source != claude.SourceSteer})
 	}
 	rows = append(rows, m.ruleRows()...)
@@ -329,16 +329,19 @@ func hasRepair(rows []fixRow, repair string) bool {
 	return false
 }
 
-// guardOrigin says where a guard in your inventory came from, in the reader's
-// words. The stored source arrives as data, so it is translated here.
-func guardOrigin(source string) string {
+// guardOrigin says where the guard name in your inventory came from, in the
+// reader's words. The stored source arrives as data, so it is translated here.
+func guardOrigin(name, source string) string {
 	switch source {
 	case claude.SourceGenerated:
 		return "written for you by Steer"
 	case claude.SourceFactory:
 		return "a built-in guard Steer no longer ships"
 	case claude.SourceSteer:
-		return "part of Steer: its self-protection"
+		if p, ok := policy.Of(name); ok {
+			return "part of Steer: its " + p.Label
+		}
+		return "part of Steer"
 	case claude.SourceManual:
 		return "written by you, registered with Steer"
 	}
@@ -807,7 +810,7 @@ func (m *Model) guardStorePath() string {
 
 // steerGuardNote answers enter or x on a guard Steer installed that x does not
 // archive, and is "" for any other row: an orphan from a preset this Steer no longer
-// ships, which the command it names removes, or Steer's self-protection, which a
+// ships, which the command it names removes, or a guard Steer ships, which a
 // setting turns off.
 func steerGuardNote(row fixRow, scope string) string {
 	if row.kind != guardInstalled {
@@ -815,8 +818,11 @@ func steerGuardNote(row fixRow, scope string) string {
 	}
 	switch row.source {
 	case claude.SourceSteer:
-		return row.name + " is Steer's self-protection; run " + protection.OffCommand +
-			" in your own terminal to turn it off"
+		if p, ok := policy.Of(row.name); ok {
+			return row.name + " is Steer's " + p.Label + "; run " + p.OffCommand +
+				" in your own terminal to turn it off"
+		}
+		return row.name + " is a guard Steer installs, which a setting keeps installed"
 	case claude.SourceFactory:
 		command := "steer remove " + row.name
 		if scope == claude.GlobalScope {

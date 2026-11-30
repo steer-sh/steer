@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/steer-sh/steer-cli/internal/builtinguard/policy"
 )
 
 func write(t *testing.T, path, body string) {
@@ -368,5 +370,28 @@ func symlink(t *testing.T, target, path string) {
 	t.Helper()
 	if err := os.Symlink(target, path); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A block of a guard Steer ships whose policy keeps it out of the audit never
+// reaches the queue; self-protection's blocks and an operator guard's still do.
+func TestAuditedLeavesOutAnUnauditedBuiltInGuardsBlocks(t *testing.T) {
+	defer policy.Add(policy.Policy{HookName: "test-unaudited", Label: "test gate",
+		OffCommand: "steer config set test.gate off"})()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, AuditLogName), `{"firing_id":"f1","hook_name":"test-unaudited"}
+{"firing_id":"f2","hook_name":"`+policy.SelfProtection.HookName+`"}
+{"firing_id":"f3","hook_name":"g"}
+`)
+	rows, _ := Load(dir)
+	if len(rows) != 3 {
+		t.Fatalf("Load read %d rows; want all 3, so a contest finds each", len(rows))
+	}
+	var got []string
+	for _, row := range Audited(rows) {
+		got = append(got, row.FiringID)
+	}
+	if strings.Join(got, " ") != "f2 f3" {
+		t.Errorf("loaded firings %v; want f2 f3", got)
 	}
 }

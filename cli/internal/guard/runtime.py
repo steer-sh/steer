@@ -526,13 +526,16 @@ def steer_sleep_key(name):
 
 def steer_sleeping(hook_name, payload):
     """True while the user's sleep of this guard in this session is live
-    (cli/internal/sleep). The self-protection guard never sleeps. A record that
+    (cli/internal/sleep). The self-protection guard never sleeps, nor does a
+    guard Steer ships unless its sleepable stamp is "true". A record that
     is not a regular file, names another guard or session, or outlasts the
     longest sleep is no sleep, and any failure to read one answers False."""
     try:
         meta = STEER_HOOK_META.get(hook_name, {})
         name = meta.get("hook_name", hook_name)
-        if name == STEER_SELF_PROTECTION or meta.get("source") == "steer":
+        if name == STEER_SELF_PROTECTION:
+            return False
+        if meta.get("source") == "steer" and meta.get("sleepable") != "true":
             return False
         session_id = payload.get("session_id")
         if not isinstance(session_id, str) or not session_id:
@@ -587,8 +590,10 @@ def steer_block_footer(hook_name, firing_id):
     if not source:
         return footer
     if source == "steer":
-        return (footer + "\nTurning this protection off needs the user's approval: "
-                + cli + " config set protection.self off")
+        off = meta.get("off_command") or "steer config set protection.self off"
+        if off.startswith("steer "):
+            off = cli + off[len("steer"):]
+        return footer + "\nTurning this protection off needs the user's approval: " + off
     cmd = cli + " remove " + hook_name
     if meta.get("scope") == "global":
         cmd += " --scope global"

@@ -98,6 +98,9 @@ Read the linked architecture section before changing the corresponding boundary:
   it registers no harness the user did not set up. A new protected path or a new
   steer command it reads changes `guard.py` and its tests together; the guard's
   `STEER_VALUE_FLAGS` table is pinned to the CLI's flags.
+  A guard Steer ships declares its label, off command, sleepability and audit
+  in `cli/internal/builtinguard/policy/`; a policy field the runtime reads is
+  stamped by `manifestStamps` and listed in `manifestStampFields`.
   `steer archive restore` (`cli/cmd/archive.go`) goes back through each tier's
   installer, so a change to an installer's refusals changes restore too.
 - Guard execution or fixture mining: [runtime and fixtures](ARCHITECTURE.md#guard-runtime-and-fixtures).

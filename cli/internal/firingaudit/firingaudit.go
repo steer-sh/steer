@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/steer-sh/steer-cli/internal/builtinguard/policy"
 	"github.com/steer-sh/steer-cli/internal/gate/mine"
 )
 
@@ -150,6 +151,20 @@ func Load(dirs ...string) (rows []Row, present bool) {
 		}
 	}
 	return rows, present
+}
+
+// Audited returns the rows the audit queue judges: every row but the blocks of a
+// guard Steer ships whose policy keeps it out of the audit. A contest still finds
+// those rows through Load.
+func Audited(rows []Row) []Row {
+	var out []Row
+	for _, row := range rows {
+		if p, ok := policy.Of(row.HookName); ok && !p.Audited {
+			continue
+		}
+		out = append(out, row)
+	}
+	return out
 }
 
 // Find returns the row carrying an identifier, and whether one did.
