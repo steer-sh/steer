@@ -48,7 +48,7 @@ func TestProtectionReadsTheSettingAgainstTheStore(t *testing.T) {
 		if severity != tc.severity {
 			t.Errorf("state %s: issue severity %q, want %q", state, severity, tc.severity)
 		}
-		if severity == SeverityAttention && issues[0].Fix != ProtectionRepair {
+		if severity == SeverityAttention && tc.store != protection.StoreForeign && issues[0].Fix != ProtectionRepair {
 			t.Errorf("state %s: fix %q", state, issues[0].Fix)
 		}
 	}

@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/steer-sh/steer-cli/internal/builtinguard/policy"
 	"github.com/steer-sh/steer-cli/internal/claude"
 	"github.com/steer-sh/steer-cli/internal/gate/reviewers"
 	"github.com/steer-sh/steer-cli/internal/harness"
@@ -72,6 +73,7 @@ func HealthOf(s *SystemStatus, probe reviewers.Probe) Health {
 	h.Issues = append(h.Issues, stale...)
 	h.Issues = append(h.Issues, guardIssues(s)...)
 	h.Issues = append(h.Issues, protectionIssues(s.Posture.Protection, folded)...)
+	h.Issues = append(h.Issues, builtinIssues(beforePRName, policy.BeforePR.HookName, s.Posture.BeforePR, folded)...)
 	h.Issues = append(h.Issues, ruleIssues(s.Posture.Rules, s.Posture.Masters)...)
 	h.Issues = append(h.Issues, checkIssues(s.Checks)...)
 	for _, p := range s.StoreProblems {
@@ -439,7 +441,8 @@ func trustIssues(s *SystemStatus) []Issue {
 }
 
 // staleIssues reports the stale guard runners, one issue per scope, and whether it
-// folded an outdated self-protection guard into its own issue. The repair follows the
+// folded each outdated built-in guard (self-protection, the before-PR review gate) into
+// its own issue. The repair follows the
 // running CLI against the hooks' build: ahead, bin install; unordered, bin install with
 // its condition; behind, the stable executable's own status. A project runner keeps its
 // rebuild except behind, since bin install leaves it alone. While a plugin copy is ahead
@@ -463,7 +466,16 @@ func staleIssues(s *SystemStatus) (out []Issue, folded bool, deferred string) {
 		}
 		return joinAnd(byScope[scope]) + " " + scope + noun
 	}
-	outdated := s.Posture.Protection.State == ProtectionOutdated
+	var outdatedGuards []string
+	for _, g := range []struct {
+		name    string
+		reading ProtectionReading
+	}{{protectionName, s.Posture.Protection}, {beforePRName, s.Posture.BeforePR}} {
+		if g.reading.State == ProtectionOutdated {
+			outdatedGuards = append(outdatedGuards, g.name)
+		}
+	}
+	outdated := len(outdatedGuards) > 0
 	covered := func(scopes ...string) string {
 		var parts []string
 		for _, scope := range scopes {
@@ -471,9 +483,7 @@ func staleIssues(s *SystemStatus) (out []Issue, folded bool, deferred string) {
 				parts = append(parts, runners(scope))
 			}
 		}
-		if outdated {
-			parts = append(parts, "self-protection")
-		}
+		parts = append(parts, outdatedGuards...)
 		return strings.Join(parts, "; ")
 	}
 	global := StaleRepairOf(s, harness.GlobalScope)
