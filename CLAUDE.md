@@ -102,8 +102,9 @@ Read the linked architecture section before changing the corresponding boundary:
   in `cli/internal/builtinguard/policy/`; a policy field the runtime reads is
   stamped by `manifestStamps` and listed in `manifestStampFields`.
   A new guard Steer ships (as `cli/internal/beforepr/`) declares a
-  `builtinguard.Guard` and joins `builtinSettings` (`cli/cmd/protection.go`), which
-  every reconcile entry point walks; its source carries the
+  `builtinguard.Guard` and joins `builtinsetting.Settings`
+  (`cli/internal/builtinsetting/`), which every reconcile entry point and the
+  dashboard's settings write walk; its source carries the
   `# steer: shell helpers` line `builtinguard.WithShellHelpers` fills.
   `steer archive restore` (`cli/cmd/archive.go`) goes back through each tier's
   installer, so a change to an installer's refusals changes restore too.
@@ -169,6 +170,9 @@ Read the linked architecture section before changing the corresponding boundary:
   prompt `prompts/branch-review.md` has its own pinned digest, and a change to branch
   diff assembly or finding parsing bumps `gate.BranchInstrumentSuffix`. Its
   `branch_reviewer.*` keys resolve through `settings.BranchConfig`, not `gate.WithFile`.
+  The before-PR review gate (`cli/internal/beforepr/`) denies by `steer review
+  covered` (`branchreview.Covers`), so a change to what a review row or ruling
+  receipt records can change which pull requests it holds.
 - Transcript ingestion, classification, or snapshots:
   [transcripts](ARCHITECTURE.md#transcripts-and-session-evidence).
   `cli/internal/transcript/` owns normalization; `cli/internal/report/` classifies

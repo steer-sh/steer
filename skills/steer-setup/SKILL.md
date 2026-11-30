@@ -219,6 +219,27 @@ repository instead when the user asks for one repository only.
 The command prints the conditions that are not yet true and the command that clears
 each one. Relay them; do not summarize them away.
 
+**On first-time setup, offer the before-PR review gate** here, before Step 4
+installs self-protection, which blocks an agent from changing this setting. Skip it
+when Step 1's `config show` already reads `branch_reviewer.before_pr` as `on`, on
+the adding-a-harness path, when Step 3 armed one project only (the gate is a
+global guard and would hold pull requests in every repository), and when the
+reviewer is `agy` with no `branch_reviewer.provider` set, since branch review
+refuses `agy`. Ask in one
+question: with it on, an agent's `gh pr create` on a branch of two or more commits
+(`branch_reviewer.before_pr_min_commits`) is denied until `/steer-review` has
+reviewed HEAD and recorded its rulings on any findings. It is off by default;
+"Sleep 5 min" on the block pauses it, and `steer config set
+branch_reviewer.before_pr off` turns it off. On yes, when Step 1's
+`posture.protection.store` is not `absent`, self-protection is already installed
+and blocks an agent from this command: give it to the user to run in their own
+terminal, with `<STEER_BIN>` written as Step 0 resolved it. Otherwise run it and
+relay the line it prints about installing the gate:
+
+```bash
+<STEER_BIN> config set branch_reviewer.before_pr on
+```
+
 ## Step 4: Place the stable executable
 
 ```bash

@@ -5,16 +5,15 @@ import (
 )
 
 // Covers takes a receipt at HEAD or at HEAD's tree, or a review of HEAD that left
-// nothing to rule, as covering HEAD when the review read the whole range from the
-// base; anything else leaves it needing a review.
+// nothing to rule, as covering HEAD when the review read from the
+// merge base the pull request merges from, and no earlier one; anything else
+// leaves it needing a review.
 func TestCoversReadsReceiptsAndReviewsOfHead(t *testing.T) {
 	const repo, head, tree, base = "/r", "h1", "t1", "b1"
 	review := func(phase string, unparsed int) Review {
 		return Review{ReviewID: "rv", Repo: repo, BaseSHA: base, HeadSHA: head, Phase: phase, Unparsed: unparsed}
 	}
 	findings := []Review{review(PhaseFindings, 0)}
-	// b0 is an ancestor of b1; b2 descends from it.
-	fromBase := func(reviewBase, base string) bool { return reviewBase == base || reviewBase == "b0" }
 	for _, tc := range []struct {
 		name     string
 		reviews  []Review
@@ -41,11 +40,13 @@ func TestCoversReadsReceiptsAndReviewsOfHead(t *testing.T) {
 		{"nitpick with unparsed replies", []Review{review(PhaseNitpick, 2)}, nil, CoverReviewed},
 		{"a clean review of another head", []Review{{ReviewID: "rv", Repo: repo, BaseSHA: base, HeadSHA: "old", Phase: PhaseClean}}, nil, CoverMissing},
 		{"a clean review of another repository", []Review{{ReviewID: "rv", Repo: "/other", BaseSHA: base, HeadSHA: head, Phase: PhaseClean}}, nil, CoverMissing},
-		{"a clean review from an earlier base", []Review{{ReviewID: "rv", Repo: repo, BaseSHA: "b0", HeadSHA: head, Phase: PhaseClean}}, nil, CoverReviewed},
+		{"a clean review from an earlier base", []Review{{ReviewID: "rv", Repo: repo, BaseSHA: "b0", HeadSHA: head, Phase: PhaseClean}}, nil, CoverMissing},
+		{"a receipt on a review from an earlier base", []Review{{ReviewID: "rv", Repo: repo, BaseSHA: "b0", HeadSHA: head, Phase: PhaseFindings}},
+			[]Receipt{{ReviewID: "rv", Repo: repo, RuledHeadSHA: head}}, CoverMissing},
 		{"a clean review from a later base", []Review{{ReviewID: "rv", Repo: repo, BaseSHA: "b2", HeadSHA: head, Phase: PhaseSkipEmpty}}, nil, CoverMissing},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, id := Covers(tc.reviews, tc.receipts, repo, head, tree, base, fromBase)
+			got, id := Covers(tc.reviews, tc.receipts, repo, head, tree, base)
 			if got != tc.want {
 				t.Fatalf("Covers = %q, want %q", got, tc.want)
 			}

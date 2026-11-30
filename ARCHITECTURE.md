@@ -364,7 +364,8 @@ SessionStart update), `steer config set protection.self` and
 are checks and reviews still holds one guard and a registered master. The guard
 is lexical and best-effort: it matches protected files by full path, resolving a
 relative one against the payload's `cwd`, in two classes. Steer's own files (the
-global store's master, manifest, audit log and its own file,
+global store's master, manifest, audit log and the file of every guard Steer
+ships in its binary (`policy.All`), its own among them,
 `~/.steer/config.json`, the current repository's stores, and the Pi bridges
 `steer-guards.ts`, `steer-commit-gate.ts` and `steer-checks.ts` in Pi's global and
 the repository's `extensions` directories, where they carry Steer's stamp)
@@ -392,7 +393,8 @@ no saved decision. A patch hunk out of its context is judged on its lines, and a
 lines is blocked, since its table is unknown. A deletion of one is blocked, and so
 is a shell write, whose block sends the agent to Edit or Write. It also blocks
 `config set` of `protection.self`, `branch_reviewer.before_pr` or
-`branch_reviewer.before_pr_min_commits`, `remove` or `register` of itself, and `sleep` or
+`branch_reviewer.before_pr_min_commits`, `remove` or `register` of any guard Steer
+ships, and `sleep` or
 `wake` other than `sleep list`, with or without the `guard` group word, and every
 path in the sleep directory `~/.steer/state/sleep/`. A shell command is split into simple commands, and a path counts only
 where its command writes it (an output redirection, an operand of `rm` or `mv`
@@ -409,10 +411,12 @@ rows still reach the audit log, where `firingaudit.Audited` and the status firin
 counts leave them out. `steer remove` and the dashboard name the same label and
 command. The guards Steer ships share the shell-word helpers in
 `internal/builtinguard/shell.py`, which `builtinguard.WithShellHelpers` places at
-each source's `# steer: shell helpers` line, since a store guard is one file. `cmd`'s
-`builtinSettings` (`cli/cmd/protection.go`) lists each with its setting key, and
-`steer bin install`, `steer config set` of that key and a global `hooks rebuild`
-reconcile every one of them. Status reads
+each source's `# steer: shell helpers` line, since a store guard is one file.
+`builtinsetting.Settings` (`internal/builtinsetting/`) lists each with its setting
+key, and `steer bin install`, a global `hooks rebuild`, and `steer config set` of
+that key or the dashboard's write of it (`Setting.Written`) reconcile it in the
+harnesses Steer is set up in. `status.ReadBeforePR` reads the before-PR gate
+through the same helper as `ReadProtection`, for the dashboard alone. Status reads
 `on` only while every set-up harness runs it: it registers the global master,
 the master carries the guard (`claude.MasterCovers`), and Codex's approval of it
 reads as present; an unreadable approval is not counted as one.
@@ -1036,7 +1040,8 @@ arguments typed after it.
 
 `steer review branch` (`cli/cmd/review.go`, `internal/branchreview/`) reviews a
 branch's net change, from the merge base of its base branch to HEAD, before a pull
-request opens. It is advisory: no hook calls it and it blocks nothing. The
+request opens. No hook runs it, and the review blocks nothing; the opt-in before-PR
+review gate (below) denies `gh pr create` until one covers HEAD. The
 `steer-review` skill runs it, rules on each finding and records the rulings.
 
 It shares the gate's pieces and none of its chain. `gate.GetBranchDiff` runs the
@@ -1106,7 +1111,7 @@ HEAD needs a branch review before a pull request: not while
 `branch_reviewer.before_pr_min_commits`, or when `branchreview.Covers` finds a
 receipt ruled at HEAD or at HEAD's tree, or a review of HEAD that leaves nothing to
 rule (clean, a skip, or findings with an unparsed reply). The review must have read
-from the queried base or an ancestor of it, and a `head_elsewhere` receipt or an
+from the queried merge base itself, never an older one, and a `head_elsewhere` receipt or an
 ungated review never covers.
 The before-PR review gate (`internal/beforepr/`, id `steer-before-pr-review`) is a
 guard Steer ships through `internal/builtinguard/`, installed in the global store
@@ -1657,7 +1662,11 @@ HEAD through `status.AddendumInventory`, which `steer commit-gate addendum list`
 shares, so an entry removed on disk but still committed stays listed. Every fix
 archives through its tier's remove function except a guard Steer installed: enter
 and x on a factory orphan name `steer remove <name>` for its scope, and on a
-guard Steer ships the setting its policy names, which the dashboard does not edit. The Archived section shows the newest
+guard Steer ships the setting its policy names. The Reviewer panel edits the
+before-PR review gate's two keys beside the branch reviewer's, and a write of
+`branch_reviewer.before_pr` installs or removes the gate as `steer config set`
+does; its row reads `status.GuardLine` over `Posture.BeforePR`. Self-protection is
+edited by command alone. The Archived section shows the newest
 entry of each tier and id per store and restores it through the same code as
 `steer archive restore`. Check adoption, replay and restore run as background
 commands; the check runner's registration belongs to Arming. Shared styles and geometry

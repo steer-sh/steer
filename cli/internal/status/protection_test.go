@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/steer-sh/steer-cli/internal/claude"
@@ -100,5 +101,22 @@ func TestProtectionWaitsForAPiSessionToLoadTheGuard(t *testing.T) {
 	}
 	if r := ReadProtection(); r.State != ProtectionOn {
 		t.Fatalf("after a session loaded the current extension: %+v", r)
+	}
+}
+
+// A setting turned off whose removal failed leaves the guard running, so the line
+// names the guard still installed rather than reading the setting as the outcome;
+// a guard an agent does not run names the step that makes it run.
+func TestGuardLineNamesAGuardLeftInstalledWhileOff(t *testing.T) {
+	for _, store := range []string{protection.StoreCurrent, protection.StoreOutdated} {
+		if line := GuardLine(ProtectionReading{State: ProtectionOff, Store: store}); !strings.Contains(line, "still installed") {
+			t.Errorf("off with the guard %s reads %q", store, line)
+		}
+	}
+	if line := GuardLine(ProtectionReading{State: ProtectionOff, Store: protection.StoreAbsent}); strings.Contains(line, "still installed") {
+		t.Errorf("off with no guard reads %q", line)
+	}
+	if line := GuardLine(ProtectionReading{State: ProtectionNotRunning, Reason: reasonUnapproved}); !strings.Contains(line, "/hooks") {
+		t.Errorf("a runner Codex has not approved reads %q, naming no approval", line)
 	}
 }

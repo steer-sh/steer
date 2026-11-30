@@ -10,7 +10,9 @@ compatibility: Runs the bundled launcher at the plugin root (CLAUDE_PLUGIN_ROOT 
 A commit review reads one commit; this reads the branch's whole net change, so it
 finds what only shows across commits: a caller one commit broke that another commit
 never touched, a new value one commit writes that no reader handles. It is advisory:
-nothing is blocked, and the user decides what happens next.
+nothing is blocked, and the user decides what happens next. Where the user turned on
+the before-PR review gate, an agent's `gh pr create` is denied until this review
+covers HEAD.
 
 ## Step 0: Resolve the CLI
 
@@ -50,15 +52,17 @@ not pass `--allow-dirty` unless the user asks for it.
 <STEER_BIN> review branch --json
 ```
 
-Add `--base <ref>` when the user named the branch this one merges into. A review
-can take several minutes; give the command a timeout of at least 15 minutes.
+Add `--base <ref>` when the user named the branch this one merges into, or when
+the before-PR review gate's denial named a base. A review can take several
+minutes; give the command a timeout of at least 15 minutes.
 
 A non-zero exit means the review did not complete: no base branch, uncommitted
 edits, a reviewer that cannot run, or no reviewer answered (the JSON then still
 prints, with a `trouble` field and any `warnings`). Report the error and each
 warning, and stop.
 
-Otherwise read the JSON, in this order. `warnings` lists a settings file that did
+Otherwise read the JSON, in this order. A case below that stops still ends with
+Step 6's last paragraph when the before-PR review gate sent you here. `warnings` lists a settings file that did
 not load, an API reviewer with `reviewer.api.tools` off (it would read only the diff), an
 effort the provider does not document, a reviewed-rule manifest that did not load
 or a diff that was not saved; whichever case below ends the
@@ -148,3 +152,14 @@ uses, so the two reviews read the same way:
 Give one line per distinct defect, in your own words, never one per finding. A
 line ruled ACCEPTED, not fixed, names a defect the branch still carries; say so
 after the list. Open a pull request only if the user asked for it.
+
+When this review ran because the before-PR review gate denied `gh pr create` or a
+`create_pull_request` tool call, make that pull-request call again at the end, alone
+and after pushing any fix commits, since the pull request was already asked for:
+the gate lets it through once the rulings are recorded, or after a skip, a clean
+result or a review with `findings_unparsed` above zero while HEAD is still the
+reviewed commit. A fix commit after such a review needs this skill run again. If
+the review was not stored (`store_error`, in any phase), or `review rule` failed on
+a review with findings, the gate keeps denying: say so, and that "Sleep 5 min" on
+the block or `steer config set branch_reviewer.before_pr off` lets the pull
+request through.

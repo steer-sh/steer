@@ -403,6 +403,9 @@ type Posture struct {
 	// Protection is whether Steer's self-protection guard stands where its setting
 	// says it should.
 	Protection ProtectionReading `json:"protection"`
+	// BeforePR is whether the before-PR review gate stands where its setting says
+	// it should.
+	BeforePR ProtectionReading `json:"-"`
 	// HookTimeout is the harness timeout, in seconds, a commit-gate registration
 	// needs under the current reviewer timeout.
 	HookTimeout int `json:"-"`
@@ -682,6 +685,7 @@ func collectPosture(cfg gate.Config, ev mine.EvidenceSet) Posture {
 		Mods:             ModExposures(),
 		GuardInterpreter: ReadInterpreter(exec.LookPath),
 		Protection:       ReadProtection(),
+		BeforePR:         ReadBeforePR(),
 		Unresolved:       resolve.CountUnresolved(cfg),
 		HookTimeout:      cfg.HookTimeout(),
 	}

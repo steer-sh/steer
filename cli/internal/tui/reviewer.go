@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/steer-sh/steer-cli/internal/apikey"
+	"github.com/steer-sh/steer-cli/internal/builtinsetting"
 	"github.com/steer-sh/steer-cli/internal/config"
 	"github.com/steer-sh/steer-cli/internal/gate"
 	"github.com/steer-sh/steer-cli/internal/gate/reviewers"
@@ -17,9 +18,9 @@ import (
 )
 
 // reviewerPanelFields are the keys the Reviewer panel lists: the commit reviewer's,
-// then the branch reviewer's.
-var reviewerPanelFields = append(append([]settings.Field{}, settings.ReviewerFields...),
-	settings.BranchReviewerFields...)
+// then the branch reviewer's and the before-PR review gate's.
+var reviewerPanelFields = append(append(append([]settings.Field{}, settings.ReviewerFields...),
+	settings.BranchReviewerFields...), settings.BeforePRFields...)
 
 // reviewerEdit is one setting's pending write.
 type reviewerEdit struct {
@@ -59,7 +60,7 @@ func (m *Model) reviewerKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	m.reviewer = &reviewerEdit{field: f, choice: -1}
 	if f.Kind == settings.KindChoice {
-		m.reviewer.choice = choiceIndex(f, f.Get(file))
+		m.reviewer.choice = choiceIndex(f, openingChoice(f, file))
 	} else {
 		m.input.SetValue(f.Get(file))
 		m.input.Prompt = settings.LabelOf(f) + ": "
@@ -79,6 +80,15 @@ func editorChoices(f settings.Field) []settings.Choice {
 		return f.Choices()
 	}
 	return append([]settings.Choice{{Value: "", Label: "Unset: " + f.DefaultLabel}}, f.Choices()...)
+}
+
+// openingChoice is the value a closed-set editor opens on: the stored one, or for
+// an unset key that inherits nothing the value in force, so enter keeps it.
+func openingChoice(f settings.Field, file config.Config) string {
+	if v := f.Get(file); v != "" || f.Inherits != nil || f.FileEffective == nil {
+		return v
+	}
+	return f.FileEffective(file)
 }
 
 // choiceIndex is the row a stored value sits on, 0 when the value names none.
@@ -177,7 +187,9 @@ func (m *Model) saveReviewerValue(value string) (tea.Model, tea.Cmd) {
 	}
 	if next == file {
 		m.closeReviewerEdit()
-		m.note("%s is already %s", settings.LabelOf(ed.field), storedLabel(ed.field, value))
+		// A write whose guard change failed is retried by setting it again.
+		m.note("%s", withGuardLine(fmt.Sprintf("%s is already %s", settings.LabelOf(ed.field),
+			storedLabel(ed.field, value)), m.applyGuardSetting(ed.field, next)))
 		return m, nil
 	}
 	// The model and the effort belong to the CLI that runs them, so a CLI change
@@ -203,8 +215,31 @@ func (m *Model) saveReviewerValue(value string) (tea.Model, tea.Cmd) {
 	}
 	m.closeReviewerEdit()
 	m.reloadReviewer()
-	m.note("%s", m.savedNote(ed))
+	m.note("%s", withGuardLine(m.savedNote(ed), m.applyGuardSetting(ed.field, next)))
 	return m, nil
+}
+
+// applyGuardSetting installs or removes the built-in guard a key turns on or off,
+// through the same write `steer config set` makes, and recomposes so the gate's
+// row reads what now stands, and returns the line naming the change, "" for none.
+// It runs in the key handler, so no other change to the global guards and no quit
+// can overlap it.
+func (m *Model) applyGuardSetting(f settings.Field, next config.Config) string {
+	b, ok := builtinsetting.For(f.Name)
+	if !ok {
+		return ""
+	}
+	line := b.Line(b.Written(next))
+	m.refresh()
+	return line
+}
+
+// withGuardLine puts a guard change's line under the note of the write that made it.
+func withGuardLine(note, line string) string {
+	if line == "" {
+		return note
+	}
+	return note + "\n" + line
 }
 
 // carriedValues maps each provider key to the model and the effort stored with it,
@@ -322,6 +357,9 @@ func (m *Model) viewReviewer() string {
 		if override := overrideNote(f, file); override != "" {
 			out += wrapTo(warn("Override: ")+override, "    ", width)
 		}
+		if line := m.guardReading(f); line != "" {
+			out += wrapTo(secondary("Guard: ")+line, "    ", width)
+		}
 		if selected && !m.editing {
 			out += wrapTo(secondary(f.Help), "    ", width)
 		}
@@ -340,6 +378,15 @@ func (m *Model) viewReviewer() string {
 			"here changes nothing for it. Repair with: steer bin install"), "   ", width)
 	}
 	return out + m.viewReviewerDetails(width)
+}
+
+// guardReading says whether the built-in guard a key turns on stands where the
+// setting puts it, or "" for a key that turns none.
+func (m *Model) guardReading(f settings.Field) string {
+	if m.snap == nil || f.Name != settings.BeforePRKey {
+		return ""
+	}
+	return status.GuardLine(m.snap.Posture.BeforePR)
 }
 
 // viewReviewerKey is the read-only key row an API reviewer adds. The dashboard takes

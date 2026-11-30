@@ -343,10 +343,13 @@ var BranchReviewerFields = []Field{
 	},
 }
 
+// BeforePRKey is the key that turns the before-PR branch review gate on or off.
+const BeforePRKey = "branch_reviewer.before_pr"
+
 // BeforePRFields are the keys of the before-PR branch review gate.
 var BeforePRFields = []Field{
 	{
-		Name:  "branch_reviewer.before_pr",
+		Name:  BeforePRKey,
 		Label: "Review before a pull request",
 		Help: "Whether an agent's gh pr create waits until a branch review covers HEAD. " +
 			"Each branch then costs a branch review before its pull request opens.",
@@ -356,7 +359,7 @@ var BeforePRFields = []Field{
 		Usage:        "Require a branch review of HEAD before gh pr create (on|off); unset means off",
 		Get:          func(c config.Config) string { return c.BranchReviewer.BeforePR },
 		Set: func(c *config.Config, v string) error {
-			return setOnOff(&c.BranchReviewer.BeforePR, "branch_reviewer.before_pr", v)
+			return setOnOff(&c.BranchReviewer.BeforePR, BeforePRKey, v)
 		},
 		FileEffective: func(c config.Config) string {
 			if BeforePROn(c) {

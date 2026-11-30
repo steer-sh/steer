@@ -39,8 +39,7 @@ type Coverage struct {
 
 // Covered reads whether HEAD of repo needs a branch review: not when base..HEAD
 // holds fewer than minCommits commits, nor when the host's store in dir records a
-// review or receipt that covers it (Covers), with git deciding which review bases
-// the base descends from. It reads git and the store and runs
+// review or receipt that covers it (Covers). It reads git and the store and runs
 // no reviewer.
 func Covered(dir, host, repo, baseRef string, minCommits int) (Coverage, error) {
 	ref, base, err := ResolveBase(repo, baseRef)
@@ -73,30 +72,22 @@ func Covered(dir, host, repo, baseRef string, minCommits int) (Coverage, error) 
 	if err != nil {
 		return Coverage{}, err
 	}
-	fromBase := func(reviewBase, base string) bool {
-		if reviewBase == base {
-			return true
-		}
-		_, ok := gate.Git(repo, gitWait, "merge-base", "--is-ancestor", reviewBase, base)
-		return ok
-	}
-	c.Reason, c.ReviewID = Covers(reviews, receipts, repo, head, tree, base, fromBase)
+	c.Reason, c.ReviewID = Covers(reviews, receipts, repo, head, tree, base)
 	c.Needed = c.Reason == CoverMissing
 	return c, nil
 }
 
 // Covers names what covers head of repo (tree tree, base base) and its review: a
 // receipt ruled at head or tree and not head_elsewhere, else a review of head that
-// leavesNothingToRule. Either review's base must be base or, per fromBase, an
-// ancestor of it. It returns CoverMissing and "" when nothing covers head.
-func Covers(reviews []Review, receipts []Receipt, repo, head, tree, base string,
-	fromBase func(reviewBase, base string) bool) (string, string) {
+// leavesNothingToRule. Either review's base must be base, the merge base the
+// pull request merges from. It returns CoverMissing and "" when nothing covers head.
+func Covers(reviews []Review, receipts []Receipt, repo, head, tree, base string) (string, string) {
 	byID := map[string]Review{}
 	for _, r := range reviews {
 		byID[r.ReviewID] = r
 	}
 	spans := func(r Review) bool {
-		return r.Repo == repo && r.BaseSHA != "" && fromBase(r.BaseSHA, base)
+		return r.Repo == repo && r.BaseSHA == base
 	}
 	for i := len(receipts) - 1; i >= 0; i-- {
 		r := receipts[i]
