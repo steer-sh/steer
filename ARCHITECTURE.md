@@ -1109,7 +1109,7 @@ HEAD needs a branch review before a pull request: not while
 `branch_reviewer.before_pr_min_commits`, or when `branchreview.Covers` finds a
 receipt ruled at HEAD or at HEAD's tree, or a review of HEAD that leaves nothing to
 rule (clean, a skip, or findings with an unparsed reply). The review must have read
-from the queried base or an ancestor of it, and a `head_elsewhere` receipt or an
+from the queried merge base itself, never an older one, and a `head_elsewhere` receipt or an
 ungated review never covers.
 The before-PR review gate (`internal/beforepr/`, id `steer-before-pr-review`) is a
 guard Steer ships through `internal/builtinguard/`, installed in the global store
