@@ -1,6 +1,7 @@
 package settings_test
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -103,6 +104,29 @@ func TestBranchRunsSettingTakesOneToTheLimit(t *testing.T) {
 	p, _ := settings.Find("branch_reviewer.provider")
 	if err := p.Set(&c, "nonesuch"); err == nil {
 		t.Error("branch_reviewer.provider accepted an unknown provider")
+	}
+}
+
+// TestBeforePRMinCommitsTakesAPositiveCount checks branch_reviewer.before_pr_min_commits
+// stores a count from 1, refuses zero and words, and is in force as the default
+// while unset.
+func TestBeforePRMinCommitsTakesAPositiveCount(t *testing.T) {
+	f, err := settings.Find("branch_reviewer.before_pr_min_commits")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []string{"0", "-1", "two"} {
+		c := config.Config{BranchReviewer: config.BranchReviewer{BeforePRMinCommits: 3}}
+		if err := f.Set(&c, v); err == nil || c.BranchReviewer.BeforePRMinCommits != 3 {
+			t.Errorf("Set(%q) = %v, stored %d; want a refusal and 3", v, err, c.BranchReviewer.BeforePRMinCommits)
+		}
+	}
+	var c config.Config
+	if got := f.FileEffective(c); got != strconv.Itoa(settings.DefaultBeforePRMinCommits) {
+		t.Errorf("unset is in force as %q, want %d", got, settings.DefaultBeforePRMinCommits)
+	}
+	if err := f.Set(&c, "1"); err != nil || settings.BeforePRMinCommits(c) != 1 {
+		t.Errorf("Set(1) = %v, in force %d", err, settings.BeforePRMinCommits(c))
 	}
 }
 

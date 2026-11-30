@@ -49,7 +49,8 @@ except runs, timeout and a CLI reviewer's effort, which default to the branch's 
   steer review branch
   steer review branch --base origin/main --json
   steer review rule 3fa9c1d2e4b5 --stdin < rulings.json
-  steer review list`),
+  steer review list
+  steer review covered --json`),
 }
 
 var reviewBranchCmd = &cobra.Command{
@@ -224,6 +225,63 @@ var reviewListCmd = &cobra.Command{
 	},
 }
 
+var reviewCoveredCmd = &cobra.Command{
+	Use:   "covered",
+	Short: "Say whether HEAD needs a branch review before a pull request",
+	Long: `covered reads whether HEAD needs a branch review before its pull request, from
+git and this machine's branch-review store. It starts no reviewer.
+
+HEAD needs none while branch_reviewer.before_pr is off, while base..HEAD holds
+fewer commits than branch_reviewer.before_pr_min_commits, or when a ruling receipt
+was recorded at HEAD or at HEAD's tree, or a review of HEAD left nothing to rule:
+it was clean, skipped, or held replies whose findings could not be parsed.
+
+It exits 0 whenever it answers, and non-zero only when it cannot read the answer.`,
+	Example: dedent(`
+  steer review covered --json
+  steer -C /path/to/repo review covered --base origin/main --json`),
+	Args: cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		file, err := config.Load()
+		if err != nil {
+			return err
+		}
+		c := branchreview.Coverage{Reason: branchreview.CoverOff}
+		if settings.BeforePROn(file) {
+			repo, err := reviewRepo()
+			if err != nil {
+				return err
+			}
+			c, err = branchreview.Covered(branchreview.Dir(), gate.HostID(), repo, reviewBase,
+				settings.BeforePRMinCommits(file))
+			if err != nil {
+				return err
+			}
+		}
+		if reviewJSON {
+			return writeJSON(cmd.OutOrStdout(), c)
+		}
+		fmt.Fprintln(cmd.OutOrStdout(), coveredLine(c))
+		return nil
+	},
+}
+
+// coveredLine is steer review covered's answer in words.
+func coveredLine(c branchreview.Coverage) string {
+	switch c.Reason {
+	case branchreview.CoverOff:
+		return "No review needed: branch_reviewer.before_pr is off."
+	case branchreview.CoverBelowMin:
+		return fmt.Sprintf("No review needed: %d commit(s) since %s, fewer than %d.", c.Commits, c.BaseRef, c.MinCommits)
+	case branchreview.CoverRuled:
+		return fmt.Sprintf("No review needed: the rulings on review %s cover HEAD %s.", c.ReviewID, shortSHA(c.Head))
+	case branchreview.CoverReviewed:
+		return fmt.Sprintf("No review needed: review %s of HEAD %s left nothing to rule.", c.ReviewID, shortSHA(c.Head))
+	}
+	return fmt.Sprintf("Review needed: %d commit(s) since %s, and nothing recorded covers HEAD %s.",
+		c.Commits, c.BaseRef, shortSHA(c.Head))
+}
+
 // reviewListLine is one review's line in steer review list: its range, phase,
 // finding count and whether it was ruled or has nothing to rule.
 func reviewListLine(r branchreview.Listed) string {
@@ -378,6 +436,8 @@ func init() {
 	reviewRuleCmd.Flags().BoolVar(&reviewJSON, "json", false, "emit the receipt as JSON")
 	reviewListCmd.Flags().BoolVar(&reviewListAll, "all", false, "list every repository's reviews")
 	reviewListCmd.Flags().BoolVar(&reviewJSON, "json", false, "emit JSON")
-	reviewCmd.AddCommand(reviewBranchCmd, reviewRuleCmd, reviewListCmd)
+	reviewCoveredCmd.Flags().StringVar(&reviewBase, "base", "", "the base branch or commit (default: origin's HEAD, then main or master)")
+	reviewCoveredCmd.Flags().BoolVar(&reviewJSON, "json", false, "emit JSON")
+	reviewCmd.AddCommand(reviewBranchCmd, reviewRuleCmd, reviewListCmd, reviewCoveredCmd)
 	rootCmd.AddCommand(reviewCmd)
 }

@@ -24,6 +24,9 @@ const (
 	// default, since an endpoint may refuse reasoning_effort: it keeps the
 	// inherited effort, and sends none when that is unset.
 	DefaultBranchEffort = "high"
+	// DefaultBeforePRMinCommits is the fewest commits since the base that make a
+	// pull request wait for a branch review, with none configured.
+	DefaultBeforePRMinCommits = 2
 
 	// The API reviewer's tool loop caps for a branch, which spans many more files
 	// than a commit.
@@ -338,4 +341,61 @@ var BranchReviewerFields = []Field{
 			return strconv.Itoa(int(branchInForce(c).ReviewTimeout.Seconds()))
 		},
 	},
+}
+
+// BeforePRFields are the keys of the before-PR branch review gate.
+var BeforePRFields = []Field{
+	{
+		Name:  "branch_reviewer.before_pr",
+		Label: "Review before a pull request",
+		Help: "Whether an agent's gh pr create waits until a branch review covers HEAD. " +
+			"Each branch then costs a branch review before its pull request opens.",
+		Kind:         KindChoice,
+		DefaultLabel: "off",
+		Choices:      onOffChoices,
+		Usage:        "Require a branch review of HEAD before gh pr create (on|off); unset means off",
+		Get:          func(c config.Config) string { return c.BranchReviewer.BeforePR },
+		Set: func(c *config.Config, v string) error {
+			return setOnOff(&c.BranchReviewer.BeforePR, "branch_reviewer.before_pr", v)
+		},
+		FileEffective: func(c config.Config) string {
+			if BeforePROn(c) {
+				return "on"
+			}
+			return "off"
+		},
+	},
+	{
+		Name:  "branch_reviewer.before_pr_min_commits",
+		Label: "Commits before a review",
+		Help: "The fewest commits since the base that make a pull request wait for a branch " +
+			"review; a branch with fewer opens without one.",
+		Kind:  KindNumber,
+		Unit:  "commit",
+		Usage: fmt.Sprintf("Fewest commits since the base that need a review before gh pr create; unset means %d", DefaultBeforePRMinCommits),
+		Get:   func(c config.Config) string { return IntValue(c.BranchReviewer.BeforePRMinCommits) },
+		Set: func(c *config.Config, v string) error {
+			n, err := positiveInt(v)
+			if err != nil || (v != "" && n < 1) {
+				return fmt.Errorf("branch_reviewer.before_pr_min_commits takes a whole number from 1, got %q", v)
+			}
+			c.BranchReviewer.BeforePRMinCommits = n
+			return nil
+		},
+		FileEffective: func(c config.Config) string { return strconv.Itoa(BeforePRMinCommits(c)) },
+	},
+}
+
+// BeforePROn reports whether the file turns the before-PR branch review gate on.
+func BeforePROn(c config.Config) bool {
+	return strings.TrimSpace(c.BranchReviewer.BeforePR) == "on"
+}
+
+// BeforePRMinCommits is the fewest commits since the base that need a branch
+// review before a pull request.
+func BeforePRMinCommits(c config.Config) int {
+	if n := c.BranchReviewer.BeforePRMinCommits; n > 0 {
+		return n
+	}
+	return DefaultBeforePRMinCommits
 }

@@ -134,30 +134,38 @@ func TestToolsTakesOnlyAKnownMode(t *testing.T) {
 	}
 }
 
-// Self-protection takes on or off; a typo is refused rather than read as on, an
-// unset key is in force as on, and the reviewer panel does not list the key.
+// Self-protection and the before-PR gate take on or off; a typo is refused rather
+// than read as either, an unset key is in force as its default, and the reviewer
+// panel does not list the key.
 func TestProtectionTakesOnlyOnOrOff(t *testing.T) {
-	f, err := settings.Find("protection.self")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, v := range []string{"on", "off", ""} {
-		var c config.Config
-		if err := f.Set(&c, v); err != nil || c.Protection.Self != v {
-			t.Errorf("Set(%q) = %v, stored %q", v, err, c.Protection.Self)
-		}
-	}
-	var c config.Config
-	if err := f.Set(&c, "of"); err == nil || c.Protection.Self != "" {
-		t.Errorf("Set(of) stored %q, err %v; want refused", c.Protection.Self, err)
-	}
-	if got := f.FileEffective(config.Config{}); got != "on" {
-		t.Errorf("an unset key is in force as %q, want on", got)
-	}
-	for _, r := range settings.ReviewerFields {
-		if r.Name == f.Name {
-			t.Error("the reviewer panel lists the protection key")
-		}
+	for _, tc := range []struct{ name, unset string }{
+		{"protection.self", "on"},
+		{"branch_reviewer.before_pr", "off"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, err := settings.Find(tc.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, v := range []string{"on", "off", ""} {
+				var c config.Config
+				if err := f.Set(&c, v); err != nil || f.Get(c) != v {
+					t.Errorf("Set(%q) = %v, stored %q", v, err, f.Get(c))
+				}
+			}
+			var c config.Config
+			if err := f.Set(&c, "of"); err == nil || f.Get(c) != "" {
+				t.Errorf("Set(of) stored %q, err %v; want refused", f.Get(c), err)
+			}
+			if got := f.FileEffective(config.Config{}); got != tc.unset {
+				t.Errorf("an unset key is in force as %q, want %s", got, tc.unset)
+			}
+			for _, r := range settings.ReviewerFields {
+				if r.Name == f.Name {
+					t.Errorf("the reviewer panel lists %s", f.Name)
+				}
+			}
+		})
 	}
 }
 

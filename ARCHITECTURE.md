@@ -390,7 +390,8 @@ no saved decision. A patch hunk out of its context is judged on its lines, and a
 `config.toml` one that adds a `hooks`/`enabled = false` switch or removes approval
 lines is blocked, since its table is unknown. A deletion of one is blocked, and so
 is a shell write, whose block sends the agent to Edit or Write. It also blocks
-`config set protection.self`, `remove` or `register` of itself, and `sleep` or
+`config set` of `protection.self`, `branch_reviewer.before_pr` or
+`branch_reviewer.before_pr_min_commits`, `remove` or `register` of itself, and `sleep` or
 `wake` other than `sleep list`, with or without the `guard` group word, and every
 path in the sleep directory `~/.steer/state/sleep/`. A shell command is split into simple commands, and a path counts only
 where its command writes it (an output redirection, an operand of `rm` or `mv`
@@ -1084,6 +1085,14 @@ head) is observed rather than reported by the agent. A review with a reply to ru
 prints `gate.AdjudicationPolicy` beside its findings, and `--json` carries it as
 `adjudication`, so the `steer-review` skill rules under the commit gate's policy
 rather than its own copy of it.
+`steer review covered` (`branchreview.Covered`) reads, without a reviewer, whether
+HEAD needs a branch review before a pull request: not while
+`branch_reviewer.before_pr` is off, while base..HEAD holds fewer commits than
+`branch_reviewer.before_pr_min_commits`, or when `branchreview.Covers` finds a
+receipt ruled at HEAD or at HEAD's tree, or a review of HEAD that leaves nothing to
+rule (clean, a skip, or findings with an unparsed reply). The review must have read
+from the queried base or an ancestor of it, and a `head_elsewhere` receipt or an
+ungated review never covers.
 
 ## Transcripts and session evidence
 
