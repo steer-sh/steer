@@ -121,6 +121,15 @@ func TestTheGateDeniesOnlyANeededReviewAndForwardsTheBase(t *testing.T) {
 		"gh pr create --base=deve\\\nlop",
 		"cat > x <<'EOF'\nends in \\\nEOF\ngh pr create --base develop",
 		"cat > body.md <<EOF\ntext\nEOF\ngh pr create --base develop -F body.md",
+		"gh pr create --title t --body \"one\ngh pr create --base main\n\" --base develop",
+		"gh pr create --body 'it is\n(done)' --base develop",
+		"gh pr create --body \"$(cat <<'EOF'\nit's \"done\" (really)\nEOF\n)\" --base develop",
+		"# open the PR, don't push\ngh pr create --base develop",
+		"gh pr create -F - <<EOF \\\n  --base develop\nbody\nEOF",
+		"gh pr create --body \"$(printf \"%s\" hi)\nmore\" --base develop",
+		"url=\"$(\ngh pr create --base develop\n)\"",
+		"echo $(echo ready\ngh pr create --base develop\n)",
+		"echo \"$(printf x)$(gh pr create --base develop)\"; cd /tmp",
 	} {
 		for attempt := 1; attempt <= 2; attempt++ {
 			reason := g.bash(command)
@@ -191,6 +200,7 @@ func TestTheGateFailsOpen(t *testing.T) {
 		{"after popd", "reply", needed, "pushd other; popd; gh pr create", false},
 		{"a here-document", "reply", needed, "cat > notes.md <<'EOF'\ngh pr create\nEOF", false},
 		{"an exported GH_REPO", "reply", needed, "export GH_REPO=other/repo; gh pr create", false},
+		{"a quoted body line", "reply", needed, "gh pr create -R other/repo --body \"notes\ngh pr create\n\"", false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

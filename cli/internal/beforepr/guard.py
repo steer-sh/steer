@@ -115,25 +115,97 @@ def changed_directory(segment, directory):
 HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z0-9_]+)\1")
 
 
-def command_lines(command):
+def quoted_substitution(nesting):
+    """Whether nesting is inside a command substitution within double quotes."""
+    return '"' in nesting and "$(" in nesting[nesting.index('"'):]
+
+
+def read_line(line, nesting):
+    """Read one physical line from inside nesting, the quotes and command
+    substitutions open before it, innermost last. Returns the line with the
+    inside of each command substitution within double quotes moved out, since
+    the substitution is part of one word; the text moved out; the nesting open
+    after it; whether it ends in a backslash that continues it; and the delimiter
+    of each here-document it opens outside quotes."""
+    nesting = list(nesting)
+    kept = []
+    moved = []
+    delimiters = []
+    idx = 0
+    while idx < len(line):
+        start, ch = idx, line[idx]
+        hidden = quoted_substitution(nesting)
+        inner = nesting[-1] if nesting else ""
+        idx += 1
+        if inner == "'":
+            if ch == "'":
+                nesting.pop()
+        elif ch == "\\":
+            if idx == len(line):
+                return "".join(kept), "".join(moved), nesting, True, delimiters
+            idx += 1
+        elif line.startswith("$(", start):
+            nesting.append("$(")
+            idx += 1
+        elif inner == '"':
+            if ch == '"':
+                nesting.pop()
+        elif ch in "'\"":
+            nesting.append(ch)
+        elif ch == "(" and nesting:
+            nesting.append("(")
+        elif ch == ")" and nesting:
+            nesting.pop()
+        elif ch == "#" and (start == 0 or line[start - 1] in " \t;&|("):
+            idx = len(line)
+        elif ch == "<":
+            match = HEREDOC.match(line, start)
+            if match:
+                delimiters.append(match.group(2))
+                idx = match.end()
+        (moved if hidden and quoted_substitution(nesting) else kept).append(line[start:idx])
+        if hidden and not quoted_substitution(nesting):
+            moved.append(";")
+    return "".join(kept), "".join(moved), nesting, False, delimiters
+
+
+def command_lines(command, bodies=True):
     """The command's lines as the shell reads commands: a backslash-newline joins
-    two lines into one, and a here-document's body, which is data and keeps its
-    backslashes, is left out."""
+    two lines into one, a newline inside an open quote stays in the word, one
+    inside a command substitution separates its commands, and a here-document's
+    body, which is data and keeps its backslashes and quotes, is left out. The
+    commands of a substitution within double quotes come before the line, as
+    lines of their own, since they run first. With bodies false, the command has no here-document bodies left."""
     lines = []
     ending = []
+    opened = []
+    nesting = []
     pending = ""
+    substituted = ""
     for line in command.split("\n"):
         if ending:
             if line.lstrip("\t") == ending[0]:
                 ending.pop(0)
             continue
-        line = pending + line
-        if line.endswith("\\"):
-            pending = line[:-1]
+        line, moved, nesting, continued, delimiters = read_line(line, nesting)
+        substituted += moved
+        if bodies:
+            opened += delimiters
+        pending += line
+        if continued:
             continue
-        pending = ""
-        lines.append(line)
-        ending = [m.group(2) for m in HEREDOC.finditer(line)]
+        # A here-document's body starts after the first newline no backslash escapes.
+        ending, opened = opened, []
+        if quoted_substitution(nesting):
+            substituted += "\n"
+        elif nesting:
+            pending += "\n" if nesting[-1] in "'\"" else ";"
+        else:
+            lines += command_lines(substituted, bodies=False) if substituted else []
+            lines.append(pending)
+            pending = substituted = ""
+    if substituted:
+        lines += command_lines(substituted, bodies=False)
     if pending:
         lines.append(pending)
     return lines
