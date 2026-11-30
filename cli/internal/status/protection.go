@@ -53,6 +53,9 @@ type ProtectionReading struct {
 	// Reason says why a not-running guard does not run.
 	Reason string `json:"reason,omitempty"`
 	Error  string `json:"error,omitempty"`
+	// SetUp is whether a harness holds a global Steer registration, so a
+	// reconcile can reach the store.
+	SetUp bool `json:"-"`
 }
 
 // ReadProtection reads the setting, the global store and the harnesses Steer is
@@ -101,6 +104,7 @@ func readBuiltin(g builtinguard.Guard, on func(config.Config) bool) (r Protectio
 		return r, true
 	}
 	targets := SetUpTargets(candidates)
+	r.SetUp = len(targets) > 0
 	if store == protection.StoreCurrent {
 		reason, err := notRunningReason(targets)
 		if err != nil {
@@ -228,33 +232,20 @@ func notRunningFix(reason string) string {
 	return ProtectionRepair
 }
 
-// protectionIssues reports a guard the setting expects and the store lacks, the
-// setting turning it off, and an earlier Steer's copy a scope still holds.
+// Names of the built-in guards as the health issues spell them.
+const (
+	protectionName = "self-protection"
+	beforePRName   = "the before-PR review gate"
+)
+
+// protectionIssues reports self-protection's builtinIssues, the setting turning it
+// off, and an earlier Steer's copy a scope still holds.
 func protectionIssues(p ProtectionReading, folded bool) []Issue {
-	var out []Issue
-	if folded && p.State == ProtectionOutdated {
-		return nil // staleIssues names its repair
-	}
-	switch p.State {
-	case ProtectionMissing:
-		detail := []string{}
-		if p.Store == protection.StoreForeign {
-			detail = append(detail, "A guard Steer did not install holds the id "+protection.HookName+".")
-		}
-		out = append(out, Issue{Severity: SeverityAttention, Title: "Self-protection is on but not installed",
-			Detail: detail, Fix: ProtectionRepair})
-	case ProtectionOutdated:
-		out = append(out, Issue{Severity: SeverityAttention, Title: "Self-protection is out of date", Fix: ProtectionRepair})
-	case ProtectionNotRunning:
-		out = append(out, Issue{Severity: SeverityAttention, Title: "Self-protection is installed but an agent does not run it",
-			Detail: []string{p.Reason}, Fix: notRunningFix(p.Reason)})
-	case ProtectionUnknown:
-		out = append(out, Issue{Severity: SeverityUnchecked, Title: "Steer could not check self-protection",
-			Detail: []string{p.Error}})
-	case ProtectionOff:
-		out = append(out, Issue{Severity: SeverityInfo, Title: "Self-protection is off",
+	out := builtinIssues(protectionName, protection.HookName, p, folded)
+	if p.State == ProtectionOff {
+		out = append([]Issue{{Severity: SeverityInfo, Title: "Self-protection is off",
 			Detail: []string{"An agent can change Steer's own hooks, settings and registrations."},
-			Fix:    "steer config set " + protection.SettingKey + " on"})
+			Fix:    "steer config set " + protection.SettingKey + " on"}}, out...)
 	}
 	for _, scope := range p.Legacy {
 		// The rebuild retires a repository's copy only while the global guard runs.
@@ -267,4 +258,42 @@ func protectionIssues(p ProtectionReading, folded bool) []Issue {
 			Fix:    "steer hooks rebuild --scope project"})
 	}
 	return out
+}
+
+// builtinIssues reports a built-in guard, named name and stored under id, that its
+// setting expects and the store lacks or holds out of date, that an agent does not
+// run, that Steer could not read, or that the store still holds with the setting
+// off while a harness is set up. Off with no guard, and no harness set up, read as
+// no issue. An outdated
+// guard staleIssues folded into its own issue is not repeated.
+func builtinIssues(name, id string, p ProtectionReading, folded bool) []Issue {
+	title := capitalize(name)
+	switch p.State {
+	case ProtectionMissing:
+		if p.Store == protection.StoreForeign {
+			// bin install refuses to replace what it did not install.
+			return []Issue{{Severity: SeverityAttention, Title: title + " is on but not installed",
+				Detail: []string{"A guard or file Steer did not install holds the id " + id + "."}}}
+		}
+		return []Issue{{Severity: SeverityAttention, Title: title + " is on but not installed",
+			Detail: []string{}, Fix: ProtectionRepair}}
+	case ProtectionOutdated:
+		if folded {
+			return nil
+		}
+		return []Issue{{Severity: SeverityAttention, Title: title + " is out of date", Fix: ProtectionRepair}}
+	case ProtectionNotRunning:
+		return []Issue{{Severity: SeverityAttention, Title: title + " is installed but an agent does not run it",
+			Detail: []string{p.Reason}, Fix: notRunningFix(p.Reason)}}
+	case ProtectionUnknown:
+		return []Issue{{Severity: SeverityUnchecked, Title: "Steer could not check " + name,
+			Detail: []string{p.Error}}}
+	case ProtectionOff:
+		// With no harness set up, bin install reaches no store and the guard runs nowhere.
+		if p.SetUp && (p.Store == protection.StoreCurrent || p.Store == protection.StoreOutdated) {
+			return []Issue{{Severity: SeverityAttention, Title: title + " is off but still installed",
+				Fix: ProtectionRepair}}
+		}
+	}
+	return nil
 }

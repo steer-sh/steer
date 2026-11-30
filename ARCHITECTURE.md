@@ -415,7 +415,9 @@ shell-word helpers.
 key, and `steer bin install`, a global `hooks rebuild`, and `steer config set` of
 that key or the dashboard's write of it (`Setting.Written`) reconcile it in the
 harnesses Steer is set up in. `status.ReadBeforePR` reads the before-PR gate
-through the same helper as `ReadProtection`, for the dashboard alone. Status reads
+through the same helper as `ReadProtection`, for the dashboard and `HealthOf`,
+which names it missing, outdated, not running, or still installed while off
+(`builtinIssues`), and stays out of the status JSON's posture. Status reads
 `on` only while every set-up harness runs it: it registers the global master,
 the master carries the guard (`claude.MasterCovers`), and Codex's approval of it
 reads as present; an unreadable approval is not counted as one.
