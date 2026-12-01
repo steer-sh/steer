@@ -5,7 +5,47 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.8.0] - 2026-11-30
+
+### Review before a pull request
+
+- **An opt-in gate holds `gh pr create` until a branch review covers HEAD**:
+  with `steer config set branch_reviewer.before_pr on`, or the Reviewer panel in
+  `steer dashboard`, Steer installs the built-in guard `steer-before-pr-review`
+  in the global store. An agent's `gh pr create` (or `gh pr new`), and in Claude
+  Code a GitHub MCP `create_pull_request` call, is denied until `steer review
+  covered` reports that HEAD against the pull request's base needs no branch
+  review: rulings recorded at HEAD, or a review of HEAD that leaves nothing to
+  rule (clean, skipped, or with findings it could not parse). The agent then runs
+  `/steer-review` on the base the denial names and makes the pull-request call
+  again. A branch with fewer commits since its base than
+  `branch_reviewer.before_pr_min_commits` (default 2) opens without a review.
+  The gate is off by default.
+- **The gate fails open**: it allows the call when the stable executable is
+  missing, the query fails or times out, the command does not parse, the
+  directory cannot be read, the pull request names another repository or a head
+  other than the checked-out branch, or the command passes `--dry-run`.
+- **`/steer-setup` offers the gate once** after it arms the commit gate, except
+  for a one-project setup and for an `agy` reviewer with no branch reviewer set.
+- **`steer status` names a broken gate**: a gate the setting turns on that is
+  missing, out of date or not run by an agent, and a gate turned off whose guard
+  is still installed, are health issues. Self-protection turned off with its
+  guard still installed is now an attention issue while a harness is set up.
+- Self-protection reserves the id of every guard Steer ships.
+
+### The `go-test` check kind is retired
+
+- **Every check is a script check**: `steer check init` writes `go test ./...`
+  for a root `go.mod`. A manifest that still declares a `go-test` check loads,
+  and `steer status`, the dashboard, `steer check list` and the refresh queue
+  (`retired-binding`, queue version 20) name it with its replacement. A passing
+  `check.sh` still blocks at turn end while such a declaration remains, and
+  `steer check exec --all` exits 1.
+- **`steer check go-test` is a compatibility shim**: it prints a notice to
+  replace the line, fails while the manifest declares a `go-test` check, and
+  otherwise runs `go test` with the given arguments.
+- Records that the earlier Go executor wrote stay readable but no longer count
+  in a run's result or the latest execution.
 
 ### Fixes from branch review findings
 
@@ -34,6 +74,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`/steer-report` and `/auto-steer`** register a class whose every member is
   a branch review on `branch-findings` instead of holding it as an observation,
   and `/auto-steer` installs it under the same per-tier bars as any other class.
+
+### Other changes
+
+- **A stale check validation is an information issue**: when a check's last
+  passing validation no longer covers its detector, cases or executor,
+  `steer status` and the dashboard's Diagnostics panel name it with
+  `steer check test <id>` as the repair. `status_version` is 42.
 
 ## [0.7.0] - 2026-11-28
 
