@@ -81,11 +81,13 @@ Commits where every changed file is prose (`.md`, `.txt` and similar), or binary
 
 ### Run `/steer-review`
 
-**New in 0.7.0**: Commit reviews can miss certain defects that are only visible when viewing the entire repo and branch. To resolve this gap, `/steer-review` is now available to review an entire branch before merging.
+Commit reviews can miss certain defects that are only visible when viewing the entire repo and branch. To resolve this gap, `/steer-review` is now available to review an entire branch before merging.
 
-Branch review is currently advisory. Your agent will check each finding returned from the reviewer in the same fashion as during commits, fixing accepted issues and recording its rulings for later use in `/steer-report`.
+Your agent will check each finding returned from the reviewer in the same fashion as during commits, fixing accepted issues and recording its rulings for later use in `/steer-report`.
 
 By default, the branch reviewer will run on the same model you are using for commit review with a single pass. However, the default reasoning has been set to `high` — poor results were found with low reasoning. It is also possible to set a completely different branch review model than commit review.
+
+**New in 0.8.0**: Branch review can now optionally be blocking, forcing a review. When your agent runs `gh pr create`, and the branch has more than one commit, it is blocked until a single branch review is recorded. The agent is instructed to run `/steer-review` and try again. This is off by default and is toggleable from `steer dashboard` or `steer config set branch_reviewer.before_pr on`.
 
 ### Run `/steer-report`
 
