@@ -172,7 +172,7 @@ func TestProjectScopeIsClaudeCodes(t *testing.T) {
 // A file of the user's under the hook file's name, or Steer's file with a hook
 // of the user's added, is neither replaced nor deleted.
 func TestAnUnownedHookFileIsLeftAlone(t *testing.T) {
-	for _, command := range []string{"./lint.sh", "echo steer-hooks.py", "python3 /tmp/steer-hooks.py", ""} {
+	for _, command := range []string{"./lint.sh", "echo steer-hooks.py", "python3 /tmp/steer-hooks.py", "", "timeout", "matcher"} {
 		t.Run(command, func(t *testing.T) {
 			_, copilotHome := isolate(t)
 			path := filepath.Join(copilotHome, "hooks", GuardsFileName)
@@ -180,14 +180,22 @@ func TestAnUnownedHookFileIsLeftAlone(t *testing.T) {
 				t.Fatal(err)
 			}
 			hook := command
-			if hook == "" {
-				// Steer's own command beside one of the user's.
+			if hook == "" || hook == "timeout" || hook == "matcher" {
+				// Steer's own command beside one of the user's, or with a field
+				// of the user's added.
 				own, err := MasterCommand()
 				if err != nil {
 					t.Fatal(err)
 				}
 				quoted, _ := json.Marshal(own)
-				hook = string(quoted[1:len(quoted)-1]) + `"},{"type":"command","bash":"./lint.sh`
+				added := `"},{"type":"command","bash":"./lint.sh`
+				switch hook {
+				case "timeout":
+					added = `","timeoutSec":"60`
+				case "matcher":
+					added = `","matcher":{"user":"setting"},"type":"command`
+				}
+				hook = string(quoted[1:len(quoted)-1]) + added
 			}
 			mine := `{"version":1,"hooks":{"PreToolUse":[{"type":"command","bash":"` + hook + `"}]}}`
 			if err := os.WriteFile(path, []byte(mine), 0o644); err != nil {
@@ -200,8 +208,11 @@ func TestAnUnownedHookFileIsLeftAlone(t *testing.T) {
 			if err := r.RemoveMaster(harness.GlobalScope); err == nil {
 				t.Error("removal deleted a hook file holding a hook Steer did not write")
 			}
-			if stale, err := r.MasterCommandStale(harness.GlobalScope); err != nil || stale {
-				t.Errorf("stale = %v, %v; bin install would rewrite the file", stale, err)
+			// A known field of another type fails the read itself, which stops
+			// bin install with the file's name and rewrites nothing.
+			stale, err := r.MasterCommandStale(harness.GlobalScope)
+			if stale || (err != nil) != (command == "matcher") {
+				t.Errorf("stale = %v, %v; bin install would rewrite the file or misread it", stale, err)
 			}
 			if got, err := os.ReadFile(path); err != nil || string(got) != mine {
 				t.Fatalf("hook file = %q, %v; want it unchanged", got, err)

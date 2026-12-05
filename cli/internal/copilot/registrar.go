@@ -125,12 +125,32 @@ func soleMaster() (bool, error) {
 			return false, nil
 		}
 	}
-	var file hookFile
-	if err := json.Unmarshal(data, &file); err != nil {
+	// The typed decode refuses a value of another type; the raw one, a key Steer
+	// does not write.
+	var typed hookFile
+	if err := json.Unmarshal(data, &typed); err != nil {
 		return false, nil
 	}
-	hooks := file.Hooks["PreToolUse"]
-	return len(file.Hooks) == 1 && len(hooks) == 1 && runsMaster(hooks[0].Bash), nil
+	var raw struct {
+		Hooks map[string][]map[string]json.RawMessage `json:"hooks"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return false, nil
+	}
+	hooks := raw.Hooks["PreToolUse"]
+	if len(raw.Hooks) != 1 || len(hooks) != 1 {
+		return false, nil
+	}
+	for key := range hooks[0] {
+		if key != "type" && key != "bash" && key != "matcher" {
+			return false, nil
+		}
+	}
+	var command string
+	if err := json.Unmarshal(hooks[0]["bash"], &command); err != nil {
+		return false, nil
+	}
+	return runsMaster(command), nil
 }
 
 // refuseUnowned fails when the global hook file exists and holds anything but
