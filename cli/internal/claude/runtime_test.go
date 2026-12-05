@@ -201,6 +201,15 @@ func TestRuntimeNormalizesEveryToolShape(t *testing.T) {
 		{"codex-apply-patch-move", `{"tool_name":"apply_patch","tool_input":{"command":` +
 			`"*** Begin Patch\n*** Update File: old.py\n*** Move to: new.py\n@@\n+FORBIDDEN\n*** End Patch"}}`,
 			true, "new.py", "the rename target is the path that lands"},
+		{"copilot-edit-patch", `{"tool_name":"Edit","tool_input":` +
+			`"*** Begin Patch\n*** Update File: one.py\n@@\n-old\n+FORBIDDEN\n*** End Patch\n"}`,
+			true, "one.py", "Copilot sends apply_patch as Edit with the patch as the whole input"},
+		{"copilot-edit-patch-add", `{"tool_name":"Edit","tool_input":` +
+			`"*** Begin Patch\n*** Add File: new.py\n+FORBIDDEN\n*** End Patch\n"}`,
+			true, "new.py", "a file Copilot adds is a Write"},
+		{"string-apply-patch", `{"tool_name":"apply_patch","tool_input":` +
+			`"*** Begin Patch\n*** Update File: one.py\n@@\n+FORBIDDEN\n*** End Patch\n"}`,
+			true, "one.py", "a patch string is a patch whatever the tool is named"},
 	}
 
 	for _, tc := range cases {

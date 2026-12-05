@@ -115,14 +115,20 @@ def steer_virtual_edits(payload):
     tool_name = payload.get("tool_name")
     if not isinstance(tool_name, str):
         tool_name = ""
-    tool_input = payload.get("tool_input")
-    if not isinstance(tool_input, dict):
-        tool_input = {}
+    raw_input = payload.get("tool_input")
+    tool_input = raw_input if isinstance(raw_input, dict) else {}
 
-    if tool_name == "apply_patch":
+    command = None
+    if isinstance(raw_input, str) and raw_input.lstrip().startswith("*** Begin Patch"):
+        # Copilot CLI names its apply_patch call Edit and sends the patch as the
+        # whole tool_input.
+        command = raw_input
+    elif tool_name == "apply_patch":
         command = tool_input.get("command")
         if not isinstance(command, str):
             command = ""
+
+    if command is not None:
         edits = []
         for op, path, added, removed, source in steer_patch_sections(command):
             if source:
