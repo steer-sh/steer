@@ -347,7 +347,9 @@ func relinkMaster(r *installReport, id harness.ID, scope string, stale func() (b
 		return 0, err
 	}
 	reportRelink(r, string(id), scope, "guard master", next)
-	r.action(status.GuardCommandChangedPhrase(status.HarnessLabel(string(id))))
+	if entry, ok := harness.Get(id); ok && entry.Capabilities.TrustReview {
+		r.action(status.GuardCommandChangedPhrase(status.HarnessLabel(string(id))))
+	}
 	return 1, nil
 }
 

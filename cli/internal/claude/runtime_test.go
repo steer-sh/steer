@@ -207,6 +207,10 @@ func TestRuntimeNormalizesEveryToolShape(t *testing.T) {
 		{"copilot-edit-patch-add", `{"tool_name":"Edit","tool_input":` +
 			`"*** Begin Patch\n*** Add File: new.py\n+FORBIDDEN\n*** End Patch\n"}`,
 			true, "new.py", "a file Copilot adds is a Write"},
+		{"copilot-edit-fields", `{"tool_name":"Edit","tool_input":{"path":"one.py","old_str":"a","new_str":"FORBIDDEN"}}`,
+			true, "one.py", "Copilot's edit tool names its fields path and new_str"},
+		{"copilot-create-fields", `{"tool_name":"Write","tool_input":{"path":"new.py","file_text":"FORBIDDEN"}}`,
+			true, "new.py", "Copilot's create tool names its fields path and file_text"},
 		{"string-apply-patch", `{"tool_name":"apply_patch","tool_input":` +
 			`"*** Begin Patch\n*** Update File: one.py\n@@\n+FORBIDDEN\n*** End Patch\n"}`,
 			true, "one.py", "a patch string is a patch whatever the tool is named"},

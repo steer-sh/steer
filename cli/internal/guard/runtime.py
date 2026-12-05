@@ -105,6 +105,14 @@ def steer_edit(payload, tool_name, file_path, fields):
     return edit
 
 
+STEER_COPILOT_FIELDS = {
+    "path": "file_path",
+    "old_str": "old_string",
+    "new_str": "new_string",
+    "file_text": "content",
+}
+
+
 def steer_virtual_edits(payload):
     """Normalize one hook payload into per-file virtual edits.
 
@@ -117,6 +125,12 @@ def steer_virtual_edits(payload):
         tool_name = ""
     raw_input = payload.get("tool_input")
     tool_input = raw_input if isinstance(raw_input, dict) else {}
+    if tool_name in ("Edit", "Write") and "path" in tool_input and "file_path" not in tool_input:
+        # Copilot CLI's edit and create tools name their fields path, old_str,
+        # new_str and file_text.
+        renamed = {STEER_COPILOT_FIELDS.get(key, key): value for key, value in tool_input.items()}
+        payload = dict(payload, tool_input=renamed)
+        return [payload]
 
     command = None
     if isinstance(raw_input, str) and raw_input.lstrip().startswith("*** Begin Patch"):

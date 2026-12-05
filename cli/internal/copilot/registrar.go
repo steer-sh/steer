@@ -159,7 +159,23 @@ func soleMaster() (bool, error) {
 	if err := json.Unmarshal(hooks[0]["bash"], &command); err != nil {
 		return false, nil
 	}
-	return runsMaster(command), nil
+	return ownCommand(command), nil
+}
+
+// ownCommand reports a command Steer writes: the master in either store, run with
+// python3, with or without the --harness argument, and nothing appended.
+func ownCommand(command string) bool {
+	for _, dir := range []func(string) (string, error){hookstore.Dir, hookstore.LegacyDir} {
+		store, err := dir(harness.GlobalScope)
+		if err != nil {
+			continue
+		}
+		written, err := guard.Invocation(filepath.Join(store, hookstore.MasterName), string(harness.Copilot))
+		if err == nil && (command == written || command == strings.TrimSuffix(written, " --harness copilot")) {
+			return true
+		}
+	}
+	return false
 }
 
 // refuseUnowned fails when the global hook file exists and holds anything but

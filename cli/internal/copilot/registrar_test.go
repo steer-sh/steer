@@ -190,7 +190,7 @@ func TestProjectScopeIsClaudeCodes(t *testing.T) {
 // A file of the user's under the hook file's name, or Steer's file with a hook
 // of the user's added, is neither replaced nor deleted.
 func TestAnUnownedHookFileIsLeftAlone(t *testing.T) {
-	for _, command := range []string{"./lint.sh", "echo steer-hooks.py", "python3 /tmp/steer-hooks.py", "", "timeout", "matcher"} {
+	for _, command := range []string{"./lint.sh", "echo steer-hooks.py", "python3 /tmp/steer-hooks.py", "", "timeout", "matcher", "chained"} {
 		t.Run(command, func(t *testing.T) {
 			_, copilotHome := isolate(t)
 			path := filepath.Join(copilotHome, "hooks", GuardsFileName)
@@ -198,7 +198,7 @@ func TestAnUnownedHookFileIsLeftAlone(t *testing.T) {
 				t.Fatal(err)
 			}
 			hook := command
-			if hook == "" || hook == "timeout" || hook == "matcher" {
+			if hook == "" || hook == "timeout" || hook == "matcher" || hook == "chained" {
 				// Steer's own command beside one of the user's, or with a field
 				// of the user's added.
 				own, err := MasterCommand()
@@ -210,6 +210,8 @@ func TestAnUnownedHookFileIsLeftAlone(t *testing.T) {
 				switch hook {
 				case "timeout":
 					added = `","timeoutSec":"60`
+				case "chained":
+					added = `; ./log.sh`
 				case "matcher":
 					added = `","matcher":{"user":"setting"},"type":"command`
 				}
