@@ -239,11 +239,7 @@ func (Registrar) SetRules(rules []string, scope string) error {
 	if err != nil {
 		return err
 	}
-	within, err := steerpath.LinkBound(scope)
-	if err != nil {
-		return err
-	}
-	return instructions.SetRules(path, rules, within)
+	return instructions.SetScopedRules(path, rules, scope)
 }
 
 func (Registrar) InstructionPath(scope string) (string, error) {

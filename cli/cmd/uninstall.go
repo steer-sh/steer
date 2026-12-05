@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"github.com/steer-sh/steer-cli/internal/copilot"
 	"io"
 	"os"
 	"path/filepath"
@@ -310,6 +311,10 @@ func uninstallItems(scope string) ([]uninstallItem, error) {
 		if !entry.Capabilities.HookRegistration {
 			continue
 		}
+		// Copilot CLI's project registration and rules are Claude Code's.
+		if entry.ID == harness.Copilot && scope == harness.ProjectScope {
+			continue
+		}
 		registrar, err := guardscope.RegistrarFor(entry.ID)
 		if err != nil {
 			return nil, err
@@ -520,6 +525,12 @@ func masterConfigPath(id harness.ID, scope, cwd string) string {
 		return codexhooks.MasterArming(scope, cwd).Path
 	case harness.Pi:
 		path, _ := pihooks.GuardBridgePath(scope, cwd)
+		return path
+	case harness.Copilot:
+		if scope == harness.ProjectScope {
+			return masterConfigPath(harness.ClaudeCode, scope, cwd)
+		}
+		path, _ := copilot.GuardsPath()
 		return path
 	}
 	return ""

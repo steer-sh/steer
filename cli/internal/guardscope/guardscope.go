@@ -11,6 +11,7 @@ import (
 
 	"github.com/steer-sh/steer-cli/internal/claude"
 	"github.com/steer-sh/steer-cli/internal/codex"
+	"github.com/steer-sh/steer-cli/internal/copilot"
 	"github.com/steer-sh/steer-cli/internal/harness"
 	"github.com/steer-sh/steer-cli/internal/pi"
 	"github.com/steer-sh/steer-cli/internal/tier"
@@ -26,6 +27,8 @@ func RegistrarFor(id harness.ID) (harness.Registrar, error) {
 		return codex.Registrar{}, nil
 	case harness.Pi:
 		return pi.Registrar{}, nil
+	case harness.Copilot:
+		return copilot.Registrar{}, nil
 	default:
 		return nil, fmt.Errorf("harness %q registers no hooks", id)
 	}

@@ -192,6 +192,18 @@ notice, the dashboard's issue list and Fixes, and repair targeting leave it out,
 an installed Pi the operator never armed is offered for arming, never reported as
 broken, and never registered by a repair aimed at another harness.
 
+Copilot CLI is optional in the same way, and it registers guards only. It runs a
+repository's `.claude/settings.json` hooks under Claude Code's event and field
+names and reads its `CLAUDE.md`, so its project scope is Claude Code's
+registration: `copilot.Registrar` hands project calls to `claude.Registrar`, and
+status gives Copilot no project rows. A second project hook under `.github/hooks`
+would run the master twice per call. Globally it reads neither `~/.claude` file,
+so Steer owns `~/.copilot/hooks/steer-guards.json` whole (its PreToolUse hook runs
+the master with `--harness copilot`) and writes rules to
+`~/.copilot/copilot-instructions.md` (`Harness.GlobalInstructionFile`). Copilot CLI
+sends its apply_patch call as tool `Edit` with the patch string as `tool_input`,
+which the runtime parses like Codex's patch.
+
 Codex keys each hook approval by event, entry index and handler index, and hashes
 the handler definition, not the script it runs. A Codex registration therefore
 rewrites a Steer handler at its existing entry (`codex.upsertEntry`) and appends

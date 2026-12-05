@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"github.com/steer-sh/steer-cli/internal/copilot"
 	"io"
 	"os"
 	"path/filepath"
@@ -311,19 +312,42 @@ func relinkCodexMaster(r *installReport, scope string) (int, error) {
 	if err != nil {
 		return 0, nil
 	}
-	stale, err := codexhooks.MasterCommandStale(scope, cwd)
-	if err != nil || !stale {
+	return relinkMaster(r, harness.Codex, scope,
+		func() (bool, error) { return codexhooks.MasterCommandStale(scope, cwd) },
+		func() error { _, err := codexhooks.RegisterMaster(scope, cwd); return err },
+		func() (string, error) { return codexhooks.MasterCommand(scope, cwd) })
+}
+
+// relinkCopilotMaster rewrites the global hook file Steer owns for Copilot CLI
+// when it runs the master in an old form. Project scope is Claude Code's.
+func relinkCopilotMaster(r *installReport, scope string) (int, error) {
+	if scope != claude.GlobalScope {
+		return 0, nil
+	}
+	registrar := copilot.Registrar{}
+	return relinkMaster(r, harness.Copilot, scope,
+		func() (bool, error) { return registrar.MasterCommandStale(scope) },
+		func() error { return registrar.RegisterMaster(scope) },
+		copilot.MasterCommand)
+}
+
+// relinkMaster re-registers a harness's guard master whose registered command is
+// stale, and reports the new command.
+func relinkMaster(r *installReport, id harness.ID, scope string, stale func() (bool, error),
+	register func() error, command func() (string, error)) (int, error) {
+	isStale, err := stale()
+	if err != nil || !isStale {
 		return 0, err
 	}
-	if _, err := codexhooks.RegisterMaster(scope, cwd); err != nil {
+	if err := register(); err != nil {
 		return 0, err
 	}
-	command, err := codexhooks.MasterCommand(scope, cwd)
+	next, err := command()
 	if err != nil {
 		return 0, err
 	}
-	reportRelink(r, "codex", scope, "guard master", command)
-	r.action(status.GuardCommandChangedPhrase(status.HarnessLabel(string(harness.Codex))))
+	reportRelink(r, string(id), scope, "guard master", next)
+	r.action(status.GuardCommandChangedPhrase(status.HarnessLabel(string(id))))
 	return 1, nil
 }
 
@@ -435,6 +459,11 @@ func repointRegistrations(r *installReport, path string) (int, error) {
 		}
 		rewritten += n
 		n, err = relinkCodexMaster(r, scope)
+		if err != nil {
+			return rewritten, err
+		}
+		rewritten += n
+		n, err = relinkCopilotMaster(r, scope)
 		if err != nil {
 			return rewritten, err
 		}

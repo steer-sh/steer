@@ -314,6 +314,14 @@ func truncateDetail(text string, n int) string {
 	return text[:n] + "…"
 }
 
+// gateHarnesses are the harnesses Steer can arm the commit gate in.
+var gateHarnesses = []harness.ID{harness.ClaudeCode, harness.Codex, harness.Pi}
+
+// gateHarness parses a --harness value for the commit gate.
+func gateHarness(name string) (harness.ID, error) {
+	return harnessAmong(name, gateHarnesses, "the commit gate supports")
+}
+
 var commitGateInstallCmd = &cobra.Command{
 	Use:   "install",
 	Short: "Arm the commit gate for one harness",
@@ -330,7 +338,7 @@ reviewer timeout so the pair cannot drift.`,
 func installReviewChannel(cfg gate.Config) error {
 	scope := currentScope()
 	timeout := cfg.HookTimeout()
-	target, err := harness.Parse(commitGateHarness)
+	target, err := gateHarness(commitGateHarness)
 	if err != nil {
 		return err
 	}
@@ -575,7 +583,7 @@ runs in. It removes only a hook that is exactly the one Steer wrote.`,
 			return errors.New(commitGateRemoveUsage())
 		}
 		scope := currentScope()
-		target, err := harness.Parse(commitGateRemoveHarness)
+		target, err := gateHarness(commitGateRemoveHarness)
 		if err != nil {
 			return err
 		}

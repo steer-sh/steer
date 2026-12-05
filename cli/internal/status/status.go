@@ -19,6 +19,7 @@ import (
 	"github.com/steer-sh/steer-cli/internal/checks"
 	"github.com/steer-sh/steer-cli/internal/claude"
 	"github.com/steer-sh/steer-cli/internal/codex"
+	"github.com/steer-sh/steer-cli/internal/copilot"
 	"github.com/steer-sh/steer-cli/internal/evidence"
 	"github.com/steer-sh/steer-cli/internal/gate"
 	"github.com/steer-sh/steer-cli/internal/gate/mine"
@@ -819,7 +820,7 @@ func InstalledRules(scopes ...string) []RulesPresence {
 func RulesPresences(scope string, targets []harness.Registrar) []RulesPresence {
 	out := []RulesPresence{}
 	for _, target := range targets {
-		if !target.Harness().Installed() {
+		if !target.Harness().Installed() || sharesClaudeProject(target.Harness().ID, scope) {
 			continue
 		}
 		row := RulesPresence{
@@ -908,7 +909,18 @@ func MasterRuntimes(scopes ...string) []MasterRuntime {
 // guardRegistrars are the harnesses a guard master can be registered in. The
 // store is shared, so the registration is per harness and so is its stamp.
 func guardRegistrars() []harness.Registrar {
-	return []harness.Registrar{claude.Registrar{}, codex.Registrar{}, pi.Registrar{}}
+	return []harness.Registrar{claude.Registrar{}, codex.Registrar{}, pi.Registrar{}, copilot.Registrar{}}
+}
+
+// sharesClaudeProject reports a harness whose project registration is Claude
+// Code's own, so a project row for it would repeat Claude Code's. Where Claude
+// Code is not installed it gets no rules row, so Copilot CLI keeps its own.
+func sharesClaudeProject(id harness.ID, scope string) bool {
+	if id != harness.Copilot || scope != harness.ProjectScope {
+		return false
+	}
+	claudeCode, _ := harness.Get(harness.ClaudeCode)
+	return claudeCode.Installed()
 }
 
 // masterRuntimes reads each harness's registered master in one scope and reports
@@ -919,6 +931,9 @@ func masterRuntimes(scope string) []MasterRuntime {
 	store := storeMaster(scope)
 	out := make([]MasterRuntime, 0, len(guardRegistrars()))
 	for _, registrar := range guardRegistrars() {
+		if sharesClaudeProject(registrar.Harness().ID, scope) {
+			continue
+		}
 		row := MasterRuntime{
 			Harness:   string(registrar.Harness().ID),
 			Scope:     scope,

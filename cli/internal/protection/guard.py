@@ -173,6 +173,17 @@ def pi_agent_dir():
     return os.path.join(os.path.expanduser("~"), ".pi", "agent")
 
 
+def copilot_home():
+    configured = os.environ.get("COPILOT_HOME", "").strip()
+    if configured:
+        return configured
+    return os.path.join(os.path.expanduser("~"), ".copilot")
+
+
+# The hook file Steer owns whole in Copilot CLI's global hooks directory.
+COPILOT_GUARDS = "steer-guards.json"
+
+
 # The extensions Steer writes into Pi's extension directories.
 PI_BRIDGES = ("steer-guards.ts", "steer-commit-gate.ts", "steer-checks.ts")
 BRIDGE_STAMP = "// steer-bridge: "
@@ -209,6 +220,7 @@ STEER_FILE_COMMANDS = {
     "steer-guards.ts": "steer hooks rebuild",
     "steer-commit-gate.ts": "steer commit-gate install or steer commit-gate remove",
     "steer-checks.ts": "steer check install or steer check uninstall",
+    COPILOT_GUARDS: "steer register or steer uninstall",
 }
 STEER_FILE_COMMANDS.update((name + ".py", command) for name, command in BUILTIN_GUARDS.items())
 
@@ -258,6 +270,7 @@ def protected_paths(store_dir, cwd):
     for extensions in (os.path.join(pi, "extensions"), os.path.join(root, ".pi", "extensions")):
         bridges = (os.path.join(extensions, name) for name in PI_BRIDGES)
         steer_files.extend(path for path in bridges if is_steer_bridge(path))
+    steer_files.append(os.path.join(copilot_home(), "hooks", COPILOT_GUARDS))
 
     codex = codex_home()
     harness_files = [

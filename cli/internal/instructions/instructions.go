@@ -63,6 +63,15 @@ func SetRules(path string, rules []string, within string) error {
 	return writeAtomic(path, []byte(updated))
 }
 
+// SetScopedRules is SetRules bounded by steerpath.LinkBound for scope.
+func SetScopedRules(path string, rules []string, scope string) error {
+	within, err := steerpath.LinkBound(scope)
+	if err != nil {
+		return err
+	}
+	return SetRules(path, rules, within)
+}
+
 // HasRule reports whether the Steer Rules section of the document at path
 // already carries this exact rule. A missing file carries nothing.
 func HasRule(path, rule string) (bool, error) {

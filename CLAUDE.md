@@ -79,6 +79,9 @@ Read the linked architecture section before changing the corresponding boundary:
   does (`harness.Unlisted`; a rules row needs a Steer rule in Pi's document), and a
   command naming no harness writes Pi files only where that directory exists. A new
   status reading or default write target must apply the same test.
+  Copilot CLI is optional too and has guards only: its project scope is Claude
+  Code's `.claude/settings.json` and `CLAUDE.md` (`cli/internal/copilot/`), so a
+  project write or status row for it must not add a second registration.
   Codex hook writers share `cli/internal/codex/hooks.go`'s `save`; every mutation
   must pass its scope so project writes refuse symlinked configuration paths.
   Pi bridge mutations share `cli/internal/pi/registrar.go`'s
