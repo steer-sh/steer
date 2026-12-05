@@ -599,3 +599,42 @@ func TestUninstallNamesTheProjectGuardRunnersFileAndRemoveCommands(t *testing.T)
 		t.Errorf("a Pi-only plan should name the runner and no store-wide command:\n%s", out)
 	}
 }
+
+// A Copilot plan names the Claude Code project registration Copilot CLI runs,
+// and a Copilot removal leaves it in place.
+func TestUninstallCopilotNamesTheClaudeProjectItsAgentRuns(t *testing.T) {
+	home := t.TempDir()
+	testhome.Set(t, home)
+	t.Setenv("CODEX_HOME", "")
+	t.Setenv("COPILOT_HOME", filepath.Join(home, ".copilot"))
+	repo := t.TempDir()
+	if out, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	t.Chdir(repo)
+	if err := claude.RegisterCommitGateAndResolver(claude.ProjectScope, "steer commit-gate review", 460,
+		"steer commit-gate backfill --if-due --apply --quiet", 30); err != nil {
+		t.Fatal(err)
+	}
+	if err := claude.RegisterStatusLine(claude.ProjectScope, "steer statusline "+claude.EncodeWrapped("my-line")); err != nil {
+		t.Fatal(err)
+	}
+	projectSettings := filepath.Join(repo, ".claude", "settings.json")
+	before := readFiles(t, projectSettings)
+	harnessFlag = "copilot"
+	t.Cleanup(func() { harnessFlag = "" })
+
+	out, err := runUninstallWith(t, true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "(Copilot CLI runs it too)") {
+		t.Errorf("the Copilot plan does not name the Claude Code project registration:\n%s", out)
+	}
+	if strings.Contains(out, "status line") {
+		t.Errorf("the Copilot plan names Claude Code's status line, which Copilot CLI does not run:\n%s", out)
+	}
+	if readFiles(t, projectSettings)[projectSettings] != before[projectSettings] {
+		t.Error("a Copilot uninstall rewrote the project settings")
+	}
+}

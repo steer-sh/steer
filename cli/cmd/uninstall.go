@@ -115,7 +115,17 @@ func runUninstall(cmd *cobra.Command, _ []string) error {
 			scoped = append(scoped, item)
 		}
 	}
-	scoped, _ = splitByHarness(scoped, target)
+	scoped, rest := splitByHarness(scoped, target)
+	if target == harness.Copilot {
+		// Copilot CLI runs Claude Code's project hooks and rules, not its status
+		// line, so a Copilot plan names them even though a Copilot removal keeps them.
+		for _, item := range rest {
+			if item.Harness == harness.ClaudeCode && !strings.Contains(item.What, " scope: status line") {
+				item.What += " (Copilot CLI runs it too)"
+				scoped = append(scoped, item)
+			}
+		}
+	}
 	if target != harness.Unknown {
 		for i := range scoped {
 			if scoped[i].StoreWide {

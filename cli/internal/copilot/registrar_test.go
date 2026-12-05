@@ -104,6 +104,24 @@ func TestGlobalMasterInAnOldFormIsStale(t *testing.T) {
 		t.Fatalf("stale = %v, %v; want true", stale, err)
 	}
 
+	// A hook naming the legacy store's master is still Steer's: registered, and,
+	// once the neutral store is the one in use, stale so bin install repoints it.
+	legacy, err := hookstore.LegacyDir(harness.GlobalScope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyHook := `{"version":1,"hooks":{"PreToolUse":[{"type":"command","bash":"python3 ` +
+		filepath.ToSlash(filepath.Join(legacy, hookstore.MasterName)) + ` --harness copilot"}]}}`
+	if err := os.WriteFile(path, []byte(legacyHook), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if registered, err := (Registrar{}).MasterRegistered(harness.GlobalScope); err != nil || !registered {
+		t.Fatalf("legacy master: registered = %v, %v; want true", registered, err)
+	}
+	if stale, err := (Registrar{}).MasterCommandStale(harness.GlobalScope); err != nil || !stale {
+		t.Fatalf("legacy master: stale = %v, %v; want true", stale, err)
+	}
+
 	// The current command under a narrowed matcher is stale too.
 	command, err := MasterCommand()
 	if err != nil {

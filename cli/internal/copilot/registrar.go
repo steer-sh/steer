@@ -68,15 +68,24 @@ type hookFile struct {
 	Hooks   map[string][]commandHook `json:"hooks"`
 }
 
-// runsMaster reports a command that runs the global store's master with
-// python3, not one that only names a file of that name.
+// runsMaster reports a command that runs the global store's master, at its
+// neutral or legacy path, with python3, not one that only names a file of that
+// name.
 func runsMaster(command string) bool {
 	program, _, ok := shellword.Split(command)
 	if !ok || program != "python3" {
 		return false
 	}
-	master, err := hookstore.MasterRegistration(harness.GlobalScope, "")
-	return err == nil && hookstore.MasterPathFromCommand(command) == filepath.ToSlash(master)
+	path := hookstore.MasterPathFromCommand(command)
+	// Either store can be the one in use, and a hook written under the other
+	// stays Steer's to repair or remove.
+	for _, dir := range []func(string) (string, error){hookstore.Dir, hookstore.LegacyDir} {
+		store, err := dir(harness.GlobalScope)
+		if err == nil && path == filepath.ToSlash(filepath.Join(store, hookstore.MasterName)) {
+			return true
+		}
+	}
+	return false
 }
 
 // registeredCommand reads the master command out of the global hook file, or ""
