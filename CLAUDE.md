@@ -454,8 +454,9 @@ real agent per harness against a probe guard and requires the guard's reason and
 footer in the agent's recorded tool result. A unit test sees only the master's JSON,
 not what a harness passes to the model.
 `tests/copilot_gates.py` does the same for Copilot CLI with the Stop check runner
-and the commit gate armed at project scope (the only scope Copilot reads), the gate
-reviewed by the e2e stub reviewer.
+and the commit gate armed at project scope (Claude Code's registration), at Copilot's
+global scope (`~/.copilot/hooks/`), and at both, where it requires one gate ruling per commit
+attempt and one check.sh run per Stop; the gate is reviewed by the e2e stub reviewer.
 
 After a release, `python3 tests/fresh_install.py` builds `tests/docker/Dockerfile`
 and runs the README's `## Install` commands per harness on a fresh Linux host, then

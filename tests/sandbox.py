@@ -72,6 +72,8 @@ REAL_GUARDED = [
     REAL_HOME / PI_AGENT / "settings.json",
     REAL_HOME / PI_AGENT / "AGENTS.md",
     REAL_HOME / COPILOT / "hooks" / "steer-guards.json",
+    REAL_HOME / COPILOT / "hooks" / "steer-commit-gate.json",
+    REAL_HOME / COPILOT / "hooks" / "steer-checks.json",
     REAL_HOME / COPILOT / "copilot-instructions.md",
     REAL_HOME / COPILOT / "settings.json",
 ]

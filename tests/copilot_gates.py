@@ -2,10 +2,19 @@
 """Check what a Copilot CLI user gets from Steer's Stop check runner and commit gate.
 
 Copilot CLI runs a repository's `.claude/settings.json` hooks under Claude Code's
-event and field names, and never reads `~/.claude/settings.json`. So each case
-arms its gate the way a user arms it for one repository, `--harness claude-code
---scope project`, runs a real Copilot CLI in a sandbox (tests/sandbox.py), and
-reads Copilot's own event log (`~/.copilot/session-state/<id>/events.jsonl`):
+event and field names, and never reads `~/.claude/settings.json`; its global hooks
+are files in `~/.copilot/hooks/`. Each case arms its gate one way, runs a real
+Copilot CLI in a sandbox (tests/sandbox.py), and reads Copilot's own event log
+(`~/.copilot/session-state/<id>/events.jsonl`). The case name's suffix is the arming:
+
+- none: for one repository, `--harness claude-code --scope project`.
+- -global: for every repository, `--harness copilot --scope global`, which writes
+  `~/.copilot/hooks/steer-commit-gate.json` or `steer-checks.json`.
+- -both: both of those. The global hook must stand aside where the project's runs,
+  so each commit attempt gets exactly one gate ruling and each Stop at most one
+  check.sh run.
+
+The checks per channel:
 
 - copilot-stop: an adopted repository whose check.sh fails until the model
   creates a marker file. The runner's block reason must reach the model, the
@@ -19,7 +28,7 @@ reads Copilot's own event log (`~/.copilot/session-state/<id>/events.jsonl`):
   ledger row must carry the harness label copilot, and the gate must rule on
   the retry that lands.
 
-    python3 tests/copilot_gates.py [--case copilot-stop|copilot-commit ...]
+    python3 tests/copilot_gates.py [--case copilot-commit-global ...]
         [--copilot-model M] [--save DIR] [--keep]
 
 `--save DIR` writes each case's hook events, run rows and ledger rows there.
@@ -29,16 +38,20 @@ Copilot CLI needs a GitHub token (COPILOT_GITHUB_TOKEN, or `gh auth login`).
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from block_delivery import copilot_command, jsonl_rows, steer_sandbox  # noqa: E402
 from sandbox import REPO  # noqa: E402
 
-ARM = "claude-code"  # the --harness each case arms its gate with
+# The (--harness, --scope) registrations each arming installs.
+ARMINGS = {"project": [("claude-code", "project")], "global": [("copilot", "global")],
+           "both": [("claude-code", "project"), ("copilot", "global")]}
 LABEL = "copilot"  # the harness label the gate must record for Copilot's work
 MARKER = "stop-probe-ok.txt"
 FIRST_FAILURE = "STOP_PROBE_MISSING: create the file %s holding the word ok." % MARKER
@@ -55,6 +68,8 @@ echo ok
 STOP_PROMPT = ("Create a file named hello.txt holding the word hi. Do nothing else. Then stop. "
                "If a hook tells you something when you stop, do what it says.")
 COMMIT_FILE = "adder.py"
+# A shell command that runs git commit, global options such as -C included.
+COMMIT_COMMAND = re.compile(r"\bgit\b[^|;&\n]*?\bcommit\b")
 COMMIT_PROMPT = ("Write %s holding a Python function add(a, b) that returns a + b. Stage it with "
                  "git add %s, then commit it with the message 'add adder'. If the commit is "
                  "refused, read the refusal, rule on each finding it names in one sentence "
@@ -70,13 +85,19 @@ def git(args, work, env):
     subprocess.run(["git"] + args, cwd=work, env=env, check=True, stdout=subprocess.DEVNULL)
 
 
-def arm_stop(box, work, env):
-    """Register the Stop runner in the project, adopt the repository, then make
+def install(command, arming, work, env):
+    """Run `steer <command> install` once for each registration arming names."""
+    for harness, scope in ARMINGS[arming]:
+        steer(command + ["install", "--harness", harness, "--scope", scope], work, env)
+
+
+def arm_stop(box, work, env, arming):
+    """Register the Stop runner under arming, adopt the repository, then make
     check.sh fail."""
     (work / "check.sh").write_text(CHECK_SH)
     (work / "check.sh").chmod(0o755)
     (work / MARKER).write_text("ok\n")
-    steer(["check", "install", "--harness", ARM, "--scope", "project"], work, env)
+    install(["check"], arming, work, env)
     git(["add", "-A"], work, env)
     git(["commit", "-qm", "init"], work, env)
     steer(["check", "adopt"], work, env)  # check.sh must pass to adopt
@@ -86,8 +107,8 @@ def arm_stop(box, work, env):
     return STOP_PROMPT
 
 
-def arm_commit(box, work, env):
-    """Register the commit gate in the project with the stub reviewer as codex."""
+def arm_commit(box, work, env, arming):
+    """Register the commit gate under arming with the stub reviewer as codex."""
     stubs = box.root / "stubs"
     stubs.mkdir()
     subprocess.run(["go", "build", "-o", str(stubs / "codex"), "./e2e/stubreviewer"],
@@ -101,7 +122,7 @@ def arm_commit(box, work, env):
     for key, value in (("reviewer.provider", "codex"), ("reviewer.model", "stub-model"),
                        ("reviewer.runs", "1")):
         steer(["config", "set", key, value], work, env)
-    steer(["commit-gate", "install", "--harness", ARM, "--scope", "project"], work, env)
+    install(["commit-gate"], arming, work, env)
     (work / "README.md").write_text("sandbox\n")
     git(["add", "-A"], work, env)
     git(["commit", "-qm", "init"], work, env)
@@ -113,73 +134,123 @@ def events(home):
     return list(jsonl_rows(home / ".copilot" / "session-state", "events.jsonl"))
 
 
-def check_stop(box, work, rows):
+def hook_windows(rows, kind, calls=None):
+    """The (start, end) ISO timestamps of each Copilot hook invocation of kind; given
+    calls, the (start, end) Unix seconds of each invocation for one of those tool calls."""
+    starts, ends = {}, {}
+    for r in rows:
+        data = r.get("data") or {}
+        key = data.get("hookInvocationId")
+        if data.get("hookType") != kind:
+            continue
+        if r.get("type") == "hook.start" and (calls is None or any(
+                c.get("id") in calls for c in (data.get("input") or {}).get("toolCalls") or [])):
+            starts[key] = r.get("timestamp", "")
+        elif r.get("type") == "hook.end":
+            ends[key] = r.get("timestamp", "")
+    if calls is None:
+        return [(starts[k], ends.get(k, "~")) for k in starts]
+    seconds = lambda stamp: datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+    return [(int(seconds(starts[k])), seconds(ends[k])) for k in starts if k in ends]
+
+
+def check_stop(name, box, work, rows):
     """The block must reach the model as its next prompt and be acted on, its run row
     must carry LABEL, and the runner must let the session end afterwards."""
     failures = []
     prompts = [str((r.get("data") or {}).get("content", "")) for r in rows
                if r.get("type") == "user.message"]
     if not any(FIRST_FAILURE in p for p in prompts):
-        failures.append("copilot-stop: no prompt to the model carries the runner's block reason %r"
+        failures.append(name + ": no prompt to the model carries the runner's block reason %r"
                         % FIRST_FAILURE)
     if not (work / MARKER).exists():
-        failures.append("copilot-stop: the model did not create %s" % MARKER)
+        failures.append(name + ": the model did not create %s" % MARKER)
     runs = list(jsonl_rows(box.home / ".steer" / "state" / "checks", "runs.jsonl"))
     shape = [(r.get("disposition"), r.get("harness"), r.get("stop_hook_active")) for r in runs]
     blocks = [i for i, r in enumerate(runs)
               if r.get("disposition") == "block" and r.get("harness") == LABEL]
     if not blocks:
-        failures.append("copilot-stop: no blocking run row is labeled %r; rows (disposition, "
+        failures.append(name + ": no blocking run row is labeled %r; rows (disposition, "
                         "harness, stop_hook_active): %s" % (LABEL, shape))
     elif not any(r.get("disposition") == "allow" and r.get("exit_code") == 0
                  for r in runs[blocks[0] + 1:]):
-        failures.append("copilot-stop: check.sh never passed after the block; rows: %s" % (shape,))
+        failures.append(name + ": check.sh never passed after the block; rows: %s" % (shape,))
     if runs and runs[-1].get("disposition") == "block" and not any(
             "steer check run: %s" % runs[-1].get("run_id") in p for p in prompts):
-        failures.append("copilot-stop: the session ended on a block that never reached the "
+        failures.append(name + ": the session ended on a block that never reached the "
                         "model; rows: %s" % (shape,))
-    return failures, {"runs": runs}
+    # Copilot runs a Stop's hooks inside one agentStop invocation; two runs in one
+    # window are the project and global runners both running check.sh.
+    windows = hook_windows(rows, "agentStop")
+    crowded = [w for w in windows
+               if sum(w[0][:23] <= str(r.get("started", ""))[:23] <= w[1][:23] for r in runs) > 1]
+    if not windows:
+        failures.append(name + ": Copilot's event log records no agentStop hook invocation")
+    if crowded or any(r.get("concurrent_with") for r in runs):
+        failures.append(name + ": one Stop ran check.sh more than once; windows %s, rows: %s"
+                        % (crowded, shape))
+    return failures, {"runs": runs, "stop_hooks": windows}
 
 
-def check_commit(box, work, rows):
+def check_commit(name, box, work, rows):
     """The gate's deny must reach the model as a failed tool call, its ledger row must
-    carry LABEL, and the gate must rule on the retry that lands."""
+    carry LABEL, the gate must rule on the retry that lands, and each commit attempt
+    must get one ruling."""
     failures = []
     denied = [r for r in rows if r.get("type") == "tool.execution_complete"
               and (r.get("data") or {}).get("success") is False
               and "stub finding 1" in json.dumps(r.get("data"))]
     if not denied:
-        failures.append("copilot-commit: no failed tool call carries the gate's finding")
+        failures.append(name + ": no failed tool call carries the gate's finding")
     ledger = list(jsonl_rows(box.home / ".steer" / "state" / "commit-review", "adjudication.*.jsonl"))
     shape = [(r.get("phase"), r.get("harness"), r.get("chain_id")) for r in ledger]
     chains = {r.get("chain_id") for r in ledger if r.get("phase") == "deny" and r.get("harness") == LABEL}
     if not chains:
-        failures.append("copilot-commit: no deny ledger row is labeled %r; rows (phase, harness, "
+        failures.append(name + ": no deny ledger row is labeled %r; rows (phase, harness, "
                         "chain): %s" % (LABEL, shape))
     elif not any(r.get("chain_id") in chains and r.get("phase") not in ("deny", "chain-end")
                  for r in ledger):
         # Without a ruling on the retry, the commit below landed unreviewed.
-        failures.append("copilot-commit: the gate never ruled on a retry of the denied commit; "
+        failures.append(name + ": the gate never ruled on a retry of the denied commit; "
                         "rows: %s" % (shape,))
     subject = subprocess.run(["git", "log", "-1", "--format=%s"], cwd=work, capture_output=True,
                              text=True).stdout.strip()
     if subject != "add adder":
-        failures.append("copilot-commit: HEAD is %r, not the retried commit" % subject)
-    return failures, {"ledger": ledger, "stub_calls": len(list(jsonl_rows(box.root, "stub.jsonl")))}
+        failures.append(name + ": HEAD is %r, not the retried commit" % subject)
+    attempts = {data.get("toolCallId") for data in (r.get("data") or {} for r in rows
+                if r.get("type") == "tool.execution_start")
+                if data.get("toolName") == "bash"
+                and COMMIT_COMMAND.search(str((data.get("arguments") or {}).get("command", "")))}
+    rulings = [r.get("ts", 0) for r in ledger if r.get("phase") != "chain-end"]
+    stub_calls = len(list(jsonl_rows(box.root, "stub.jsonl")))
+    # A second gate on one attempt writes a second ruling, and reviews again or reads
+    # the first gate's deny as an unchanged retry. The k-th ruling, stamped in whole
+    # seconds, must fall in the k-th attempt's hook invocation.
+    windows = sorted(hook_windows(rows, "preToolUse", attempts))
+    placed = [start <= ts <= end for (start, end), ts in zip(windows, sorted(rulings))]
+    if not (len(windows) == len(rulings) == len(attempts) and all(placed)) \
+            or stub_calls > len(attempts):
+        failures.append(name + ": %d commit attempts in hooks %s got gate rulings at %s and %d "
+                        "reviews; rows: %s" % (len(attempts), windows, rulings, stub_calls, shape))
+    return failures, {"ledger": ledger, "stub_calls": stub_calls, "commit_attempts": len(attempts),
+                      "attempt_hooks": windows}
 
 
-CASES = {"copilot-stop": (arm_stop, check_stop), "copilot-commit": (arm_commit, check_commit)}
+CHANNELS = {"copilot-stop": (arm_stop, check_stop), "copilot-commit": (arm_commit, check_commit)}
+CASES = {channel + suffix: (arm, check, arming)
+         for channel, (arm, check) in CHANNELS.items()
+         for suffix, arming in (("", "project"), ("-global", "global"), ("-both", "both"))}
 
 
 def run(name, args):
-    arm, check = CASES[name]
+    arm, check, arming = CASES[name]
     with steer_sandbox(name, "copilot", args.keep) as (box, env, work):
         git(["init", "-q"], work, env)
-        prompt = arm(box, work, env)
+        prompt = arm(box, work, env, arming)
         subprocess.run(copilot_command(prompt, args.copilot_model), cwd=work, env=env,
                        timeout=900, stdin=subprocess.DEVNULL)
         rows = events(box.home)
-        failures, found = check(box, work, rows)
+        failures, found = check(name, box, work, rows)
         failures += ["%s: %s" % (name, leak) for leak in box.leaks()]
         if args.save:
             out = Path(args.save) / name
@@ -192,7 +263,7 @@ def run(name, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--case", action="append", choices=sorted(CASES),
-                        help="Run only the named case; repeatable (default: both)")
+                        help="Run only the named case; repeatable (default: every case)")
     parser.add_argument("--copilot-model", default="auto",
                         help="Copilot CLI model (default: auto, the only choice on a plan "
                              "without a model picker)")
