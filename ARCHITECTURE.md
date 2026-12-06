@@ -213,9 +213,9 @@ there and reads no author fields or ledger from Copilot's transcript; the ledger
 backstop checks no Copilot release, whose payload names no transcript, the resolver
 stamps such a row's miss `no-reader` (`gate.LedgerMissNoReader`) because Copilot lacks
 `harness.Capabilities.LedgerHarvest`, which
-`mine.ChainEvidence` grades as an outcome not read, and the session miner reads
-no Copilot transcript. The firing audit does read one (see
-[firing audits](#firing-audits)). A Claude Code
+`mine.ChainEvidence` grades as an outcome not read. The session miner and the
+firing audit do read Copilot's transcript (see
+[transcripts](#transcripts-and-session-evidence) and [firing audits](#firing-audits)). A Claude Code
 project row's observed reading in status counts Copilot's reviews and runs, and
 `guardscope.Guarded` counts that registration for Copilot where Copilot is
 installed. A second project hook under `.github/hooks`
@@ -1217,13 +1217,16 @@ session id. Completion clears that binding; unknown processes and code-mode batc
 mixing polls with other operations retain no inferred origin.
 A headless run's user turns (Claude Code `entrypoint: sdk-cli`, a `codex exec`
 rollout) are `Meta`: a program wrote them, such as a reviewer prompt or an agent
-consulting another agent. Claude Code's two interrupt markers are `Meta` too, and
+consulting another agent. Copilot CLI marks a subagent's prompt and Stop feedback
+but no headless `copilot -p` prompt, which reads as typed. Claude Code's two interrupt markers are `Meta` too, and
 carry `Event.Interrupt`: `turn` for a stopped turn, `tool_use` for a declined tool
-call. Codex and Pi set no `Interrupt`; `ReplayDigest` hashes the field only when
+call. Codex, Pi and Copilot CLI set no `Interrupt`; `ReplayDigest` hashes the field only when
 it is set, so their instruments do not move with it.
 Pi session files are trees: the adapter emits only the active leaf's ancestry,
 retains history across model-context compaction, and excludes user-run shell
 commands. Forked history is deduplicated against the parent when it is available.
+Copilot CLI writes a subagent's events into its root's `events.jsonl` under the
+subagent's `agentId`, so each file is one root session and that id is the thread.
 Adapter behavior tests cover these rules; fixture replay separately pins each
 adapter's declared `Instrument` digest.
 
@@ -1235,7 +1238,7 @@ session's launch directory through `checks.RepoRootOf` then `checks.RepoIdentity
 compares canonical roots exactly, which excludes a sibling worktree, a nested
 repository and a submodule under the selected checkout. An adapter reads the launch
 directory at discovery, before the time window applies: Codex and Pi take it from the
-header, and Claude Code reads the first entry of the file because its directory name
+header, Copilot CLI from its `session.start` event, and Claude Code reads the first entry of the file because its directory name
 is munged.
 
 `internal/report/scan.go` owns the shared friction classifier. `command.go`

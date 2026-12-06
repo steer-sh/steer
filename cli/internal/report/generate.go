@@ -10,6 +10,7 @@ import (
 	"github.com/steer-sh/steer-cli/internal/transcript"
 	"github.com/steer-sh/steer-cli/internal/transcript/cc"
 	"github.com/steer-sh/steer-cli/internal/transcript/codex"
+	"github.com/steer-sh/steer-cli/internal/transcript/copilot"
 	"github.com/steer-sh/steer-cli/internal/transcript/pi"
 )
 
@@ -29,6 +30,8 @@ func Adapters(only harness.ID) []transcript.Adapter {
 			out = append(out, codex.New())
 		case harness.Pi:
 			out = append(out, pi.New())
+		case harness.Copilot:
+			out = append(out, copilot.New())
 		}
 	}
 	return out

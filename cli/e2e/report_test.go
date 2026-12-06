@@ -47,6 +47,19 @@ func (s *Sandbox) SeedCodexSession(thread int, cwd string) {
 	})
 }
 
+// SeedCopilotSession writes a Copilot CLI root session launched in cwd under
+// session-state in Copilot's home, which this sandbox's HOME holds.
+func (s *Sandbox) SeedCopilotSession(session, cwd string) {
+	s.t.Helper()
+	ts := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+	s.writeTranscript(filepath.Join(s.Home, ".copilot", "session-state", session, "events.jsonl"), []map[string]any{
+		{"type": "session.start", "id": session + "-start", "timestamp": ts,
+			"data": map[string]any{"sessionId": session, "context": map[string]any{"cwd": cwd}}},
+		{"type": "user.message", "id": session + "-user", "timestamp": ts,
+			"data": map[string]any{"content": "stop adding docstrings"}},
+	})
+}
+
 // reportSessions runs `steer report` in dir with args and returns the sessions it
 // scanned per harness.
 func (s *Sandbox) reportSessions(dir string, args ...string) map[string]int {
@@ -74,7 +87,7 @@ func (s *Sandbox) reportSessions(dir string, args ...string) map[string]int {
 }
 
 // TestReportScopesSessionsToTheCheckout checks which launch directories each scan
-// scope reads, for Claude Code and Codex sessions alike: the checkout, a
+// scope reads, for Claude Code, Codex and Copilot CLI sessions alike: the checkout, a
 // subdirectory, a nested repository, a sibling directory and a symlink to the checkout.
 //
 // pins existing behaviour
@@ -97,6 +110,7 @@ func TestReportScopesSessionsToTheCheckout(t *testing.T) {
 	for i, cwd := range []string{s.Repo, sub, nested, other, link} {
 		s.SeedClaudeSession(fmt.Sprintf("session-%d", i), cwd)
 		s.SeedCodexSession(i+1, cwd)
+		s.SeedCopilotSession(fmt.Sprintf("copilot-%d", i), cwd)
 	}
 
 	for _, tc := range []struct {
@@ -112,7 +126,7 @@ func TestReportScopesSessionsToTheCheckout(t *testing.T) {
 		{"repo-only from a subdirectory", sub, []string{"--repo-only"}, 3},
 	} {
 		got := s.reportSessions(tc.dir, tc.args...)
-		for _, h := range []string{"claude-code", "codex"} {
+		for _, h := range []string{"claude-code", "codex", "copilot"} {
 			if got[h] != tc.want {
 				t.Errorf("%s: %s sessions = %d, want %d (all: %v)", tc.name, h, got[h], tc.want, got)
 			}

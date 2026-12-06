@@ -136,6 +136,8 @@ var registry = map[ID]Harness{
 		HookEnv:               CopilotHookEnv,
 		Capabilities: Capabilities{
 			HookRegistration: true,
+			Transcripts:      true,
+			SubagentThreads:  true,
 		},
 	},
 }

@@ -66,10 +66,10 @@ sessions, and diffs instruction-file directives
 (CLAUDE.md, AGENTS.md) against already-registered steer rules.
 
 Every harness with transcripts on this machine is mined — Claude Code
-(~/.claude/projects), Codex ($CODEX_HOME/sessions) and Pi
+(~/.claude/projects), Codex ($CODEX_HOME/sessions), Pi
 ($PI_CODING_AGENT_SESSION_DIR, else sessions under $PI_CODING_AGENT_DIR or
-~/.pi/agent). Use --harness to read
-one of them alone. A subagent thread is provenance on its
+~/.pi/agent) and Copilot CLI (session-state under $COPILOT_HOME or ~/.copilot).
+Use --harness to read one of them alone. A subagent thread is provenance on its
 root session, never a unit of its own, so every harness's sessions count the
 same way.
 
@@ -842,7 +842,7 @@ func init() {
 	reportCmd.Flags().IntVar(&reportDays, "days", cadence.DefaultWindowDays, "Look-back window in days")
 	reportCmd.Flags().BoolVar(&reportProjectOnly, "project-only", false, "Restrict the scan to transcripts of the current working directory")
 	reportCmd.Flags().BoolVar(&reportRepoOnly, "repo-only", false, "Restrict the scan to transcripts of the current checkout")
-	reportCmd.Flags().StringVar(&reportHarness, "harness", "", "Mine one harness only: all (default), claude-code, codex or pi")
+	reportCmd.Flags().StringVar(&reportHarness, "harness", "", "Mine one harness only: all (default), claude-code, codex, pi or copilot")
 	reportCmd.Flags().IntVar(&reportMaxBytes, "max-digest-bytes", report.DefaultMaxDigestBytes, "Size bound of the printed index page")
 	reportCmd.AddCommand(reportShowCmd)
 	reportShowCmd.Flags().StringVar(&reportShowReport, "report", "", "The report_id the index printed; refuse any other stored report")
