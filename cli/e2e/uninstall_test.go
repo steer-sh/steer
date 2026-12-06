@@ -182,3 +182,69 @@ func TestRemovedPluginNoticeNamesUninstall(t *testing.T) {
 		t.Errorf("the notice outlived the uninstall: %s", row)
 	}
 }
+
+// TestCopilotGlobalGateInstallStatusUninstall arms the commit gate for Copilot CLI
+// alone and requires its own hook file running Claude Code's review, a global
+// Copilot row in status, and an uninstall limited to Copilot that names the file
+// and deletes it.
+//
+// pins existing behaviour
+func TestCopilotGlobalGateInstallStatusUninstall(t *testing.T) {
+	t.Parallel()
+	s := NewSandbox(t)
+	s.Write("../home/.copilot/.keep", "")
+	s.MustSteer("commit-gate", "install", "--harness", "copilot", "--scope", "global")
+	rel := filepath.Join(".copilot", "hooks", "steer-commit-gate.json")
+	var file struct {
+		Hooks map[string][]struct {
+			Bash       string `json:"bash"`
+			Matcher    string `json:"matcher"`
+			TimeoutSec int    `json:"timeoutSec"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal([]byte(s.homeFile(rel)), &file); err != nil {
+		t.Fatal(err)
+	}
+	hooks := file.Hooks["PreToolUse"]
+	if len(hooks) != 1 || !strings.HasSuffix(hooks[0].Bash, " commit-gate review --unless-project-gate") || hooks[0].Matcher != "Bash" || hooks[0].TimeoutSec <= 0 {
+		t.Fatalf("~/%s = %s, want one timed Bash hook running the review", rel, s.homeFile(rel))
+	}
+	if fileExists(filepath.Join(s.Home, ".claude", "settings.json")) {
+		t.Error("a Copilot install wrote Claude Code's global settings")
+	}
+
+	var doc struct {
+		Posture struct {
+			CommitGate []struct {
+				Harness    string `json:"harness"`
+				Scope      string `json:"scope"`
+				Registered bool   `json:"registered"`
+				Effective  bool   `json:"effective"`
+			} `json:"commit_gate"`
+		} `json:"posture"`
+	}
+	if err := json.Unmarshal([]byte(s.MustSteer("status", "--json").Stdout), &doc); err != nil {
+		t.Fatal(err)
+	}
+	var rows int
+	for _, row := range doc.Posture.CommitGate {
+		if row.Harness == "copilot" {
+			rows++
+			if row.Scope != "global" || !row.Registered || !row.Effective {
+				t.Errorf("Copilot gate row = %+v, want registered and effective at global scope", row)
+			}
+		}
+	}
+	if rows != 1 {
+		t.Errorf("status lists %d Copilot gate rows, want the one global row", rows)
+	}
+
+	plan := s.MustSteer("uninstall", "--harness", "copilot")
+	if !strings.Contains(plan.Stdout, "Copilot CLI, global scope: commit gate") {
+		t.Errorf("the plan does not name the Copilot gate:\n%s", plan.Stdout)
+	}
+	s.MustSteer("uninstall", "--harness", "copilot", "--apply")
+	if fileExists(filepath.Join(s.Home, rel)) {
+		t.Errorf("~/%s survived uninstall --harness copilot --apply", rel)
+	}
+}

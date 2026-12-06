@@ -331,6 +331,30 @@ func relinkCopilotMaster(r *installReport, scope string) (int, error) {
 		copilot.MasterCommand)
 }
 
+// relinkCopilotGate repoints the global gate file Steer owns for Copilot CLI,
+// keeping its timeout. Project scope is Claude Code's.
+func relinkCopilotGate(r *installReport, scope, path string) (int, error) {
+	if scope != claude.GlobalScope {
+		return 0, nil
+	}
+	gate := copilot.CommitGateArming(scope)
+	next, ok := relinked(gate.Registered, gate.Command, path)
+	if !ok {
+		return 0, nil
+	}
+	// A file holding a hook of the user's is never rewritten.
+	if !gate.Owned {
+		r.action(fmt.Sprintf("copilot, %s scope: %s holds hooks Steer did not write, so its commit gate "+
+			"still runs %s; move the other hooks out and run: steer bin install", scope, gate.Path, gate.Command))
+		return 0, nil
+	}
+	if _, err := copilot.RegisterCommitGate(scope, next, gate.Timeout); err != nil {
+		return 0, err
+	}
+	reportRelink(r, string(harness.Copilot), scope, "commit gate", next)
+	return 1, nil
+}
+
 // relinkMaster re-registers a harness's guard master whose registered command is
 // stale, and reports the new command.
 func relinkMaster(r *installReport, id harness.ID, scope string, stale func() (bool, error),
@@ -466,6 +490,11 @@ func repointRegistrations(r *installReport, path string) (int, error) {
 		}
 		rewritten += n
 		n, err = relinkCopilotMaster(r, scope)
+		if err != nil {
+			return rewritten, err
+		}
+		rewritten += n
+		n, err = relinkCopilotGate(r, scope, path)
 		if err != nil {
 			return rewritten, err
 		}

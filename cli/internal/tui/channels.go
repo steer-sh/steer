@@ -11,6 +11,7 @@ import (
 	"github.com/steer-sh/steer-cli/internal/checks"
 	"github.com/steer-sh/steer-cli/internal/claude"
 	"github.com/steer-sh/steer-cli/internal/codex"
+	"github.com/steer-sh/steer-cli/internal/copilot"
 	"github.com/steer-sh/steer-cli/internal/gate"
 	"github.com/steer-sh/steer-cli/internal/gate/harvests"
 	"github.com/steer-sh/steer-cli/internal/gate/resolve"
@@ -248,6 +249,14 @@ func (m *Model) toggleChannel(row channelRow) error {
 			review, _ := steerbin.HookCommand("commit-gate review-pi")
 			_, err := pi.RegisterCommitGateAndResolver(row.scope, cwd,
 				review, timeout, resolver, backfillTimeout)
+			return err
+		case harness.Copilot:
+			if on {
+				_, _, err := copilot.RemoveCommitGate(row.scope)
+				return err
+			}
+			review, _ := steerbin.HookCommand(copilot.GateArgs)
+			_, err := copilot.RegisterCommitGate(row.scope, review, timeout)
 			return err
 		default:
 			if on {

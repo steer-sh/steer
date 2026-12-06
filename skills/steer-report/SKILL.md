@@ -260,7 +260,9 @@ candidate's `undecided_chains`.
   A corpus records no scope, so both scopes of one harness report the same
   evidence. One guard store serves both harnesses but each harness holds its
   own registration, so a scope alone does not identify a row: `commit_gate` and
-  `resolver` report one row per harness per scope. `trust` is `not-applicable` (the harness reviews no hook trust),
+  `resolver` report one row per harness per scope, except Copilot CLI: its project
+  scope is Claude Code's registration, so it has a global `commit_gate` row alone
+  and no `resolver` row. `trust` is `not-applicable` (the harness reviews no hook trust),
   `approved` (Codex's saved hash equals the computed one and nothing turned the hook
   off), `disabled`, `hooks-off` (Codex's whole hooks feature is off), `modified` (the
   hashes differ, cause unknown), `missing`,

@@ -16,6 +16,7 @@ import (
 	"github.com/steer-sh/steer-cli/internal/cadence"
 	"github.com/steer-sh/steer-cli/internal/claude"
 	codexhooks "github.com/steer-sh/steer-cli/internal/codex"
+	"github.com/steer-sh/steer-cli/internal/copilot"
 	"github.com/steer-sh/steer-cli/internal/evidence"
 	"github.com/steer-sh/steer-cli/internal/gate"
 	"github.com/steer-sh/steer-cli/internal/gate/mine"
@@ -802,6 +803,8 @@ func stableRegistered(path string) bool {
 	piGate, piResolver := pihooks.CommitGateArming(g, cwd), pihooks.ResolverArming(g, cwd)
 	add(piGate.Registered, piGate.Command)
 	add(piResolver.Registered, piResolver.Command)
+	copilotGate := copilot.CommitGateArming(g)
+	add(copilotGate.Registered, copilotGate.Command)
 	for _, target := range runnerHarnesses {
 		if a, err := checkRunnerArming(target, g); err == nil {
 			add(a.Registered, a.Command)

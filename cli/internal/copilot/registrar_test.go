@@ -127,7 +127,7 @@ func TestGlobalMasterInAnOldFormIsStale(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	narrowed, err := hookFileContent(command)
+	narrowed, err := guardsFile.content(command, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,56 +187,145 @@ func TestProjectScopeIsClaudeCodes(t *testing.T) {
 	}
 }
 
-// A file of the user's under the hook file's name, or Steer's file with a hook
-// of the user's added, is neither replaced nor deleted.
+// The global commit gate is one PreToolUse hook running Claude Code's review
+// under Bash with the reviewer's wall clock, in a file Steer owns whole beside
+// the guards file. Project scope is Claude Code's registration and writes nothing.
+func TestGlobalGateLivesInItsOwnHookFile(t *testing.T) {
+	repo, copilotHome := isolate(t)
+	const command = "steer " + GateArgs
+	if _, err := RegisterCommitGate(harness.ProjectScope, command, 460); err != ErrProjectGate {
+		t.Fatalf("project registration = %v, want ErrProjectGate", err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, ".github")); !os.IsNotExist(err) {
+		t.Fatalf("project registration wrote under .github: %v", err)
+	}
+	for _, other := range []string{"steer commit-gate review-codex", "steer commit-gate review"} {
+		if _, err := RegisterCommitGate(harness.GlobalScope, other, 460); err == nil {
+			t.Fatalf("registered %q, which is not the review that stands aside for a project gate", other)
+		}
+	}
+	path, err := RegisterCommitGate(harness.GlobalScope, command, 460)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(copilotHome, "hooks", GateFileName); path != want {
+		t.Fatalf("gate file = %q, want %q", path, want)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file writtenFile
+	if err := json.Unmarshal(raw, &file); err != nil {
+		t.Fatal(err)
+	}
+	want := writtenHook{Type: "command", Bash: command, Matcher: "Bash", TimeoutSec: 460}
+	if hooks := file.Hooks["PreToolUse"]; file.Version != 1 || len(file.Hooks) != 1 || len(hooks) != 1 || hooks[0] != want {
+		t.Fatalf("gate file = %s, want version 1 and the one hook %+v", raw, want)
+	}
+	arming := CommitGateArming(harness.GlobalScope)
+	if !arming.Registered || !arming.Effective() || !arming.Owned || arming.Timeout != 460 || arming.Command != command {
+		t.Fatalf("arming = %+v, want the registered, owned gate", arming)
+	}
+	if CommitGateArming(harness.ProjectScope).Registered {
+		t.Fatal("the global file reads as a project registration")
+	}
+	if registered, err := (Registrar{}).MasterRegistered(harness.GlobalScope); err != nil || registered {
+		t.Fatalf("the gate file reads as a guard master registration: %v, %v", registered, err)
+	}
+
+	if _, removed, err := RemoveCommitGate(harness.GlobalScope); err != nil || !removed {
+		t.Fatalf("removal = %v, %v", removed, err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("gate file still present after removal: %v", err)
+	}
+	if _, removed, err := RemoveCommitGate(harness.GlobalScope); err != nil || removed {
+		t.Fatalf("a second removal = %v, %v; want nothing removed", removed, err)
+	}
+}
+
+// A file of the user's under a hook file's name, or Steer's file with a hook of
+// the user's added, is neither replaced nor deleted.
 func TestAnUnownedHookFileIsLeftAlone(t *testing.T) {
-	for _, command := range []string{"./lint.sh", "echo steer-hooks.py", "python3 /tmp/steer-hooks.py", "", "timeout", "matcher", "chained"} {
-		t.Run(command, func(t *testing.T) {
-			_, copilotHome := isolate(t)
-			path := filepath.Join(copilotHome, "hooks", GuardsFileName)
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			hook := command
-			if hook == "" || hook == "timeout" || hook == "matcher" || hook == "chained" {
-				// Steer's own command beside one of the user's, or with a field
-				// of the user's added.
-				own, err := MasterCommand()
-				if err != nil {
+	channels := []struct {
+		file     ownedFile
+		own      func() (string, error)
+		register func() error
+		remove   func() error
+		// rewrites reports whether bin install would rewrite the file.
+		rewrites func() (bool, error)
+	}{
+		{
+			file:     guardsFile,
+			own:      MasterCommand,
+			register: func() error { return Registrar{}.RegisterMaster(harness.GlobalScope) },
+			remove:   func() error { return Registrar{}.RemoveMaster(harness.GlobalScope) },
+			rewrites: func() (bool, error) { return Registrar{}.MasterCommandStale(harness.GlobalScope) },
+		},
+		{
+			file: gateFile,
+			own:  func() (string, error) { return "steer " + GateArgs, nil },
+			register: func() error {
+				_, err := RegisterCommitGate(harness.GlobalScope, "steer "+GateArgs, 460)
+				return err
+			},
+			remove: func() error { _, _, err := RemoveCommitGate(harness.GlobalScope); return err },
+			rewrites: func() (bool, error) {
+				a := CommitGateArming(harness.GlobalScope)
+				return a.Registered && a.Owned, nil
+			},
+		},
+	}
+	for _, channel := range channels {
+		for _, command := range []string{"./lint.sh", "echo steer-hooks.py", "python3 /tmp/steer-hooks.py", "", "timeout", "matcher", "chained"} {
+			t.Run(channel.file.name+"/"+command, func(t *testing.T) {
+				_, copilotHome := isolate(t)
+				path := filepath.Join(copilotHome, "hooks", channel.file.name)
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				quoted, _ := json.Marshal(own)
-				added := `"},{"type":"command","bash":"./lint.sh`
-				switch hook {
-				case "timeout":
-					added = `","timeoutSec":"60`
-				case "chained":
-					added = `; ./log.sh`
-				case "matcher":
-					added = `","matcher":{"user":"setting"},"type":"command`
+				hook := command
+				if hook == "" || hook == "timeout" || hook == "matcher" || hook == "chained" {
+					// Steer's own command beside one of the user's, or with a field
+					// of the user's added.
+					own, err := channel.own()
+					if err != nil {
+						t.Fatal(err)
+					}
+					quoted, _ := json.Marshal(own)
+					added := `"},{"type":"command","bash":"./lint.sh`
+					switch hook {
+					case "timeout":
+						added = `","timeoutSec":"60`
+					case "chained":
+						added = `; ./log.sh`
+					case "matcher":
+						added = `","matcher":{"user":"setting"},"type":"command`
+					}
+					hook = string(quoted[1:len(quoted)-1]) + added
 				}
-				hook = string(quoted[1:len(quoted)-1]) + added
-			}
-			mine := `{"version":1,"hooks":{"PreToolUse":[{"type":"command","bash":"` + hook + `"}]}}`
-			if err := os.WriteFile(path, []byte(mine), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			r := Registrar{}
-			if err := r.RegisterMaster(harness.GlobalScope); err == nil {
-				t.Error("registration replaced a hook file holding a hook Steer did not write")
-			}
-			if err := r.RemoveMaster(harness.GlobalScope); err == nil {
-				t.Error("removal deleted a hook file holding a hook Steer did not write")
-			}
-			// A known field of another type fails the read itself, which stops
-			// bin install with the file's name and rewrites nothing.
-			stale, err := r.MasterCommandStale(harness.GlobalScope)
-			if stale || (err != nil) != (command == "matcher") {
-				t.Errorf("stale = %v, %v; bin install would rewrite the file or misread it", stale, err)
-			}
-			if got, err := os.ReadFile(path); err != nil || string(got) != mine {
-				t.Fatalf("hook file = %q, %v; want it unchanged", got, err)
-			}
-		})
+				mine := `{"version":1,"hooks":{"PreToolUse":[{"type":"command","bash":"` + hook + `"}]}}`
+				if err := os.WriteFile(path, []byte(mine), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if err := channel.register(); err == nil {
+					t.Error("registration replaced a hook file holding a hook Steer did not write")
+				}
+				if err := channel.remove(); err == nil {
+					t.Error("removal deleted a hook file holding a hook Steer did not write")
+				}
+				// A known field of another type fails the guards file's read itself,
+				// which stops bin install with the file's name and rewrites nothing.
+				rewrites, err := channel.rewrites()
+				wantErr := command == "matcher" && channel.file.name == GuardsFileName
+				if rewrites || (err != nil) != wantErr {
+					t.Errorf("rewrites = %v, %v; bin install would rewrite the file or misread it", rewrites, err)
+				}
+				if got, err := os.ReadFile(path); err != nil || string(got) != mine {
+					t.Fatalf("hook file = %q, %v; want it unchanged", got, err)
+				}
+			})
+		}
 	}
 }

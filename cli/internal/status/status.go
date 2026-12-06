@@ -732,6 +732,22 @@ func collectPosture(cfg gate.Config, ev mine.EvidenceSet) Posture {
 				Command:    pg.Command,
 			}, ledgerCorpus, observed.gate[piID]))
 		}
+		// Copilot CLI's project gate is Claude Code's registration, so it has a
+		// global row alone, where Copilot is installed or the file registers it.
+		if scope == harness.GlobalScope {
+			og := copilot.CommitGateArming(scope)
+			if !harness.Unlisted(harness.Copilot) || og.Registered {
+				p.CommitGate = append(p.CommitGate, withEvidence(ScopeArming{
+					Harness:    string(harness.Copilot),
+					Scope:      scope,
+					Registered: og.Registered,
+					Effective:  og.Effective(),
+					Timeout:    og.Timeout,
+					Trust:      TrustNotApplicable,
+					Command:    og.Command,
+				}, ledgerCorpus, observed.gateAt(harness.Copilot, scope)))
+			}
+		}
 		// The resolver rides the turn-end events, with no matcher: registered is
 		// effective. Claude Code's counts as registered on Stop and SubagentStop both,
 		// as Codex's does. The rows follow the commit gate's harness order, because a

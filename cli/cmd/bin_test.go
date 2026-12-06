@@ -11,6 +11,7 @@ import (
 
 	"github.com/steer-sh/steer-cli/internal/claude"
 	codexhooks "github.com/steer-sh/steer-cli/internal/codex"
+	"github.com/steer-sh/steer-cli/internal/copilot"
 	"github.com/steer-sh/steer-cli/internal/steerbin"
 	"github.com/steer-sh/steer-cli/internal/testhome"
 )
@@ -310,3 +311,49 @@ func TestRecordPluginCopiesNamesEveryInstalledPlugin(t *testing.T) {
 
 // quietReport is an install report that prints nothing.
 func quietReport() *installReport { return &installReport{out: io.Discard} }
+
+// A Copilot CLI global gate written with the bare word is repointed to the stable
+// executable with its timeout kept, then counts as a global registration that calls
+// it, and uninstall names its file and deletes it.
+func TestCopilotGlobalGateIsRelinkedThenUninstalled(t *testing.T) {
+	home := t.TempDir()
+	testhome.Set(t, home)
+	t.Setenv("COPILOT_HOME", "")
+	if _, err := copilot.RegisterCommitGate(claude.GlobalScope, "steer "+copilot.GateArgs, 460); err != nil {
+		t.Fatal(err)
+	}
+	path, err := steerbin.Ensure()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stableRegistered(path) {
+		t.Fatal("a bare-word gate reads as calling the stable executable")
+	}
+	if rewritten, err := relinkCopilotGate(quietReport(), claude.GlobalScope, path); err != nil || rewritten != 1 {
+		t.Fatalf("relink rewrote %d, %v; want 1", rewritten, err)
+	}
+	gate := copilot.CommitGateArming(claude.GlobalScope)
+	if want := steerbin.Quote(path) + " " + copilot.GateArgs; gate.Command != want || gate.Timeout != 460 || !gate.Effective() {
+		t.Fatalf("gate = %+v, want %q with timeout 460 under Bash", gate, want)
+	}
+	if !stableRegistered(path) {
+		t.Fatal("a Copilot-only gate does not count as a global registration, so SessionStart never refreshes the binary")
+	}
+
+	items, err := uninstallItems(claude.GlobalScope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var removed bool
+	for _, item := range items {
+		if item.What == "Copilot CLI, global scope: commit gate" && item.Path == gate.Path {
+			if err := item.Remove(); err != nil {
+				t.Fatal(err)
+			}
+			removed = true
+		}
+	}
+	if _, err := os.Stat(gate.Path); !removed || !os.IsNotExist(err) {
+		t.Fatalf("uninstall named the gate file: %v; file after removal: %v", removed, err)
+	}
+}

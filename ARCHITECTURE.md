@@ -192,7 +192,8 @@ notice, the dashboard's issue list and Fixes, and repair targeting leave it out,
 an installed Pi the operator never armed is offered for arming, never reported as
 broken, and never registered by a repair aimed at another harness.
 
-Copilot CLI is optional in the same way, and it registers guards only. It runs a
+Copilot CLI is optional in the same way, and it registers guards and the commit
+gate. It runs a
 repository's `.claude/settings.json` hooks under Claude Code's event and field
 names and reads its `CLAUDE.md`, so its project scope is Claude Code's
 registration: `copilot.Registrar` hands project calls to `claude.Registrar`, and
@@ -216,7 +217,17 @@ installed. A second project hook under `.github/hooks`
 would run the master twice per call. Globally it reads neither `~/.claude` file,
 so Steer owns `~/.copilot/hooks/steer-guards.json` whole (its PreToolUse hook runs
 the master with `--harness copilot`) and writes rules to
-`~/.copilot/copilot-instructions.md` (`Harness.GlobalInstructionFile`). Copilot CLI
+`~/.copilot/copilot-instructions.md` (`Harness.GlobalInstructionFile`). Its global
+commit gate is a second file Steer owns whole, `~/.copilot/hooks/steer-commit-gate.json`:
+one PreToolUse hook under the `Bash` matcher running Claude Code's review
+(`copilot.GateArgs`) with the reviewer's wall clock as `timeoutSec`, and no
+resolver, because the resolver reads no Copilot transcript. Its `--unless-project-gate`
+answers nothing where the payload's directory registers Claude Code's project gate on `Bash`
+with a steer command that resolves here,
+which Copilot runs for the same call. Both files go through one
+`ownedFile` (`cli/internal/copilot/hookfile.go`), which replaces, rewrites or
+deletes a file only while it holds Steer's one hook and nothing else.
+`--harness copilot --scope project` arms Claude Code's project gate instead. Copilot CLI
 sends its apply_patch call as tool `Edit` with the patch string as `tool_input`,
 which the runtime parses like Codex's patch.
 

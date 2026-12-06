@@ -79,7 +79,8 @@ Read the linked architecture section before changing the corresponding boundary:
   does (`harness.Unlisted`; a rules row needs a Steer rule in Pi's document), and a
   command naming no harness writes Pi files only where that directory exists. A new
   status reading or default write target must apply the same test.
-  Copilot CLI is optional too and has guards only: its project scope is Claude
+  Copilot CLI is optional too and has guards and a global commit gate, each in a
+  hook file Steer owns whole (`copilot.ownedFile`): its project scope is Claude
   Code's `.claude/settings.json` and `CLAUDE.md` (`cli/internal/copilot/`), so a
   project write or status row for it must not add a second registration.
   A hook invoked as Claude Code under Copilot's hook marker records `copilot`:

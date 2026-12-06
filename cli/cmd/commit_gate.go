@@ -1,7 +1,9 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +18,7 @@ import (
 	"github.com/steer-sh/steer-cli/internal/checks"
 	"github.com/steer-sh/steer-cli/internal/claude"
 	codexhooks "github.com/steer-sh/steer-cli/internal/codex"
+	"github.com/steer-sh/steer-cli/internal/copilot"
 	"github.com/steer-sh/steer-cli/internal/gate"
 	"github.com/steer-sh/steer-cli/internal/gate/cc"
 	gatecodex "github.com/steer-sh/steer-cli/internal/gate/codex"
@@ -62,7 +65,7 @@ blocks the commit while a finding stands, writing an adjudication row for every
 decision.
 
 Each harness's hook shares one review engine:
-  review        PreToolUse hook for Claude Code — reads a JSON payload on stdin
+  review        PreToolUse hook for Claude Code and Copilot CLI — reads a JSON payload on stdin
   review-codex  PreToolUse hook for Codex — reads a JSON payload on stdin
   review-pi     tool_call hook for Pi — the Pi bridge sends it a JSON payload on stdin`,
 	Example: `  steer commit-gate install --harness claude-code --scope global
@@ -154,8 +157,43 @@ var commitGateReviewCmd = &cobra.Command{
 	Use:   "review",
 	Short: "PreToolUse hook: rule on a Bash `git commit` before it runs",
 	Long: `review reads a Claude Code PreToolUse payload on stdin and writes the hook's
-reply on stdout. It always exits 0: a gate that cannot answer must fail open.`,
-	RunE: reviewRunE(cc.Run),
+reply on stdout. It always exits 0: a gate that cannot answer must fail open.
+
+--unless-project-gate answers nothing when the payload's directory has Claude Code's
+project commit gate registered. Copilot CLI's global gate runs with it, because
+Copilot also runs that project registration.`,
+	RunE: reviewRunE(func(ctx context.Context, cfg gate.Config, reviewer gate.Reviewer, stdin io.Reader, stdout io.Writer) {
+		if commitGateUnlessProject {
+			raw, err := io.ReadAll(io.LimitReader(stdin, maxHookInput))
+			if err != nil || projectGateRuns(raw) {
+				return
+			}
+			stdin = bytes.NewReader(raw)
+		}
+		cc.Run(ctx, cfg, reviewer, stdin, stdout)
+	}),
+}
+
+// commitGateUnlessProject makes review answer nothing where Claude Code's project
+// gate is registered.
+var commitGateUnlessProject bool
+
+// projectGateRuns reports whether Claude Code's project settings at the payload's
+// directory register the commit gate on Bash with a steer command that resolves here, so
+// it reviews this call itself. A committed registration can name another
+// machine's executable.
+func projectGateRuns(payload []byte) bool {
+	var p struct {
+		CWD string `json:"cwd"`
+	}
+	if json.Unmarshal(payload, &p) == nil && p.CWD != "" {
+		if err := os.Chdir(p.CWD); err != nil {
+			return false
+		}
+	}
+	arming := claude.CommitGateHookArmed(claude.ProjectScope)
+	return arming.Effective() && steerbin.IsSteerCommand(arming.Command) &&
+		steerbin.Resolve(arming.Command) == steerbin.Resolvable
 }
 
 // commitGatePreCommitCmd answers the git pre-commit hook an earlier Steer installed,
@@ -315,11 +353,18 @@ func truncateDetail(text string, n int) string {
 }
 
 // gateHarnesses are the harnesses Steer can arm the commit gate in.
-var gateHarnesses = []harness.ID{harness.ClaudeCode, harness.Codex, harness.Pi}
+var gateHarnesses = []harness.ID{harness.ClaudeCode, harness.Codex, harness.Pi, harness.Copilot}
 
-// gateHarness parses a --harness value for the commit gate.
-func gateHarness(name string) (harness.ID, error) {
-	return harnessAmong(name, gateHarnesses, "the commit gate supports")
+// gateHarness parses a --harness value for the commit gate at scope. Copilot CLI
+// runs a repository's Claude Code hooks, so its project gate is Claude Code's
+// registration, and a second one would review each commit twice.
+func gateHarness(name, scope string) (harness.ID, error) {
+	target, err := harnessAmong(name, gateHarnesses, "the commit gate supports")
+	if err == nil && target == harness.Copilot && scope == harness.ProjectScope {
+		fmt.Println("Copilot CLI runs this repository's Claude Code hooks, so its project commit gate is Claude Code's registration.")
+		return harness.ClaudeCode, nil
+	}
+	return target, err
 }
 
 var commitGateInstallCmd = &cobra.Command{
@@ -338,7 +383,7 @@ reviewer timeout so the pair cannot drift.`,
 func installReviewChannel(cfg gate.Config) error {
 	scope := currentScope()
 	timeout := cfg.HookTimeout()
-	target, err := gateHarness(commitGateHarness)
+	target, err := gateHarness(commitGateHarness, scope)
 	if err != nil {
 		return err
 	}
@@ -361,6 +406,11 @@ func installReviewChannel(cfg gate.Config) error {
 		hookCommand = commitGatePiCommand()
 		path, err = pihooks.RegisterCommitGateAndResolver(scope, cwd,
 			hookCommand, timeout, backfillCommand(), backfillHookTimeout)
+	case harness.Copilot:
+		// Claude Code's review, without its resolver, which reads no Copilot CLI
+		// transcript.
+		hookCommand = steerHookCommand(copilot.GateArgs)
+		path, err = copilot.RegisterCommitGate(scope, hookCommand, timeout)
 	default:
 		// The review hook and the resolver are one Claude Code installation, armed in
 		// one write: the review writes the rows the resolver later reconciles from the
@@ -389,6 +439,9 @@ func installReviewChannel(cfg gate.Config) error {
 	case harness.Pi:
 		registered += "\nReview outcomes: read at the end of each turn (agent_before_settle handler)" +
 			"\nExtension: " + path
+	case harness.Copilot:
+		registered += "\nReview outcomes: not read back; the resolver reads no Copilot CLI transcript" +
+			"\nHooks: " + path
 	}
 	fmt.Println()
 	fmt.Println(renderInstallReadiness(target, scope, installSteps(cfg, target, hookCommand, scope, path), registered))
@@ -530,6 +583,9 @@ func pinnedRegistrations() []pinnedRegistration {
 			add("codex "+scope+" scope", arming.Command, "steer bin install")
 		}
 	}
+	if arming := copilot.CommitGateArming(claude.GlobalScope); arming.Registered {
+		add("copilot global scope", arming.Command, "steer bin install")
+	}
 	return pinned
 }
 
@@ -583,7 +639,7 @@ runs in. It removes only a hook that is exactly the one Steer wrote.`,
 			return errors.New(commitGateRemoveUsage())
 		}
 		scope := currentScope()
-		target, err := gateHarness(commitGateRemoveHarness)
+		target, err := gateHarness(commitGateRemoveHarness, scope)
 		if err != nil {
 			return err
 		}
@@ -598,6 +654,8 @@ runs in. It removes only a hook that is exactly the one Steer wrote.`,
 			path, removed, err = codexhooks.RemoveCommitGateAndResolver(scope, cwd)
 		case harness.Pi:
 			path, removed, err = pihooks.RemoveCommitGateAndResolver(scope, cwd)
+		case harness.Copilot:
+			path, removed, err = copilot.RemoveCommitGate(scope)
 		default:
 			// Both steer-owned Claude Code entries come down in one write, preserving
 			// unrelated PreToolUse and Stop hooks.
@@ -699,6 +757,9 @@ func commitGateRemoveUsage() string {
 		}
 		if pihooks.CommitGateArming(scope, cwd).Registered {
 			found = append(found, string(harness.Pi)+" "+scope)
+		}
+		if copilot.CommitGateArming(scope).Registered {
+			found = append(found, string(harness.Copilot)+" "+scope)
 		}
 	}
 	registered := "none"
@@ -847,10 +908,12 @@ func init() {
 	commitGateCmd.PersistentFlags().IntVar(&commitGateRuns, "runs", 0,
 		"Reviewers in the panel; default 3")
 
+	commitGateReviewCmd.Flags().BoolVar(&commitGateUnlessProject, "unless-project-gate", false,
+		"Answer nothing where Claude Code's project commit gate is registered")
 	commitGateInstallCmd.Flags().StringVar(&commitGateHarness, "harness", "claude-code",
-		"PreToolUse harness (claude-code|codex|pi)")
+		"PreToolUse harness (claude-code|codex|pi|copilot)")
 	commitGateRemoveCmd.Flags().StringVar(&commitGateRemoveHarness, "harness", "",
-		"PreToolUse harness (claude-code|codex|pi), required")
+		"PreToolUse harness (claude-code|codex|pi|copilot), required")
 	commitGateRemoveCmd.Flags().BoolVar(&commitGateRemovePreCommit, "precommit", false,
 		"Remove this repository's git pre-commit hook from Steer's removed pre-commit review")
 }
