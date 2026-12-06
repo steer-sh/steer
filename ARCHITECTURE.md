@@ -196,7 +196,9 @@ Copilot CLI is optional in the same way, and it registers guards only. It runs a
 repository's `.claude/settings.json` hooks under Claude Code's event and field
 names and reads its `CLAUDE.md`, so its project scope is Claude Code's
 registration: `copilot.Registrar` hands project calls to `claude.Registrar`, and
-status gives Copilot no project rows. A Claude Code project hook on an event
+status gives Copilot no project rows where Claude Code is installed. Without
+Claude Code, Copilot keeps its project rules row, and its guard-runner row while
+the project registers no master, which offers the arming. A Claude Code project hook on an event
 Copilot emits runs under Copilot too, the commit gate's PreToolUse hook and the
 Stop check runner included, and records its work as Claude Code's. A second project hook under `.github/hooks`
 would run the master twice per call. Globally it reads neither `~/.claude` file,

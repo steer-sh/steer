@@ -127,6 +127,76 @@ func TestAnUnregisteredHarnessReportsNoMaster(t *testing.T) {
 	}
 }
 
+// TestACopilotOnlyProjectReadsOneRunner pins Copilot CLI's project row on a
+// machine without Claude Code: it stands for the shared .claude/settings.json
+// only while that file registers no master, so arming is offered once, and a
+// registered project reads one runner, Claude Code's, never two for one hook.
+// That runner reads detached when the file names a master outside the store, and
+// Copilot CLI is the repair's target for it; an unregistered store stays unarmed.
+func TestACopilotOnlyProjectReadsOneRunner(t *testing.T) {
+	root := projectDir(t)
+	home := t.TempDir()
+	testhome.Set(t, home)
+	t.Setenv("COPILOT_AGENT_SESSION_ID", "")
+	t.Setenv("CODEX_HOME", filepath.Join(home, "no-codex"))
+	t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(home, "no-pi"))
+	if err := os.MkdirAll(filepath.Join(home, ".copilot"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	runners := func() []string {
+		var ids []string
+		for _, row := range MasterRuntimes(claude.ProjectScope) {
+			if row.Harness == "claude-code" || row.Harness == "copilot" {
+				ids = append(ids, row.Harness)
+			}
+		}
+		return ids
+	}
+	if got := runners(); !slices.Equal(got, []string{"claude-code", "copilot"}) {
+		t.Fatalf("unregistered project runners = %v, want Claude Code and Copilot CLI", got)
+	}
+	if row := rowFor(t, MasterRuntimes(claude.ProjectScope), "copilot"); !row.Installed {
+		t.Fatalf("the Copilot row offers no arming: %#v", row)
+	}
+
+	registerMaster(t, root, filepath.Join(root, ".steer", "hooks", claude.MasterHookName))
+	if got := runners(); !slices.Equal(got, []string{"claude-code"}) {
+		t.Fatalf("registered project runners = %v, want Claude Code's alone", got)
+	}
+
+	if _, err := claude.InstallManagedHook(claude.ProjectScope, claude.InstallManagedHookInput{
+		HookName: "no-bare-python", Rule: "use python3 instead",
+		Content:  []byte("#!/usr/bin/env python3\nimport sys\n\ndef main():\n    sys.exit(0)\n\nif __name__ == '__main__':\n    main()\n"),
+		Metadata: claude.HookInstallMetadata{Source: claude.SourceGenerated},
+	}, claude.Registrar{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(root, ".claude", "settings.json")); err != nil {
+		t.Fatal(err)
+	}
+	rows := MasterRuntimes(claude.ProjectScope)
+	if row := rowFor(t, rows, "claude-code"); row.Detached() {
+		t.Fatalf("an unregistered store under Copilot CLI alone reads Claude Code detached: %#v", row)
+	}
+	if row := rowFor(t, rows, "copilot"); !row.Unarmed() {
+		t.Fatalf("an unregistered store under Copilot CLI alone = %#v, want an unarmed Copilot row", row)
+	}
+
+	registerMaster(t, root, filepath.Join(root, "elsewhere", claude.MasterHookName))
+	if err := os.MkdirAll(filepath.Join(home, "pi"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(home, "pi"))
+	rows = MasterRuntimes(claude.ProjectScope)
+	if row := rowFor(t, rows, "claude-code"); !row.Detached() {
+		t.Fatalf("a shared registration outside the store under Copilot CLI alone = %#v, want detached", row)
+	}
+	if got := RepairTargets(nil, rows, claude.ProjectScope); !slices.Contains(got, "copilot") {
+		t.Fatalf("repair targets = %v, want Copilot CLI, the installed agent that writes the shared file", got)
+	}
+}
+
 // A Codex runner with no approval record is registered and runs no guard; the
 // row says so, while Claude Code, which reviews no hook trust, reads not-applicable.
 func TestACodexRunnerWithNoApprovalRecordReadsUnapproved(t *testing.T) {

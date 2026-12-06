@@ -923,6 +923,30 @@ func sharesClaudeProject(id harness.ID, scope string) bool {
 	return claudeCode.Installed()
 }
 
+// repeatsClaudeProjectRunner reports a project runner row that would repeat
+// Claude Code's: Copilot CLI's project registration is Claude Code's file, so its
+// row is dropped wherever Claude Code is installed or that file registers the
+// master (path). Only an unregistered project with Claude Code absent keeps it,
+// so a Copilot-only machine is still offered arming.
+func repeatsClaudeProjectRunner(id harness.ID, scope, path string) bool {
+	if id != harness.Copilot || scope != harness.ProjectScope {
+		return false
+	}
+	return path != "" || sharesClaudeProject(id, scope)
+}
+
+// runsProjectFile reports whether an installed agent runs row's registration.
+// A Claude Code project file that registers a master also runs under Copilot
+// CLI, whose own row repeatsClaudeProjectRunner drops, so it runs where either is
+// installed. An unregistered file keeps Copilot's unarmed row instead.
+func runsProjectFile(row MasterRuntime, scope string) bool {
+	if row.Installed || row.Path == "" || row.Harness != string(harness.ClaudeCode) || scope != harness.ProjectScope {
+		return row.Installed
+	}
+	copilotCLI, _ := harness.Get(harness.Copilot)
+	return copilotCLI.Installed()
+}
+
 // masterRuntimes reads each harness's registered master in one scope and reports
 // the runtime it carries. Every read fails soft: an unreadable configuration
 // yields a not-registered row, never an error.
@@ -931,9 +955,6 @@ func masterRuntimes(scope string) []MasterRuntime {
 	store := storeMaster(scope)
 	out := make([]MasterRuntime, 0, len(guardRegistrars()))
 	for _, registrar := range guardRegistrars() {
-		if sharesClaudeProject(registrar.Harness().ID, scope) {
-			continue
-		}
 		row := MasterRuntime{
 			Harness:   string(registrar.Harness().ID),
 			Scope:     scope,
@@ -942,6 +963,9 @@ func masterRuntimes(scope string) []MasterRuntime {
 			Installed: registrar.Harness().Installed(),
 		}
 		path, err := registrar.RegisteredMasterPath(scope)
+		if repeatsClaudeProjectRunner(registrar.Harness().ID, scope, path) {
+			continue
+		}
 		if harness.Unlisted(registrar.Harness().ID) && (err != nil || path == "") {
 			continue // an uninstalled optional harness appears only with a registration
 		}
@@ -956,7 +980,7 @@ func masterRuntimes(scope string) []MasterRuntime {
 		// another Steer registration of its own shows it was set up: a harness never set
 		// up and one an uninstall removed read the same on disk, and neither is pushed.
 		set := path != "" || scope != harness.GlobalScope || globallyRegistered(registrar.Harness().ID)
-		detached := store != "" && set && row.Installed && !sameFilePath(resolved, store)
+		detached := store != "" && set && runsProjectFile(row, scope) && !sameFilePath(resolved, store)
 		if detached {
 			// Both readings, because they choose different repairs: a registered
 			// master can carry matching source while pointing elsewhere, and a
