@@ -211,7 +211,8 @@ hook invoked as Claude Code under it records `copilot` (`harness.Recorded`, the
 runtime's `steer_harness`). The commit gate keeps Claude Code's payload and reply
 there and reads no author fields or ledger from Copilot's transcript; the ledger
 backstop checks no Copilot release, whose payload names no transcript, the resolver
-stamps such a row's miss `no-reader` (`gate.LedgerMissNoReader`), which
+stamps such a row's miss `no-reader` (`gate.LedgerMissNoReader`) because Copilot lacks
+`harness.Capabilities.LedgerHarvest`, which
 `mine.ChainEvidence` grades as an outcome not read, and the session miner reads
 no Copilot transcript. The firing audit does read one (see
 [firing audits](#firing-audits)). A Claude Code
