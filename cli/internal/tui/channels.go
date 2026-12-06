@@ -237,98 +237,158 @@ func outcomeNote(msg outcomesReadMsg, left int) string {
 }
 
 // toggleChannel arms an off channel and removes an on one, through the same
-// claude functions the CLI commands call.
+// functions the CLI commands call.
 func (m *Model) toggleChannel(row channelRow) error {
 	on := row.armed.Effective || row.armed.Registered
 	switch row.kind {
 	case "commit-gate":
-		timeout := m.cfg.HookTimeout()
-		// A failed copy of the stable executable returns the PATH form beside its
-		// error. Register that rather than nothing, exactly as the CLI does: the
-		// posture then reports whether the command resolves.
-		resolver, _ := steerbin.HookCommand("commit-gate backfill --if-due --apply --quiet")
-		cwd, _ := gate.ProjectDir()
-		switch harness.ID(row.armed.Harness) {
-		case harness.Codex:
-			if on {
-				_, _, err := codex.RemoveCommitGateAndResolver(row.scope, cwd)
-				return err
-			}
-			review, _ := steerbin.HookCommand("commit-gate review-codex")
-			_, err := codex.RegisterCommitGateAndResolver(row.scope, cwd,
-				review, timeout, resolver, backfillTimeout)
-			return err
-		case harness.Pi:
-			if on {
-				_, _, err := pi.RemoveCommitGateAndResolver(row.scope, cwd)
-				return err
-			}
-			review, _ := steerbin.HookCommand("commit-gate review-pi")
-			_, err := pi.RegisterCommitGateAndResolver(row.scope, cwd,
-				review, timeout, resolver, backfillTimeout)
-			return err
-		case harness.Copilot:
-			if on {
-				_, _, err := copilot.RemoveCommitGate(row.scope)
-				return err
-			}
-			review, _ := steerbin.HookCommand(copilot.GateArgs)
-			_, err := copilot.RegisterCommitGate(row.scope, review, timeout)
-			return err
-		default:
-			if on {
-				_, err := claude.RemoveCommitGateAndResolver(row.scope)
-				return err
-			}
-			review, _ := steerbin.HookCommand("commit-gate review")
-			return claude.RegisterCommitGateAndResolver(row.scope, review, timeout, resolver, backfillTimeout)
-		}
+		return m.commitGateInstall(row).toggle(on)
 	case "check-runner":
-		return m.toggleCheckRunner(row, on)
+		return m.checkRunnerInstall(row).toggle(on)
 	}
 	return nil
 }
 
-// toggleCheckRunner registers or removes the Stop runner for one harness and
-// scope, through the functions `steer check install` and `uninstall` call. Codex
-// and Pi read their project files at the directory the snapshot read the runner
-// from.
-func (m *Model) toggleCheckRunner(row channelRow, on bool) error {
-	command, _ := steerbin.HookCommand("check hook --harness " + row.harness)
+// channelInstall is what one harness supplies to the shared toggle: the steer
+// arguments its hook runs, and the functions that write and remove that hook.
+type channelInstall struct {
+	args     string
+	register func(command string) error
+	remove   func() error
+}
+
+// toggle removes an armed channel, or builds its hook command once and registers
+// it. A failed copy of the stable executable returns the PATH form beside its
+// error. The toggle registers that rather than nothing, exactly as the CLI does:
+// the posture then reports whether the command resolves.
+func (c channelInstall) toggle(on bool) error {
+	if on {
+		return c.remove()
+	}
+	command, _ := steerbin.HookCommand(c.args)
+	return c.register(command)
+}
+
+// commitGateInstall names the commit gate's review hook for one harness and
+// scope. Every harness but Copilot CLI registers the outcome resolver beside it.
+func (m *Model) commitGateInstall(row channelRow) channelInstall {
+	timeout := m.cfg.HookTimeout()
+	resolver := func() string {
+		command, _ := steerbin.HookCommand("commit-gate backfill --if-due --apply --quiet")
+		return command
+	}
+	cwd, _ := gate.ProjectDir()
+	switch harness.ID(row.armed.Harness) {
+	case harness.Codex:
+		return channelInstall{
+			args: "commit-gate review-codex",
+			register: func(review string) error {
+				_, err := codex.RegisterCommitGateAndResolver(row.scope, cwd,
+					review, timeout, resolver(), backfillTimeout)
+				return err
+			},
+			remove: func() error {
+				_, _, err := codex.RemoveCommitGateAndResolver(row.scope, cwd)
+				return err
+			},
+		}
+	case harness.Pi:
+		return channelInstall{
+			args: "commit-gate review-pi",
+			register: func(review string) error {
+				_, err := pi.RegisterCommitGateAndResolver(row.scope, cwd,
+					review, timeout, resolver(), backfillTimeout)
+				return err
+			},
+			remove: func() error {
+				_, _, err := pi.RemoveCommitGateAndResolver(row.scope, cwd)
+				return err
+			},
+		}
+	case harness.Copilot:
+		return channelInstall{
+			args: copilot.GateArgs,
+			register: func(review string) error {
+				_, err := copilot.RegisterCommitGate(row.scope, review, timeout)
+				return err
+			},
+			remove: func() error {
+				_, _, err := copilot.RemoveCommitGate(row.scope)
+				return err
+			},
+		}
+	default:
+		return channelInstall{
+			args: "commit-gate review",
+			register: func(review string) error {
+				return claude.RegisterCommitGateAndResolver(row.scope, review, timeout, resolver(), backfillTimeout)
+			},
+			remove: func() error {
+				_, err := claude.RemoveCommitGateAndResolver(row.scope)
+				return err
+			},
+		}
+	}
+}
+
+// checkRunnerInstall names the Stop runner for one harness and scope, through
+// the functions `steer check install` and `uninstall` call. Codex and Pi read
+// their project files at the directory the snapshot read the runner from.
+func (m *Model) checkRunnerInstall(row channelRow) channelInstall {
 	timeout := checks.RegisteredHookTimeout()
 	cwd := m.snap.Checks.Repo
 	if cwd == "" {
 		cwd, _ = os.Getwd()
 	}
+	args := "check hook --harness " + row.harness
 	switch harness.ID(row.harness) {
 	case harness.Codex:
-		if on {
-			_, _, err := codex.RemoveCheckHook(row.scope, cwd)
-			return err
+		return channelInstall{
+			args: args,
+			register: func(command string) error {
+				_, err := codex.RegisterCheckHook(row.scope, cwd, command, timeout)
+				return err
+			},
+			remove: func() error {
+				_, _, err := codex.RemoveCheckHook(row.scope, cwd)
+				return err
+			},
 		}
-		_, err := codex.RegisterCheckHook(row.scope, cwd, command, timeout)
-		return err
 	case harness.Pi:
-		if on {
-			_, _, err := pi.RemoveCheckRunner(row.scope, cwd)
-			return err
+		return channelInstall{
+			args: args,
+			register: func(command string) error {
+				_, err := pi.RegisterCheckRunner(row.scope, cwd, command, timeout)
+				return err
+			},
+			remove: func() error {
+				_, _, err := pi.RemoveCheckRunner(row.scope, cwd)
+				return err
+			},
 		}
-		_, err := pi.RegisterCheckRunner(row.scope, cwd, command, timeout)
-		return err
 	case harness.Copilot:
-		if on {
-			_, _, err := copilot.RemoveCheckRunner(row.scope)
-			return err
+		return channelInstall{
+			args: copilot.RunnerArgs,
+			register: func(command string) error {
+				_, err := copilot.RegisterCheckRunner(row.scope, command, timeout)
+				return err
+			},
+			remove: func() error {
+				_, _, err := copilot.RemoveCheckRunner(row.scope)
+				return err
+			},
 		}
-		runner, _ := steerbin.HookCommand(copilot.RunnerArgs)
-		_, err := copilot.RegisterCheckRunner(row.scope, runner, timeout)
-		return err
 	default:
-		if on {
-			_, err := claude.RemoveCheckHook(row.scope)
-			return err
+		return channelInstall{
+			args: args,
+			register: func(command string) error {
+				return claude.RegisterCheckHook(row.scope, command, timeout)
+			},
+			remove: func() error {
+				_, err := claude.RemoveCheckHook(row.scope)
+				return err
+			},
 		}
-		return claude.RegisterCheckHook(row.scope, command, timeout)
 	}
 }
 

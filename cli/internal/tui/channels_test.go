@@ -8,6 +8,7 @@ import (
 
 	"github.com/steer-sh/steer-cli/internal/checks"
 	"github.com/steer-sh/steer-cli/internal/checkscope"
+	"github.com/steer-sh/steer-cli/internal/copilot"
 	"github.com/steer-sh/steer-cli/internal/gate"
 	"github.com/steer-sh/steer-cli/internal/gate/resolve"
 	"github.com/steer-sh/steer-cli/internal/harness"
@@ -221,6 +222,7 @@ func TestTheCheckRunnerIsAnArmingRow(t *testing.T) {
 			{Harness: "claude-code", Scope: "global"},
 			{Harness: "codex", Scope: "global"},
 			{Harness: "pi", Scope: "global"},
+			{Harness: "copilot", Scope: "global"},
 		}},
 	}
 	want := []string{
@@ -228,6 +230,7 @@ func TestTheCheckRunnerIsAnArmingRow(t *testing.T) {
 		"check runner · Claude Code global",
 		"check runner · Codex global",
 		"check runner · Pi global",
+		"check runner · Copilot CLI global",
 	}
 	rows := m.channelRows()
 	if len(rows) != len(want) {
@@ -241,14 +244,19 @@ func TestTheCheckRunnerIsAnArmingRow(t *testing.T) {
 
 	// Enter writes the runner through the same registration `steer check install`
 	// writes, and a second enter on the registered row removes it. TestMain points
-	// both harness homes at an empty directory.
+	// every harness home at an empty directory. Copilot CLI's global runner runs
+	// Claude Code's check and stands aside for a project runner.
 	for _, row := range rows[1:] {
 		if err := m.toggleChannel(row); err != nil {
 			t.Fatalf("arming %s: %v", row.name(), err)
 		}
+		args := "check hook --harness " + row.harness
+		if row.harness == "copilot" {
+			args = copilot.RunnerArgs
+		}
 		a := runnerAt(t, row)
 		if !a.Registered || a.Timeout != checks.RegisteredHookTimeout() ||
-			!strings.HasSuffix(a.Command, "check hook --harness "+row.harness) {
+			!strings.HasSuffix(a.Command, args) {
 			t.Fatalf("%s after arming = %+v", row.name(), a)
 		}
 		row.armed = status.ScopeArming{Harness: row.harness, Scope: row.scope, Registered: true}
