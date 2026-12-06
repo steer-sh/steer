@@ -64,7 +64,11 @@ type Harness struct {
 	HomeEnv string
 	// DetectEnv is the environment variable a live session of this harness
 	// sets. Empty means Steer has no verified marker for it.
-	DetectEnv    string
+	DetectEnv string
+	// HookEnv is the environment variable this harness sets in a hook process
+	// it starts, where DetectEnv can be absent. Empty means the hook process
+	// carries DetectEnv or no marker at all.
+	HookEnv      string
 	Capabilities Capabilities
 }
 
@@ -123,6 +127,7 @@ var registry = map[ID]Harness{
 		GlobalDirName:         ".copilot",
 		HomeEnv:               "COPILOT_HOME",
 		DetectEnv:             "COPILOT_AGENT_SESSION_ID",
+		HookEnv:               CopilotHookEnv,
 		Capabilities: Capabilities{
 			HookRegistration: true,
 		},
@@ -298,8 +303,8 @@ func names() []string {
 	return out
 }
 
-// Detect names the harness running this process, from its session marker. It
-// returns Unknown from an ordinary shell, and from a nested session where more
+// Detect names the harness running this process, from its session marker or, in
+// a hook process, its hook marker. It returns Unknown from an ordinary shell, and from a nested session where more
 // than one marker is set: a child harness inherits its parent's environment, so
 // two markers name a process whose harness cannot be read off the environment
 // at all. STEER_HARNESS resolves that case.
@@ -311,8 +316,7 @@ func Detect() ID {
 	}
 	found := Unknown
 	for _, id := range order {
-		env := registry[id].DetectEnv
-		if env == "" || os.Getenv(env) == "" {
+		if !registry[id].marked() {
 			continue
 		}
 		if found != Unknown {
@@ -321,6 +325,16 @@ func Detect() ID {
 		found = id
 	}
 	return found
+}
+
+// marked reports whether this process carries the harness's session or hook marker.
+func (h Harness) marked() bool {
+	for _, env := range []string{h.DetectEnv, h.HookEnv} {
+		if env != "" && os.Getenv(env) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // ConfigDir resolves this harness's config directory for a scope. Under project

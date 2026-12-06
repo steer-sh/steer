@@ -20,7 +20,9 @@ import (
 // and returns the deny and retry rows it wrote.
 func gateReviewRows(t *testing.T, agents ...string) []map[string]any {
 	t.Helper()
+	marker := os.Getenv(harness.CopilotHookEnv)
 	testhome.Set(t, t.TempDir())
+	t.Setenv(harness.CopilotHookEnv, marker) // the caller's harness survives Set
 	repo := t.TempDir()
 	run := func(args ...string) {
 		t.Helper()

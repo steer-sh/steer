@@ -143,6 +143,8 @@ Read the linked architecture section before changing the corresponding boundary:
   through the preflight.
   `cli/cmd/commit_gate_guidance.go` selects the registered harness's guidance for
   SessionStart and SubagentStart; Codex adds an absolute `git -C` repository path.
+  A Copilot CLI hook carries only `harness.CopilotHookEnv` (`Harness.HookEnv`), and
+  Copilot reads a hook's context only from a top-level `additionalContext`.
   The API reviewer's key never goes in `~/.steer/config.json`; it lives in the
   variable `reviewer.api.key_env` names or in the file `internal/apikey/` owns, and
   only `steer reviewer key set` writes that file.

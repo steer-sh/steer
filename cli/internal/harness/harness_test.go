@@ -41,10 +41,29 @@ func TestDetectReadsTheSessionMarker(t *testing.T) {
 	t.Setenv("STEER_HARNESS", "")
 	for _, h := range All() {
 		t.Setenv(h.DetectEnv, "")
+		if h.HookEnv != "" {
+			t.Setenv(h.HookEnv, "")
+		}
 	}
 	if got := Detect(); got != Unknown {
 		t.Errorf("Detect with no marker = %q; want Unknown", got)
 	}
+	// A Copilot CLI hook process carries its hook marker and not the session's.
+	t.Setenv(CopilotHookEnv, "1")
+	if got := Detect(); got != Copilot {
+		t.Errorf("Detect in a Copilot hook = %q; want %q", got, Copilot)
+	}
+	t.Setenv("COPILOT_AGENT_SESSION_ID", "0e8b8e48-c1dd-49d7-b265-abf2d2634145")
+	if got := Detect(); got != Copilot {
+		t.Errorf("Copilot's session and hook markers together = %q; want %q", got, Copilot)
+	}
+	t.Setenv("CLAUDECODE", "1")
+	if got := Detect(); got != Unknown {
+		t.Errorf("a Copilot hook inside Claude Code detected as %q; want Unknown", got)
+	}
+	t.Setenv("CLAUDECODE", "")
+	t.Setenv("COPILOT_AGENT_SESSION_ID", "")
+	t.Setenv(CopilotHookEnv, "")
 	t.Setenv("PI_CODING_AGENT", "true")
 	if got := Detect(); got != Pi {
 		t.Errorf("Detect with PI_CODING_AGENT = %q; want %q", got, Pi)

@@ -4,7 +4,7 @@
     "name": "Jeremy Janzen"
   },
   "metadata": {
-    "description": "Steer plugin marketplace — commit review and lasting fixes for Claude Code and Codex agents",
+    "description": "Steer plugin marketplace — commit review and lasting fixes for Claude Code, Codex, Pi and Copilot CLI agents",
     "version": "1.0.0"
   },
   "plugins": [

@@ -2,7 +2,7 @@
 name: steer-review
 description: Review the whole branch before opening a pull request — run steer's branch reviewer over base..HEAD, rule on each finding, fix what needs fixing in normal commits, and record the rulings. Use before gh pr create, or when the user asks to review the branch, review the PR before opening it, or check the whole change rather than one commit.
 user-invocable: true
-compatibility: Runs the bundled launcher at the plugin root (CLAUDE_PLUGIN_ROOT on Claude Code, two directories above this skill on Codex and Pi), or the steer CLI from PATH. Needs a configured reviewer (steer-setup) that can read the repository — codex, claude-code, pi, or an OpenAI-compatible endpoint with reviewer.api.tools on. Writes ~/.steer/state/branch-review and the fix commits the user's rulings call for.
+compatibility: Runs the bundled launcher at the plugin root (CLAUDE_PLUGIN_ROOT on Claude Code, two directories above this skill on Codex, Pi and Copilot CLI), or the steer CLI from PATH. Needs a configured reviewer (steer-setup) that can read the repository — codex, claude-code, pi, or an OpenAI-compatible endpoint with reviewer.api.tools on. Writes ~/.steer/state/branch-review and the fix commits the user's rulings call for.
 ---
 
 # Steer Review — review the branch before the pull request

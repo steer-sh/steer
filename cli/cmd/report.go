@@ -417,6 +417,8 @@ the pass read (review-findings or transcript-friction); the default is both.`,
 type sessionStartOutput struct {
 	SystemMessage      string                 `json:"systemMessage,omitempty"`
 	HookSpecificOutput sessionStartHookOutput `json:"hookSpecificOutput"`
+	// AdditionalContext is the context as Copilot CLI reads it.
+	AdditionalContext string `json:"additionalContext,omitempty"`
 }
 
 type sessionStartHookOutput struct {
