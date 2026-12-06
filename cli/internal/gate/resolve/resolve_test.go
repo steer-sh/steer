@@ -941,7 +941,8 @@ func TestResolverStampsTheMissReason(t *testing.T) {
 
 // A row recorded under a harness whose transcripts no harvest reads, as Copilot CLI's
 // are, takes no ledger even when one from its thread is in reach: its miss reads
-// no-reader, never a join's miss against Claude Code's ledgers.
+// no-reader, never a join's miss against Claude Code's ledgers. The result counts
+// the stamp by harness, so the dashboard does not call it an outcome read.
 func TestResolverStampsNoReaderForAnUnharvestedHarness(t *testing.T) {
 	r := testResolver()
 	r.quiet = true
@@ -951,9 +952,10 @@ func TestResolverStampsNoReaderForAnUnharvestedHarness(t *testing.T) {
 	for _, row := range rows {
 		row["harness"] = "copilot"
 	}
-	if res := r.resolveAndWrite(rows, len(rows), false); res.Changed != 1 ||
+	if res := r.resolveAndWrite(rows, len(rows), false); res.Changed != 1 || res.NoReader["copilot"] != 1 || res.Read+res.Missed != 0 ||
 		rows[1]["ledger_miss"] != MissNoReader || rows[1]["ledger_found"] != false {
-		t.Fatalf("an unharvested harness: changed=%d, row %v; want a no-reader miss", res.Changed, rows[1])
+		t.Fatalf("an unharvested harness: changed=%d no-reader=%v, row %v; want a no-reader miss",
+			res.Changed, res.NoReader, rows[1])
 	}
 }
 

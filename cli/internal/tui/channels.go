@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"sort"
+	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -36,8 +37,6 @@ type channelRow struct {
 	harness string
 	scope   string
 	armed   status.ScopeArming
-	// waiting is the read-outcomes row's count of reviews with no outcome yet.
-	waiting int
 }
 
 // name is the row's identity in one phrase, used by the row and by the note the
@@ -83,7 +82,7 @@ func (m *Model) channelRows() []channelRow {
 	})
 	if n := m.snap.Posture.Unresolved; n > 0 {
 		rows = append(rows, channelRow{label: readOutcomesLabel(n),
-			kind: "read-outcomes", waiting: n})
+			kind: "read-outcomes"})
 	}
 	return rows
 }
@@ -144,7 +143,7 @@ func (m *Model) channelsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.reading = true
 		m.note("reading your session history…")
-		return m, m.readOutcomes(row.waiting)
+		return m, m.readOutcomes()
 	}
 	if err := m.toggleChannel(row); err != nil {
 		m.note("error: %v", err)
@@ -155,10 +154,9 @@ func (m *Model) channelsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// outcomesReadMsg carries the count that was waiting when the read started, plus
-// the run's own outcome in fields. The panel has no stream to narrate into.
+// outcomesReadMsg carries the run's own outcome in fields. The panel has no
+// stream to narrate into.
 type outcomesReadMsg struct {
-	before int
 	result resolve.Result
 	err    error
 }
@@ -167,21 +165,20 @@ type outcomesReadMsg struct {
 // and writes the result, through the same engine `steer commit-gate backfill
 // --apply` runs. A write migrates the evidence root, so it prepares it first,
 // exactly as the CLI does before the same call.
-func (m *Model) readOutcomes(before int) tea.Cmd {
+func (m *Model) readOutcomes() tea.Cmd {
 	cfg := m.cfg
 	return func() tea.Msg {
 		if err := statestore.PrepareAll(); err != nil {
-			return outcomesReadMsg{before: before, err: err}
+			return outcomesReadMsg{err: err}
 		}
-		return outcomesReadMsg{before: before, result: resolve.Backfill(cfg, harvests.All(),
+		return outcomesReadMsg{result: resolve.Backfill(cfg, harvests.All(),
 			resolve.BackfillOptions{Apply: true, Quiet: true}, io.Discard, nil)}
 	}
 }
 
 // outcomesRead recomposes over the rewritten evidence and says what moved. A run
 // that read nothing has three causes, so the two the reader can act on are named
-// ahead of the benign one. The count is the drop in the waiting reviews, which is
-// the number the action row was labelled from.
+// ahead of the benign one.
 func (m *Model) outcomesRead(msg outcomesReadMsg) {
 	m.reading = false
 	if msg.err == nil && msg.result.Err == nil && !msg.result.Locked {
@@ -196,10 +193,11 @@ func (m *Model) outcomesRead(msg outcomesReadMsg) {
 	m.noteFor(panelChannels, "%s", outcomeNote(msg, left))
 }
 
-// outcomeNote is the note itself, over the run's outcome and the reviews still
-// waiting after it. It is pure so the wording is tested without a corpus on disk:
-// the count is a difference across a recompose, and a test that recomposes reads
-// whatever the machine running it happens to hold.
+// outcomeNote is the note itself, over the run's own counts and the reviews still
+// waiting after it. A review left without a ledger found, or under a harness whose
+// session history Steer does not read, leaves the waiting count unread, so each is
+// named apart from the reviews read. It is pure so the wording is tested without a
+// corpus on disk.
 func outcomeNote(msg outcomesReadMsg, left int) string {
 	switch {
 	case msg.err != nil:
@@ -209,14 +207,33 @@ func outcomeNote(msg outcomesReadMsg, left int) string {
 	case msg.result.Locked:
 		return "your coding agent is reading them right now — try again in a moment"
 	}
-	switch read := msg.before - left; {
-	case read <= 0:
-		return "no outcome could be read yet — these reviews are too recent"
-	case left > 0:
-		return fmt.Sprintf("read %d · %d still waiting", read, left)
-	default:
-		return fmt.Sprintf("read %d · every review has its outcome", read)
+	res := msg.result
+	unread, names := 0, make([]string, 0, len(res.NoReader))
+	for id, n := range res.NoReader {
+		unread += n
+		names = append(names, status.HarnessLabel(id))
 	}
+	if res.Read == 0 && res.Missed == 0 && unread == 0 && left > 0 {
+		return "no outcome could be read yet — these reviews are too recent"
+	}
+	var parts []string
+	if res.Read > 0 {
+		parts = append(parts, fmt.Sprintf("read %d", res.Read))
+	}
+	if res.Missed > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s with no outcome found", res.Missed, status.Plural("review", res.Missed)))
+	}
+	if unread > 0 {
+		sort.Strings(names)
+		parts = append(parts, fmt.Sprintf("%d %s with no outcome reader (%s session history is not read for review outcomes)",
+			unread, status.Plural("review", unread), strings.Join(names, " and ")+"'s"))
+	}
+	if left > 0 {
+		parts = append(parts, fmt.Sprintf("%d still waiting", left))
+	} else {
+		parts = append(parts, "none still waiting")
+	}
+	return strings.Join(parts, " · ")
 }
 
 // toggleChannel arms an off channel and removes an on one, through the same
