@@ -232,12 +232,18 @@ which Copilot runs for the same call. Its global Stop check runner is a third,
 `~/.copilot/hooks/steer-checks.json`: one Stop hook running Claude Code's runner
 (`copilot.RunnerArgs`) with the runner's registered timeout, whose
 `--unless-project-runner` answers nothing where Claude Code's project runner
-would run at the same Stop. Both stand-asides are `claude.ProjectChannelRuns`:
-a project hook counts only with type `command`, not async, under the channel's
+would run at the same Stop. Both stand-asides are `copilot.ProjectChannelRuns`
+(`cli/internal/copilot/trust.go`). Copilot runs a repository's hooks only in a
+folder it trusts, and a hook can read only the trust Copilot saved: the
+`trustedFolders` list in `config.json` under the Copilot home must name the
+repository root itself, so trust granted for one session (`--trust-folder`)
+leaves both hooks running. The project hook must then pass
+`claude.ProjectChannelRuns`: type `command`, not async, under the channel's
 matcher (on Stop, an entry for every agent), a steer executable that resolves
-here and exactly the channel's arguments, and for the runner a timeout no shorter
-than a run's. `checkscope.Armed` credits Copilot with Claude Code's project runner
-by the same test. Every file goes through one
+here, exactly the channel's arguments, and a timeout no shorter than a review's
+or a run's, because Copilot lets a call through when a hook times out.
+`checkscope.Armed` credits Copilot with Claude Code's project runner by
+`claude.ProjectChannelRuns` alone, without the trust test. Every file goes through one
 `ownedFile` (`cli/internal/copilot/hookfile.go`), which replaces, rewrites or
 deletes a file only while it holds Steer's one hook and nothing else.
 `--harness copilot --scope project` arms Claude Code's project gate or runner instead. Copilot CLI

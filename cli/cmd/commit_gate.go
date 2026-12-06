@@ -160,12 +160,13 @@ var commitGateReviewCmd = &cobra.Command{
 reply on stdout. It always exits 0: a gate that cannot answer must fail open.
 
 --unless-project-gate answers nothing when the payload's directory has Claude Code's
-project commit gate registered. Copilot CLI's global gate runs with it, because
-Copilot also runs that project registration.`,
+project commit gate registered with the reviewer's timeout and Copilot CLI's saved
+trustedFolders names that repository. Copilot CLI's global gate runs with it,
+because Copilot also runs that project registration in a folder it trusts.`,
 	RunE: reviewRunE(func(ctx context.Context, cfg gate.Config, reviewer gate.Reviewer, stdin io.Reader, stdout io.Writer) {
 		if commitGateUnlessProject {
 			raw, err := io.ReadAll(io.LimitReader(stdin, maxHookInput))
-			if err != nil || projectGateRuns(raw) {
+			if err != nil || projectGateRuns(raw, cfg.HookTimeout()) {
 				return
 			}
 			stdin = bytes.NewReader(raw)
@@ -182,14 +183,15 @@ var commitGateUnlessProject bool
 const claudeGateArgs = "commit-gate review"
 
 // projectGateRuns reports whether the payload's directory registers Claude Code's
-// project commit gate, which Copilot CLI runs for this call too.
-func projectGateRuns(payload []byte) bool {
-	return projectChannelRuns(payload, "PreToolUse", claude.CommitGateMatcher, claudeGateArgs, 0)
+// project commit gate with at least minTimeout seconds to review, which Copilot CLI
+// runs for this call too. A gate Copilot stops sooner lets the commit through.
+func projectGateRuns(payload []byte, minTimeout int) bool {
+	return projectChannelRuns(payload, "PreToolUse", claude.CommitGateMatcher, claudeGateArgs, minTimeout)
 }
 
-// projectChannelRuns reports whether Claude Code's project settings at the
-// payload's directory register a channel that answers this payload itself
-// (claude.ProjectChannelRuns).
+// projectChannelRuns reports whether Copilot CLI runs, at the payload's directory,
+// a Claude Code project registration that answers this payload itself
+// (copilot.ProjectChannelRuns).
 func projectChannelRuns(payload []byte, event, matcher, args string, minTimeout int) bool {
 	var p struct {
 		CWD string `json:"cwd"`
@@ -199,7 +201,7 @@ func projectChannelRuns(payload []byte, event, matcher, args string, minTimeout 
 			return false
 		}
 	}
-	return claude.ProjectChannelRuns(event, matcher, args, minTimeout)
+	return copilot.ProjectChannelRuns(event, matcher, args, minTimeout)
 }
 
 // commitGatePreCommitCmd answers the git pre-commit hook an earlier Steer installed,

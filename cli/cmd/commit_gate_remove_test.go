@@ -5,9 +5,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/steer-sh/steer-cli/internal/checks"
 	"github.com/steer-sh/steer-cli/internal/claude"
 	"github.com/steer-sh/steer-cli/internal/harness"
 	"github.com/steer-sh/steer-cli/internal/steerbin"
@@ -83,8 +85,9 @@ func TestChannelHarnessForEachScope(t *testing.T) {
 // whose Claude Code project registration of the same channel would run, and act
 // everywhere else: under another matcher, naming another machine's executable, of
 // another hook type, async, running another subcommand, only naming the channel's
-// words, or for the runner without a timeout as long as a run, the project hook
-// does not do the channel's work.
+// words, or without a timeout as long as a review or a run, the project hook does
+// not do the channel's work, and in a repository Copilot's saved trustedFolders
+// does not name, Copilot runs no project hook.
 func TestCopilotGlobalChannelsStandAsideForTheProjectChannel(t *testing.T) {
 	testhome.Set(t, t.TempDir())
 	stable, err := steerbin.Ensure()
@@ -92,16 +95,23 @@ func TestCopilotGlobalChannelsStandAsideForTheProjectChannel(t *testing.T) {
 		t.Fatal(err)
 	}
 	quoted := steerbin.Quote(stable)
+	review := gateConfig().HookTimeout()
 	for _, c := range []struct {
 		channel, event, matcher, args, otherArgs string
-		register                                 func(command string) error
+		timeout                                  int
+		register                                 func(command string, timeout int) error
 		runs                                     func([]byte) bool
 	}{
-		{"commit gate", "PreToolUse", "Bash", "commit-gate review", "commit-gate review-codex",
-			func(command string) error { return claude.RegisterCommitGateHook(claude.ProjectScope, command, 460) },
-			projectGateRuns},
+		{"commit gate", "PreToolUse", "Bash", "commit-gate review", "commit-gate review-codex", review,
+			func(command string, timeout int) error {
+				return claude.RegisterCommitGateHook(claude.ProjectScope, command, timeout)
+			},
+			func(payload []byte) bool { return projectGateRuns(payload, review) }},
 		{"check runner", "Stop", "", "check hook --harness claude-code", "check hook --harness codex",
-			func(command string) error { return claude.RegisterCheckHook(claude.ProjectScope, command, 630) },
+			checks.RegisteredHookTimeout(),
+			func(command string, timeout int) error {
+				return claude.RegisterCheckHook(claude.ProjectScope, command, timeout)
+			},
 			projectRunnerRuns},
 	} {
 		t.Run(c.channel, func(t *testing.T) {
@@ -119,10 +129,9 @@ func TestCopilotGlobalChannelsStandAsideForTheProjectChannel(t *testing.T) {
 				"foreign":            entry(c.matcher, "command", "echo "+c.args),
 				"another matcher":    entry("Edit", "command", stable+" "+c.args),
 				"async":              entry(c.matcher, "command", stable+" "+c.args, `,"async":true`),
-			}
-			if c.event == "Stop" {
-				entries["short timeout"] = entry(c.matcher, "command", stable+" "+c.args, `,"timeout":5`)
-				entries["no timeout"] = entry(c.matcher, "command", stable+" "+c.args)
+				"short timeout":      entry(c.matcher, "command", stable+" "+c.args, `,"timeout":`+strconv.Itoa(c.timeout-1)),
+				"no timeout":         entry(c.matcher, "command", stable+" "+c.args),
+				"untrusted":          entry(c.matcher, "command", stable+" "+c.args, `,"timeout":`+strconv.Itoa(c.timeout)),
 			}
 			want := map[string]bool{"armed": true, "bare": false}
 			repos := map[string]string{}
@@ -137,8 +146,22 @@ func TestCopilotGlobalChannelsStandAsideForTheProjectChannel(t *testing.T) {
 					t.Fatalf("git init: %v\n%s", err, out)
 				}
 			}
+			var trusted []string
+			for name, repo := range repos {
+				if name != "untrusted" {
+					trusted = append(trusted, repo)
+				}
+			}
+			list, _ := json.Marshal(trusted)
+			config := "// User settings belong in settings.json.\n{\"marketplace\": \"https://example.com/a\", /* saved */ \"trustedFolders\": " + string(list) + "}\n"
+			if err := os.MkdirAll(filepath.Join(os.Getenv("HOME"), ".copilot"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), ".copilot", "config.json"), []byte(config), 0o644); err != nil {
+				t.Fatal(err)
+			}
 			t.Chdir(repos["armed"])
-			if err := c.register(quoted + " " + c.args); err != nil {
+			if err := c.register(quoted+" "+c.args, c.timeout); err != nil {
 				t.Fatal(err)
 			}
 			for name, e := range entries {

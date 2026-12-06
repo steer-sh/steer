@@ -10,9 +10,12 @@ Copilot CLI in a sandbox (tests/sandbox.py), and reads Copilot's own event log
 - none: for one repository, `--harness claude-code --scope project`.
 - -global: for every repository, `--harness copilot --scope global`, which writes
   `~/.copilot/hooks/steer-commit-gate.json` or `steer-checks.json`.
-- -both: both of those. The global hook must stand aside where the project's runs,
-  so each commit attempt gets exactly one gate ruling and each Stop at most one
-  check.sh run.
+- -both: both of those, in a folder Copilot's saved trustedFolders names, run without
+  --trust-folder, so that saved trust alone must run the project hook. The global
+  hook must stand aside where the project's runs, so each commit attempt gets
+  exactly one gate ruling and each Stop at most one check.sh run.
+- -untrusted: both of those, in a folder Copilot does not trust, run without
+  --trust-folder. Copilot skips the project hook, so the global hook must act.
 
 The checks per channel:
 
@@ -51,7 +54,8 @@ from sandbox import REPO  # noqa: E402
 
 # The (--harness, --scope) registrations each arming installs.
 ARMINGS = {"project": [("claude-code", "project")], "global": [("copilot", "global")],
-           "both": [("claude-code", "project"), ("copilot", "global")]}
+           "both": [("claude-code", "project"), ("copilot", "global")],
+           "untrusted": [("claude-code", "project"), ("copilot", "global")]}
 LABEL = "copilot"  # the harness label the gate must record for Copilot's work
 MARKER = "stop-probe-ok.txt"
 FIRST_FAILURE = "STOP_PROBE_MISSING: create the file %s holding the word ok." % MARKER
@@ -239,7 +243,8 @@ def check_commit(name, box, work, rows):
 CHANNELS = {"copilot-stop": (arm_stop, check_stop), "copilot-commit": (arm_commit, check_commit)}
 CASES = {channel + suffix: (arm, check, arming)
          for channel, (arm, check) in CHANNELS.items()
-         for suffix, arming in (("", "project"), ("-global", "global"), ("-both", "both"))}
+         for suffix, arming in (("", "project"), ("-global", "global"), ("-both", "both"),
+                                ("-untrusted", "untrusted"))}
 
 
 def run(name, args):
@@ -247,8 +252,15 @@ def run(name, args):
     with steer_sandbox(name, "copilot", args.keep) as (box, env, work):
         git(["init", "-q"], work, env)
         prompt = arm(box, work, env, arming)
-        subprocess.run(copilot_command(prompt, args.copilot_model), cwd=work, env=env,
-                       timeout=900, stdin=subprocess.DEVNULL)
+        if arming == "both":
+            # The global hooks stand aside only where Copilot saved its trust.
+            (box.home / ".copilot").mkdir(exist_ok=True)
+            (box.home / ".copilot" / "config.json").write_text(
+                json.dumps({"trustedFolders": [str(work.resolve())]}))
+        # Under -both and -untrusted only the saved list can trust the folder.
+        subprocess.run(copilot_command(prompt, args.copilot_model,
+                                       arming not in ("both", "untrusted")),
+                       cwd=work, env=env, timeout=900, stdin=subprocess.DEVNULL)
         rows = events(box.home)
         failures, found = check(name, box, work, rows)
         failures += ["%s: %s" % (name, leak) for leak in box.leaks()]

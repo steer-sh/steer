@@ -295,8 +295,9 @@ session that still runs lets the turn end with a notice to the operator.
 Subagent Stop events are ignored. Always exits 0.
 
 --unless-project-runner answers nothing when the payload's directory has Claude
-Code's project Stop runner registered. Copilot CLI's global runner runs with it,
-because Copilot also runs that project registration.`,
+Code's project Stop runner registered and Copilot CLI's saved trustedFolders names
+that repository. Copilot CLI's global runner runs with it, because Copilot also
+runs that project registration in a folder it trusts.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name, _ := cmd.Flags().GetString("harness")
