@@ -176,7 +176,7 @@ func TestAnAsyncNoteNamesItsOwnPanel(t *testing.T) {
 	m := New(gate.Defaults(), "global")
 	m.snap = &status.SystemStatus{}
 	m.active = panelDiagnostics
-	m.outcomesRead(outcomesReadMsg{before: 2})
+	m.outcomesRead(outcomesReadMsg{})
 	if m.visibleMessage() != "" {
 		t.Error("the arming panel's note rendered on diagnostics")
 	}

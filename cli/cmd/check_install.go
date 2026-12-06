@@ -11,6 +11,7 @@ import (
 	"github.com/steer-sh/steer-cli/internal/checkscope"
 	"github.com/steer-sh/steer-cli/internal/claude"
 	codexhooks "github.com/steer-sh/steer-cli/internal/codex"
+	"github.com/steer-sh/steer-cli/internal/copilot"
 	"github.com/steer-sh/steer-cli/internal/gate"
 	"github.com/steer-sh/steer-cli/internal/harness"
 	pihooks "github.com/steer-sh/steer-cli/internal/pi"
@@ -20,11 +21,40 @@ import (
 )
 
 // runnerHarnesses are the harnesses whose root Stop event can block on check.sh.
-var runnerHarnesses = []harness.ID{harness.ClaudeCode, harness.Codex, harness.Pi}
+var runnerHarnesses = []harness.ID{harness.ClaudeCode, harness.Codex, harness.Pi, harness.Copilot}
 
 // blockingHarness parses a --harness value for the Stop runner.
 func blockingHarness(name string) (harness.ID, error) {
 	return harnessAmong(name, runnerHarnesses, "blocking checks support")
+}
+
+// runnerHarness parses a --harness value for the Stop runner at scope.
+func runnerHarness(name, scope string) (harness.ID, error) {
+	target, err := blockingHarness(name)
+	if err != nil {
+		return target, err
+	}
+	return projectRegistrant(target, scope, "Stop runner"), nil
+}
+
+// projectRegistrant names the harness whose registration arms target's channel at
+// scope. Copilot CLI runs a repository's Claude Code hooks, so its project channel
+// is Claude Code's registration, and a second one would run the channel twice.
+func projectRegistrant(target harness.ID, scope, channel string) harness.ID {
+	if target == harness.Copilot && scope == harness.ProjectScope {
+		fmt.Printf("Copilot CLI runs this repository's Claude Code hooks, so its project %s is Claude Code's registration.\n", channel)
+		return harness.ClaudeCode
+	}
+	return target
+}
+
+// runnerArgs is the command line a harness's Stop runner passes steer.
+func runnerArgs(target harness.ID) string { return "check hook --harness " + string(target) }
+
+// projectRunnerRuns reports whether the payload's directory registers Claude Code's
+// project Stop runner, which Copilot CLI runs at this Stop too.
+func projectRunnerRuns(payload []byte) bool {
+	return projectChannelRuns(payload, "Stop", "", claude.CheckHookArgs, checks.RegisteredHookTimeout())
 }
 
 // harnessAmong parses a --harness value and refuses a harness outside allowed,
@@ -48,8 +78,17 @@ func harnessAmong(name string, allowed []harness.ID, lead string) (harness.ID, e
 	return harness.Unknown, fmt.Errorf("%s %s, not %s", lead, list, target)
 }
 
+// registeredRunnerArgs is the command line of the Stop runner Steer registers for
+// target.
+func registeredRunnerArgs(target harness.ID) string {
+	if target == harness.Copilot {
+		return copilot.RunnerArgs
+	}
+	return runnerArgs(target)
+}
+
 func checkHookCommand(target harness.ID) string {
-	return steerHookCommand("check hook --harness " + string(target))
+	return steerHookCommand(registeredRunnerArgs(target))
 }
 
 // checkRunnerArming reads one harness's Stop runner registration at one scope,
@@ -67,7 +106,7 @@ func checkRunnerArming(target harness.ID, scope string) (checkscope.Arming, erro
 }
 
 var checkInstallCmd = &cobra.Command{
-	Use:   "install --harness <claude-code|codex|pi>",
+	Use:   "install --harness <claude-code|codex|pi|copilot>",
 	Short: "Register the Stop runner so adopted repositories run check.sh at turn end",
 	Long: `install registers ` + "`steer check hook --harness <id>`" + ` on the harness's root Stop
 event at --scope, beside every other Stop hook. Its timeout exceeds the run
@@ -78,11 +117,11 @@ this machine (steer check adopt).`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name, _ := cmd.Flags().GetString("harness")
-		target, err := blockingHarness(name)
+		scope := currentScope()
+		target, err := runnerHarness(name, scope)
 		if err != nil {
 			return err
 		}
-		scope := currentScope()
 		arming, err := registerCheckRunner(target, scope)
 		if err != nil {
 			return err
@@ -125,6 +164,8 @@ func registerCheckRunner(target harness.ID, scope string) (checkscope.Arming, er
 			return checkscope.Arming{}, cwdErr
 		}
 		_, err = pihooks.RegisterCheckRunner(scope, cwd, command, timeout)
+	} else if target == harness.Copilot {
+		_, err = copilot.RegisterCheckRunner(scope, command, timeout)
 	} else {
 		err = claude.RegisterCheckHook(scope, command, timeout)
 	}
@@ -175,16 +216,16 @@ func checkInstallSteps(target harness.ID, scope string, arming checkscope.Arming
 }
 
 var checkUninstallCmd = &cobra.Command{
-	Use:   "uninstall --harness <claude-code|codex|pi>",
+	Use:   "uninstall --harness <claude-code|codex|pi|copilot>",
 	Short: "Remove the Stop runner registration, keeping adoptions and check evidence",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name, _ := cmd.Flags().GetString("harness")
-		target, err := blockingHarness(name)
+		scope := currentScope()
+		target, err := runnerHarness(name, scope)
 		if err != nil {
 			return err
 		}
-		scope := currentScope()
 		var path string
 		var removed bool
 		if target == harness.Codex {
@@ -199,6 +240,8 @@ var checkUninstallCmd = &cobra.Command{
 				return cwdErr
 			}
 			path, removed, err = pihooks.RemoveCheckRunner(scope, cwd)
+		} else if target == harness.Copilot {
+			path, removed, err = copilot.RemoveCheckRunner(scope)
 		} else {
 			path, _ = claude.GetSettingsFile(scope)
 			removed, err = claude.RemoveCheckHook(scope)
@@ -241,7 +284,7 @@ func printRunnerWiring(out io.Writer) {
 		}
 	}
 	if len(parts) == 0 {
-		fmt.Fprintln(out, "Stop runner: not registered (steer check install --harness claude-code|codex|pi)")
+		fmt.Fprintln(out, "Stop runner: not registered (steer check install --harness claude-code|codex|pi|copilot)")
 		return
 	}
 	fmt.Fprintf(out, "Stop runner: %s\n", strings.Join(parts, "; "))
@@ -286,7 +329,7 @@ func relinkCheckRunners(r *installReport, scope, path string) (int, error) {
 func init() {
 	checkCmd.AddCommand(checkInstallCmd, checkUninstallCmd)
 	for _, c := range []*cobra.Command{checkInstallCmd, checkUninstallCmd} {
-		c.Flags().String("harness", "", "the harness to register in: claude-code, codex or pi")
+		c.Flags().String("harness", "", "the harness to register in: claude-code, codex, pi or copilot")
 		_ = c.MarkFlagRequired("harness")
 	}
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/steer-sh/steer-cli/internal/checks"
 	"github.com/steer-sh/steer-cli/internal/checkscope"
+	"github.com/steer-sh/steer-cli/internal/copilot"
 	"github.com/steer-sh/steer-cli/internal/harness"
 )
 
@@ -215,6 +216,10 @@ func runnerArming(root string, observed map[string]time.Time) []ScopeArming {
 	out := []ScopeArming{}
 	for _, target := range checkscope.Harnesses {
 		for _, scope := range checkscope.Scopes {
+			// Copilot CLI's project runner is Claude Code's registration.
+			if target == harness.Copilot && scope == harness.ProjectScope {
+				continue
+			}
 			a, err := checkscope.RunnerArming(target, scope, root)
 			if err != nil {
 				a = checkscope.Arming{}
@@ -232,10 +237,11 @@ func runnerArming(root string, observed map[string]time.Time) []ScopeArming {
 				Harness:    string(target),
 				Scope:      scope,
 				Registered: a.Registered,
-				Effective:  a.Registered && (a.Timeout == 0 || a.Timeout >= checks.RegisteredHookTimeout()),
-				Timeout:    a.Timeout,
-				Trust:      runnerApprovalTrust(target, scope, root, a),
-				Command:    a.Command,
+				Effective: a.Registered && (a.Timeout == 0 || a.Timeout >= checks.RegisteredHookTimeout()) &&
+					(target != harness.Copilot || copilot.CheckRunnerArming(scope).Effective()),
+				Timeout: a.Timeout,
+				Trust:   runnerApprovalTrust(target, scope, root, a),
+				Command: a.Command,
 			}
 			out = append(out, withEvidence(row, checkCorpus, checkTimeUnix(seen)))
 		}

@@ -284,7 +284,7 @@ var checkUnadoptCmd = &cobra.Command{
 }
 
 var checkHookCmd = &cobra.Command{
-	Use:   "hook --harness <claude-code|codex|pi>",
+	Use:   "hook --harness <claude-code|codex|pi|copilot>",
 	Short: "Run check.sh for a harness's root Stop event and reply in its hook format",
 	Long: `Reads a Stop payload on stdin. In an adopted repository it runs check.sh the
 way ` + "`steer check run`" + ` does, with source stop, and blocks the turn on a failure.
@@ -292,7 +292,12 @@ The same failure on an unchanged tree for the same session then lets the turn
 end. A missing approval, check.sh or bash, a malformed payload, a timeout, a
 run already in progress, an execution error, or a Claude Code subagent of the
 session that still runs lets the turn end with a notice to the operator.
-Subagent Stop events are ignored. Always exits 0.`,
+Subagent Stop events are ignored. Always exits 0.
+
+--unless-project-runner answers nothing when the payload's directory has Claude
+Code's project Stop runner registered and Copilot CLI's saved trustedFolders names
+that repository. Copilot CLI's global runner runs with it, because Copilot also
+runs that project registration in a folder it trusts.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name, _ := cmd.Flags().GetString("harness")
@@ -304,6 +309,9 @@ Subagent Stop events are ignored. Always exits 0.`,
 		raw, err := io.ReadAll(os.Stdin)
 		if err != nil {
 			raw = nil
+		}
+		if unless, _ := cmd.Flags().GetBool("unless-project-runner"); unless && projectRunnerRuns(raw) {
+			return nil
 		}
 		_, reply := checks.StopHook(string(target), raw, checks.StopHookOptions{Timeout: timeout, SteerBin: steerBinForOracle()})
 		checks.WriteStopReply(cmd.OutOrStdout(), reply)
@@ -627,7 +635,8 @@ func init() {
 	rootCmd.AddCommand(checkCmd)
 	checkCmd.AddCommand(checkGuideCmd, checkInitCmd, checkAddCmd, checkTestCmd, checkListCmd, checkRemoveCmd,
 		checkExecCmd, checkGoTestCmd, checkRunCmd, checkAdoptCmd, checkUnadoptCmd, checkHookCmd)
-	checkHookCmd.Flags().String("harness", "", "the harness sending the payload: claude-code, codex or pi")
+	checkHookCmd.Flags().String("harness", "", "the harness sending the payload: claude-code, codex, pi or copilot")
+	checkHookCmd.Flags().Bool("unless-project-runner", false, "Answer nothing where Claude Code's project Stop runner is registered")
 	_ = checkHookCmd.MarkFlagRequired("harness")
 	checkHookCmd.Flags().Duration("timeout", checks.DefaultExecTimeout, "total bound on check.sh; its process group is stopped at the deadline")
 	checkExecCmd.Flags().Bool("all", false, "run every script check in the manifest")

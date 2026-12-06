@@ -2,8 +2,8 @@
 name: steer
 description: Turns a natural-language rule into the fix that can enforce it — a repository check, a PreToolUse Python guard, a reviewed rule the commit reviewer also checks, or an instruction rule — and installs it. Use when enforcing coding standards, blocking insecure patterns, making sure checks pass before a turn ends, managing hook lifecycle, or running steer CLI commands (register, remove, list, test).
 user-invocable: true
-prompt_version: 33
-compatibility: Requires Claude Code, Codex or Pi with tool-call hook support. Hooks are installed into .steer/hooks/ and registered in every installed harness Steer is set up in (settings.json for Claude Code, hooks.json for Codex, an extension in .pi/extensions for Pi). steer CLI must be available on PATH or bundled under scripts/.
+prompt_version: 34
+compatibility: Requires Claude Code, Codex, Pi or Copilot CLI with tool-call hook support. Hooks are installed into .steer/hooks/ and registered in every installed harness Steer is set up in (settings.json for Claude Code, hooks.json for Codex, an extension in .pi/extensions for Pi, ~/.copilot/hooks/steer-guards.json for Copilot CLI, which runs Claude Code's project registration). steer CLI must be available on PATH or bundled under scripts/.
 allowed-tools: Bash(steer *), Bash(python3 *), Bash(echo *), Read, Write, Edit
 ---
 
@@ -100,7 +100,7 @@ them, and any `--harness <id>`, from the rule text as you strip `--headless`.
   rule](#route-the-rule) says.
 
 `--harness <id>` names the harness the rule must hold in (`claude-code`,
-`codex` or `pi`). Without it, the rule must hold in every harness installed here.
+`codex`, `pi` or `copilot`). Without it, the rule must hold in every harness installed here.
 `supported` is false when the routed tier cannot enforce the rule in that
 harness, such as a repository check in a harness with no Stop runner.
 Keep the routed tier; never swap in a weaker one to reach `supported: true`.
@@ -490,7 +490,7 @@ global scope, once any installed harness holds a Steer registration (commit gate
 check runner, guard runner, status line or rules section), `register` writes only
 to those that hold one: a harness with none was never set up or was removed with
 `steer uninstall --harness`. Add
-`--harness claude-code`, `--harness codex` or `--harness pi` to write to one only, or
+`--harness claude-code`, `--harness codex`, `--harness pi` or `--harness copilot` to write to one only, or
 `--all-harnesses` to write to every hook-supporting harness whether or not it is
 installed here. On a machine with no harness directory, `register` writes to
 Claude Code.
@@ -508,6 +508,11 @@ that sits in a project Pi's trust declines, its output carries a line that start
 `pending`: until a session runs `/reload` (after `/trust` where Pi declined the
 project), Pi runs none of that scope's guards. Pi's records miss a process that never
 reloaded, so a missing line is no proof that every Pi session runs the guard.
+
+Copilot CLI needs no approval for its global guard runner in `~/.copilot/hooks/`.
+In a repository it runs Claude Code's project registration, only in a folder the
+user trusted in Copilot, so `--scope project --harness copilot` writes Claude
+Code's files.
 
 Installing is not measuring. Where the guard runs and which units get counted are
 separate decisions: install everywhere, then score each harness on its own record

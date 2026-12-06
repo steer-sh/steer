@@ -106,6 +106,8 @@ func TestSelfProtectionBlocksSteerStateByFullPath(t *testing.T) {
 		filepath.Join(rt.repo, ".pi", "extensions", "steer-commit-gate.ts"),
 		filepath.Join(rt.repo, ".pi", "extensions", "steer-checks.ts"),
 		filepath.Join(rt.home, ".copilot", "hooks", "steer-guards.json"),
+		filepath.Join(rt.home, ".copilot", "hooks", "steer-commit-gate.json"),
+		filepath.Join(rt.home, ".copilot", "hooks", "steer-checks.json"),
 		filepath.Join(rt.home, ".steer", "state", "sleep", "sess-1", "guard-0123456789abcdef.json"),
 	}
 	for _, path := range steerFiles {

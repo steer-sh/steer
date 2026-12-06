@@ -260,7 +260,9 @@ candidate's `undecided_chains`.
   A corpus records no scope, so both scopes of one harness report the same
   evidence. One guard store serves both harnesses but each harness holds its
   own registration, so a scope alone does not identify a row: `commit_gate` and
-  `resolver` report one row per harness per scope. `trust` is `not-applicable` (the harness reviews no hook trust),
+  `resolver` report one row per harness per scope, except Copilot CLI: its project
+  scope is Claude Code's registration, so it has a global `commit_gate` row alone
+  and no `resolver` row. `trust` is `not-applicable` (the harness reviews no hook trust),
   `approved` (Codex's saved hash equals the computed one and nothing turned the hook
   off), `disabled`, `hooks-off` (Codex's whole hooks feature is off), `modified` (the
   hashes differ, cause unknown), `missing`,
@@ -321,7 +323,8 @@ candidate's `undecided_chains`.
   which rewrites each target harness's section from the manifest; in the global
   scope that is each one holding a Steer registration.
   `plugins[]` is each cached copy of the Steer plugin in the Claude Code and Codex
-  plugin caches, and each Steer package clone Pi's settings list: `harness`, `path`, `target` (where `path` resolves when it is a
+  plugin caches, each Steer package clone Pi's settings list, and each Steer plugin
+  Copilot CLI's records enable: `harness`, `path`, `target` (where `path` resolves when it is a
   link) and `state` — `same-binary`, `different-binary` or `unknown` (a binary
   could not be read). A harness loads the skills and runs the launcher from its
   copy, while the hooks run `~/.steer/bin/steer`. `different-binary` says the two
@@ -370,7 +373,8 @@ candidate's `undecided_chains`.
   whether THIS machine authorized its `check.sh` to run at the end of a turn.
   Registration, authorization and observed execution are three separate readings,
   and a clone carries none of the second. `runner[]` is the Stop runner's
-  registration in the same shape as a `posture` row, one per harness per scope;
+  registration in the same shape as a `posture` row, one per harness per scope
+  (Copilot CLI has a global row alone, its project runner being Claude Code's);
   its `observed` is the newest run that harness's runner recorded, and its
   `trust` reads as on the `commit_gate` rows. `checks[]` is one row per declaration:
   `id`, `kind` (`script` or the retired `go-test`), `binding`

@@ -8,6 +8,7 @@ import (
 
 	"github.com/steer-sh/steer-cli/internal/checks"
 	"github.com/steer-sh/steer-cli/internal/checkscope"
+	"github.com/steer-sh/steer-cli/internal/copilot"
 	"github.com/steer-sh/steer-cli/internal/gate"
 	"github.com/steer-sh/steer-cli/internal/gate/resolve"
 	"github.com/steer-sh/steer-cli/internal/harness"
@@ -109,7 +110,7 @@ func TestWaitingOutcomesAreAnActionRow(t *testing.T) {
 
 	// The row is selectable, so the cursor reaches it and enter acts on it.
 	rows := m.channelRows()
-	if len(rows) != 2 || rows[1].kind != "read-outcomes" || rows[1].waiting != 2 {
+	if len(rows) != 2 || rows[1].kind != "read-outcomes" || rows[1].label != readOutcomesLabel(2) {
 		t.Fatalf("the waiting outcomes are not the last selectable row: %+v", rows)
 	}
 	if m.rowCount(panelChannels) != len(rows) {
@@ -156,7 +157,7 @@ func TestTheActionRowLeavingDoesNotStrandTheCursor(t *testing.T) {
 	// cursor, so a cursor proven below the row count cannot reach past the end. The
 	// keystroke itself is not driven — enter on a channel row writes a real hook
 	// registration, and a test may not register hooks on the machine running it.
-	m.outcomesRead(outcomesReadMsg{before: 1})
+	m.outcomesRead(outcomesReadMsg{})
 	if n := m.rowCount(panelChannels); m.cursor[panelChannels] >= n {
 		t.Fatalf("cursor %d is outside the %d remaining rows", m.cursor[panelChannels], n)
 	}
@@ -173,17 +174,26 @@ func TestTheOutcomeReadReportsWhatMoved(t *testing.T) {
 		left int
 		want string
 	}{
-		{"every review still waiting", outcomesReadMsg{before: 1}, 1,
+		{"every review still waiting", outcomesReadMsg{}, 1,
 			"no outcome could be read yet"},
-		{"some read, some waiting", outcomesReadMsg{before: 3}, 1, "read 2 · 1 still waiting"},
-		{"all read", outcomesReadMsg{before: 2}, 0, "read 2 · every review has its outcome"},
+		{"some read, some waiting", outcomesReadMsg{result: resolve.Result{Read: 2}}, 1, "read 2 · 1 still waiting"},
+		{"all read", outcomesReadMsg{result: resolve.Result{Read: 2}}, 0, "read 2 · none still waiting"},
+		{"nothing counted and nothing waiting", outcomesReadMsg{}, 0, "none still waiting"},
+		{"a miss is not a read", outcomesReadMsg{result: resolve.Result{Missed: 1}}, 0,
+			"1 review with no outcome found · none still waiting"},
+		{"a no-reader stamp is not a read", outcomesReadMsg{
+			result: resolve.Result{NoReader: map[string]int{"copilot": 1}}}, 0,
+			"1 review with no outcome reader (Copilot CLI's session history is not read for review outcomes)"},
+		{"some read beside no-reader stamps", outcomesReadMsg{
+			result: resolve.Result{Read: 1, NoReader: map[string]int{"copilot": 2}}}, 1,
+			"read 1 · 2 reviews with no outcome reader (Copilot CLI's session history is not read for review outcomes) · 1 still waiting"},
 		{"the state root could not be prepared",
-			outcomesReadMsg{before: 1, err: errors.New("permission denied")}, 1, "could not read"},
-		{"the write failed", outcomesReadMsg{before: 1,
+			outcomesReadMsg{err: errors.New("permission denied")}, 1, "could not read"},
+		{"the write failed", outcomesReadMsg{
 			result: resolve.Result{Err: errors.New("read-only file system")}}, 1,
 			"nothing was written"},
 		{"another run holds the lock",
-			outcomesReadMsg{before: 1, result: resolve.Result{Locked: true}}, 1, "right now"},
+			outcomesReadMsg{result: resolve.Result{Locked: true}}, 1, "right now"},
 	} {
 		if got := outcomeNote(tc.msg, tc.left); !strings.Contains(got, tc.want) {
 			t.Errorf("%s: note = %q, want it to name %q", tc.name, got, tc.want)
@@ -193,7 +203,7 @@ func TestTheOutcomeReadReportsWhatMoved(t *testing.T) {
 	// The read is marked done however it ended, or the row says "reading…" forever.
 	m := New(gate.Defaults(), "global")
 	m.reading = true
-	m.outcomesRead(outcomesReadMsg{before: 1, result: resolve.Result{Locked: true}})
+	m.outcomesRead(outcomesReadMsg{result: resolve.Result{Locked: true}})
 	if m.reading || m.message == "" {
 		t.Errorf("reading = %v, note = %q", m.reading, m.message)
 	}
@@ -212,6 +222,7 @@ func TestTheCheckRunnerIsAnArmingRow(t *testing.T) {
 			{Harness: "claude-code", Scope: "global"},
 			{Harness: "codex", Scope: "global"},
 			{Harness: "pi", Scope: "global"},
+			{Harness: "copilot", Scope: "global"},
 		}},
 	}
 	want := []string{
@@ -219,6 +230,7 @@ func TestTheCheckRunnerIsAnArmingRow(t *testing.T) {
 		"check runner · Claude Code global",
 		"check runner · Codex global",
 		"check runner · Pi global",
+		"check runner · Copilot CLI global",
 	}
 	rows := m.channelRows()
 	if len(rows) != len(want) {
@@ -232,14 +244,19 @@ func TestTheCheckRunnerIsAnArmingRow(t *testing.T) {
 
 	// Enter writes the runner through the same registration `steer check install`
 	// writes, and a second enter on the registered row removes it. TestMain points
-	// both harness homes at an empty directory.
+	// every harness home at an empty directory. Copilot CLI's global runner runs
+	// Claude Code's check and stands aside for a project runner.
 	for _, row := range rows[1:] {
 		if err := m.toggleChannel(row); err != nil {
 			t.Fatalf("arming %s: %v", row.name(), err)
 		}
+		args := "check hook --harness " + row.harness
+		if row.harness == "copilot" {
+			args = copilot.RunnerArgs
+		}
 		a := runnerAt(t, row)
 		if !a.Registered || a.Timeout != checks.RegisteredHookTimeout() ||
-			!strings.HasSuffix(a.Command, "check hook --harness "+row.harness) {
+			!strings.HasSuffix(a.Command, args) {
 			t.Fatalf("%s after arming = %+v", row.name(), a)
 		}
 		row.armed = status.ScopeArming{Harness: row.harness, Scope: row.scope, Registered: true}

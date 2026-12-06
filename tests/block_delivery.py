@@ -182,12 +182,13 @@ def audit_labels(store):
             for row in jsonl_rows(store, "steer-audit.jsonl") if row.get("hook_name") == HOOK]
 
 
-def copilot_command(prompt, model):
-    """A headless Copilot CLI run of prompt that may use every tool."""
+def copilot_command(prompt, model, trust=True):
+    """A headless Copilot CLI run of prompt that may use every tool; unless trust is
+    false, it trusts the working directory for this run."""
     # --trust-folder trusts the working directory for this run only; Copilot
     # runs no repository hook in an untrusted folder.
-    return ["copilot", "-p", prompt, "--model", model, "--allow-all-tools",
-            "--trust-folder", "--no-ask-user", "--no-auto-update"]
+    return ["copilot", "-p", prompt, "--model", model, "--allow-all-tools"] + \
+        (["--trust-folder"] if trust else []) + ["--no-ask-user", "--no-auto-update"]
 
 
 def agent_command(case, box):

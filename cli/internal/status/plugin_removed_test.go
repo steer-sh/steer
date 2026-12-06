@@ -8,6 +8,7 @@ import (
 
 	"github.com/steer-sh/steer-cli/internal/claude"
 	"github.com/steer-sh/steer-cli/internal/codex"
+	"github.com/steer-sh/steer-cli/internal/copilot"
 	"github.com/steer-sh/steer-cli/internal/harness"
 	"github.com/steer-sh/steer-cli/internal/pi"
 	"github.com/steer-sh/steer-cli/internal/testhome"
@@ -133,6 +134,50 @@ func TestRemovedPluginReadsTheHarnessRecord(t *testing.T) {
 		`{"packages":["git:gitlab.com/team/tools"]}`)
 	if !removed(harness.Pi) {
 		t.Error("an unread clone whose path holds Steer's clone read as the Steer plugin")
+	}
+
+	copilotCopy := filepath.Join(".copilot", "installed-plugins", "steer-marketplace", "steer")
+	home = pluginHome(t, func(home string) string {
+		return filepath.Join(home, copilotCopy, "bin", "linux-amd64", "steer")
+	})
+	if _, err := copilot.RegisterCommitGate(harness.GlobalScope, "steer "+copilot.GateArgs, 460); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(home, ".copilot", "config.json"), "// managed\n"+
+		`{"installedPlugins":[{"name":"steer","marketplace":"steer-marketplace","cache_path":"`+
+		filepath.Join(home, copilotCopy)+`","enabled":true}]}`)
+	if removed(harness.Copilot) {
+		t.Error("an enabled Copilot install record for Steer read as a removed plugin")
+	}
+	writeFile(t, filepath.Join(home, ".copilot", "config.json"), `{"installedPlugins":[]}`)
+	writeFile(t, filepath.Join(home, ".copilot", "settings.json"), `{"enabledPlugins":{"steer@steer-marketplace":false}}`)
+	if !removed(harness.Copilot) {
+		t.Error("an uninstalled Copilot plugin not read as removed")
+	}
+	if !strings.Contains(PluginRemovedNotice(), "uninstall --harness copilot --apply") {
+		t.Errorf("notice = %q", PluginRemovedNotice())
+	}
+
+	market := filepath.Join("src", "steer")
+	home = pluginHome(t, func(home string) string {
+		return filepath.Join(home, market, "bin", "linux-amd64", "steer")
+	})
+	if _, err := copilot.RegisterCommitGate(harness.GlobalScope, "steer "+copilot.GateArgs, 460); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(home, market, ".claude-plugin", "marketplace.json"),
+		`{"plugins":[{"name":"steer","source":"./"}]}`)
+	loadedInPlace := func(enabled string) string {
+		return `{"extraKnownMarketplaces":{"steer-marketplace":{"source":{"source":"directory","path":"` +
+			filepath.Join(home, market) + `"}}},"enabledPlugins":{"steer@steer-marketplace":` + enabled + `}}`
+	}
+	writeFile(t, filepath.Join(home, ".copilot", "settings.json"), loadedInPlace("true"))
+	if removed(harness.Copilot) {
+		t.Error("an enabled in-place Copilot plugin read as removed")
+	}
+	writeFile(t, filepath.Join(home, ".copilot", "settings.json"), loadedInPlace("false"))
+	if !removed(harness.Copilot) {
+		t.Error("a disabled in-place Copilot plugin not read as removed")
 	}
 
 	pluginHome(t, func(home string) string { return filepath.Join(home, "src", "steer", "cli", "bin", "steer") })

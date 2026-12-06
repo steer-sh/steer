@@ -11,6 +11,7 @@ import (
 
 	"github.com/steer-sh/steer-cli/internal/claude"
 	codexhooks "github.com/steer-sh/steer-cli/internal/codex"
+	"github.com/steer-sh/steer-cli/internal/copilot"
 	"github.com/steer-sh/steer-cli/internal/steerbin"
 	"github.com/steer-sh/steer-cli/internal/testhome"
 )
@@ -310,3 +311,60 @@ func TestRecordPluginCopiesNamesEveryInstalledPlugin(t *testing.T) {
 
 // quietReport is an install report that prints nothing.
 func quietReport() *installReport { return &installReport{out: io.Discard} }
+
+// Copilot CLI's global gate and Stop runner, each written with the bare word, are
+// repointed to the stable executable with their timeouts kept, then each counts as
+// a global registration that calls it, and uninstall names each file and deletes it.
+func TestCopilotGlobalFilesAreRelinkedThenUninstalled(t *testing.T) {
+	for _, c := range []struct {
+		channel  string
+		args     string
+		register func(scope, command string, timeout int) (string, error)
+		arming   func(scope string) copilot.Arming
+	}{
+		{"commit gate", copilot.GateArgs, copilot.RegisterCommitGate, copilot.CommitGateArming},
+		{"check runner", copilot.RunnerArgs, copilot.RegisterCheckRunner, copilot.CheckRunnerArming},
+	} {
+		t.Run(c.channel, func(t *testing.T) {
+			testhome.Set(t, t.TempDir())
+			t.Setenv("COPILOT_HOME", "")
+			if _, err := c.register(claude.GlobalScope, "steer "+c.args, 460); err != nil {
+				t.Fatal(err)
+			}
+			path, err := steerbin.Ensure()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stableRegistered(path) {
+				t.Fatal("a bare-word registration reads as calling the stable executable")
+			}
+			if rewritten, err := relinkCopilot(quietReport(), claude.GlobalScope, path); err != nil || rewritten != 1 {
+				t.Fatalf("relink rewrote %d, %v; want 1", rewritten, err)
+			}
+			arming := c.arming(claude.GlobalScope)
+			if want := steerbin.Quote(path) + " " + c.args; arming.Command != want || arming.Timeout != 460 || !arming.Effective() {
+				t.Fatalf("%s = %+v, want %q with timeout 460", c.channel, arming, want)
+			}
+			if !stableRegistered(path) {
+				t.Fatalf("a Copilot-only %s does not count as a global registration, so SessionStart never refreshes the binary", c.channel)
+			}
+
+			items, err := uninstallItems(claude.GlobalScope)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var removed bool
+			for _, item := range items {
+				if item.What == "Copilot CLI, global scope: "+c.channel && item.Path == arming.Path {
+					if err := item.Remove(); err != nil {
+						t.Fatal(err)
+					}
+					removed = true
+				}
+			}
+			if _, err := os.Stat(arming.Path); !removed || !os.IsNotExist(err) {
+				t.Fatalf("uninstall named the %s file: %v; file after removal: %v", c.channel, removed, err)
+			}
+		})
+	}
+}

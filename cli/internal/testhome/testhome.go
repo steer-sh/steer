@@ -8,12 +8,12 @@ import (
 )
 
 // Vars names the environment variables that steer a test away from its home
-// or toward a harness: STEER_HARNESS and every registered harness's HomeEnv
-// and DetectEnv.
+// or toward a harness: STEER_HARNESS and every registered harness's HomeEnv,
+// DetectEnv and HookEnv.
 func Vars() []string {
 	vars := []string{"STEER_HARNESS"}
 	for _, h := range harness.All() {
-		for _, v := range []string{h.HomeEnv, h.DetectEnv} {
+		for _, v := range []string{h.HomeEnv, h.DetectEnv, h.HookEnv} {
 			if v != "" {
 				vars = append(vars, v)
 			}

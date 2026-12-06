@@ -5,14 +5,9 @@
 package copilot
 
 import (
-	"encoding/json"
-	"errors"
-	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/steer-sh/steer-cli/internal/atomicfile"
 	"github.com/steer-sh/steer-cli/internal/claude"
 	"github.com/steer-sh/steer-cli/internal/guard"
 	"github.com/steer-sh/steer-cli/internal/harness"
@@ -39,14 +34,11 @@ func isProject(scope string) bool {
 
 func globalDir() (string, error) { return entry().ConfigDir(harness.GlobalScope, "") }
 
+// guardsFile is the global hook file that runs the guard master.
+var guardsFile = ownedFile{name: GuardsFileName, event: preToolUse, matcher: MasterMatcher, runs: runsMaster, owns: ownCommand}
+
 // GuardsPath names the global hook file holding the master registration.
-func GuardsPath() (string, error) {
-	dir, err := globalDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "hooks", GuardsFileName), nil
-}
+func GuardsPath() (string, error) { return guardsFile.path() }
 
 // MasterCommand is the global hook command that runs the master.
 func MasterCommand() (string, error) {
@@ -55,17 +47,6 @@ func MasterCommand() (string, error) {
 		return "", err
 	}
 	return guard.Invocation(master, string(harness.Copilot))
-}
-
-type commandHook struct {
-	Type    string `json:"type"`
-	Bash    string `json:"bash"`
-	Matcher string `json:"matcher,omitempty"`
-}
-
-type hookFile struct {
-	Version int                      `json:"version"`
-	Hooks   map[string][]commandHook `json:"hooks"`
 }
 
 // runsMaster reports a command that runs the global store's master, at its
@@ -88,80 +69,6 @@ func runsMaster(command string) bool {
 	return false
 }
 
-// registeredCommand reads the master command out of the global hook file, or ""
-// when the file is absent or names no master.
-func registeredCommand() (string, error) {
-	path, err := GuardsPath()
-	if err != nil {
-		return "", err
-	}
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	var file hookFile
-	if err := json.Unmarshal(data, &file); err != nil {
-		return "", fmt.Errorf("%s: %w", path, err)
-	}
-	for _, hook := range file.Hooks["PreToolUse"] {
-		if runsMaster(hook.Bash) {
-			return hook.Bash, nil
-		}
-	}
-	return "", nil
-}
-
-// soleMaster reports whether the global hook file holds only the one hook Steer
-// writes, so Steer may replace or delete it without losing a hook of the user's.
-func soleMaster() (bool, error) {
-	path, err := GuardsPath()
-	if err != nil {
-		return false, err
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return false, err
-	}
-	var top map[string]json.RawMessage
-	if err := json.Unmarshal(data, &top); err != nil {
-		return false, nil
-	}
-	for key := range top {
-		if key != "version" && key != "hooks" {
-			return false, nil
-		}
-	}
-	// The typed decode refuses a value of another type; the raw one, a key Steer
-	// does not write.
-	var typed hookFile
-	if err := json.Unmarshal(data, &typed); err != nil {
-		return false, nil
-	}
-	var raw struct {
-		Hooks map[string][]map[string]json.RawMessage `json:"hooks"`
-	}
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return false, nil
-	}
-	hooks := raw.Hooks["PreToolUse"]
-	if len(raw.Hooks) != 1 || len(hooks) != 1 {
-		return false, nil
-	}
-	for key := range hooks[0] {
-		if key != "type" && key != "bash" && key != "matcher" {
-			return false, nil
-		}
-	}
-	var command string
-	if err := json.Unmarshal(hooks[0]["bash"], &command); err != nil {
-		return false, nil
-	}
-	return ownCommand(command), nil
-}
-
 // ownCommand reports a command Steer writes: the master in either store, run with
 // python3, with or without the --harness argument, and nothing appended.
 func ownCommand(command string) bool {
@@ -178,38 +85,6 @@ func ownCommand(command string) bool {
 	return false
 }
 
-// refuseUnowned fails when the global hook file exists and holds anything but
-// the one hook Steer writes, so a file or hook of the user's is never replaced
-// or deleted.
-func refuseUnowned() error {
-	path, err := GuardsPath()
-	if err != nil {
-		return err
-	}
-	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	sole, err := soleMaster()
-	if err != nil {
-		return err
-	}
-	if !sole {
-		return fmt.Errorf("%s holds hooks Steer did not write; move them to another file in that directory and retry", path)
-	}
-	return nil
-}
-
-// hookFileContent is the global hook file RegisterMaster writes.
-func hookFileContent(command string) ([]byte, error) {
-	data, err := json.MarshalIndent(hookFile{Version: 1, Hooks: map[string][]commandHook{
-		"PreToolUse": {{Type: "command", Bash: command, Matcher: MasterMatcher}},
-	}}, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	return append(data, '\n'), nil
-}
-
 // Registrar adapts Copilot CLI to the guard lifecycle.
 type Registrar struct{}
 
@@ -221,25 +96,12 @@ func (Registrar) RegisterMaster(scope string) error {
 	if isProject(scope) {
 		return claude.Registrar{}.RegisterMaster(scope)
 	}
-	if err := refuseUnowned(); err != nil {
-		return err
-	}
 	command, err := MasterCommand()
 	if err != nil {
 		return err
 	}
-	path, err := GuardsPath()
-	if err != nil {
-		return err
-	}
-	data, err := hookFileContent(command)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	return atomicfile.WriteFile(path, data, 0o644)
+	_, err = guardsFile.write(command, 0)
+	return err
 }
 
 // RemoveMaster deletes the global hook file Steer owns.
@@ -247,17 +109,8 @@ func (Registrar) RemoveMaster(scope string) error {
 	if isProject(scope) {
 		return claude.Registrar{}.RemoveMaster(scope)
 	}
-	if err := refuseUnowned(); err != nil {
-		return err
-	}
-	path, err := GuardsPath()
-	if err != nil {
-		return err
-	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return nil
+	_, _, err := guardsFile.remove()
+	return err
 }
 
 func (r Registrar) SetRules(rules []string, scope string) error {
@@ -300,7 +153,8 @@ func (Registrar) RegisteredMasterCommand(scope string) (string, error) {
 	if isProject(scope) {
 		return claude.Registrar{}.RegisteredMasterCommand(scope)
 	}
-	return registeredCommand()
+	hook, _, _, err := guardsFile.registered()
+	return hook.Bash, err
 }
 
 // MasterCommandStale reports a registered hook file that differs from the one
@@ -309,31 +163,11 @@ func (r Registrar) MasterCommandStale(scope string) (bool, error) {
 	if isProject(scope) {
 		return claude.Registrar{}.MasterCommandStale(scope)
 	}
-	command, err := registeredCommand()
-	if err != nil || command == "" {
-		return false, err
-	}
-	// A file holding a hook of the user's is never rewritten.
-	if sole, err := soleMaster(); err != nil || !sole {
-		return false, err
-	}
 	want, err := MasterCommand()
 	if err != nil {
 		return false, err
 	}
-	content, err := hookFileContent(want)
-	if err != nil {
-		return false, err
-	}
-	path, err := GuardsPath()
-	if err != nil {
-		return false, err
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return false, err
-	}
-	return string(data) != string(content), nil
+	return guardsFile.stale(want, 0)
 }
 
 var _ harness.Registrar = Registrar{}

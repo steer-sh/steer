@@ -5,12 +5,14 @@ import (
 	"io"
 	"os"
 	"sort"
+	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/steer-sh/steer-cli/internal/checks"
 	"github.com/steer-sh/steer-cli/internal/claude"
 	"github.com/steer-sh/steer-cli/internal/codex"
+	"github.com/steer-sh/steer-cli/internal/copilot"
 	"github.com/steer-sh/steer-cli/internal/gate"
 	"github.com/steer-sh/steer-cli/internal/gate/harvests"
 	"github.com/steer-sh/steer-cli/internal/gate/resolve"
@@ -35,8 +37,6 @@ type channelRow struct {
 	harness string
 	scope   string
 	armed   status.ScopeArming
-	// waiting is the read-outcomes row's count of reviews with no outcome yet.
-	waiting int
 }
 
 // name is the row's identity in one phrase, used by the row and by the note the
@@ -82,7 +82,7 @@ func (m *Model) channelRows() []channelRow {
 	})
 	if n := m.snap.Posture.Unresolved; n > 0 {
 		rows = append(rows, channelRow{label: readOutcomesLabel(n),
-			kind: "read-outcomes", waiting: n})
+			kind: "read-outcomes"})
 	}
 	return rows
 }
@@ -143,7 +143,7 @@ func (m *Model) channelsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.reading = true
 		m.note("reading your session history…")
-		return m, m.readOutcomes(row.waiting)
+		return m, m.readOutcomes()
 	}
 	if err := m.toggleChannel(row); err != nil {
 		m.note("error: %v", err)
@@ -154,10 +154,9 @@ func (m *Model) channelsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// outcomesReadMsg carries the count that was waiting when the read started, plus
-// the run's own outcome in fields. The panel has no stream to narrate into.
+// outcomesReadMsg carries the run's own outcome in fields. The panel has no
+// stream to narrate into.
 type outcomesReadMsg struct {
-	before int
 	result resolve.Result
 	err    error
 }
@@ -166,21 +165,20 @@ type outcomesReadMsg struct {
 // and writes the result, through the same engine `steer commit-gate backfill
 // --apply` runs. A write migrates the evidence root, so it prepares it first,
 // exactly as the CLI does before the same call.
-func (m *Model) readOutcomes(before int) tea.Cmd {
+func (m *Model) readOutcomes() tea.Cmd {
 	cfg := m.cfg
 	return func() tea.Msg {
 		if err := statestore.PrepareAll(); err != nil {
-			return outcomesReadMsg{before: before, err: err}
+			return outcomesReadMsg{err: err}
 		}
-		return outcomesReadMsg{before: before, result: resolve.Backfill(cfg, harvests.All(),
+		return outcomesReadMsg{result: resolve.Backfill(cfg, harvests.All(),
 			resolve.BackfillOptions{Apply: true, Quiet: true}, io.Discard, nil)}
 	}
 }
 
 // outcomesRead recomposes over the rewritten evidence and says what moved. A run
 // that read nothing has three causes, so the two the reader can act on are named
-// ahead of the benign one. The count is the drop in the waiting reviews, which is
-// the number the action row was labelled from.
+// ahead of the benign one.
 func (m *Model) outcomesRead(msg outcomesReadMsg) {
 	m.reading = false
 	if msg.err == nil && msg.result.Err == nil && !msg.result.Locked {
@@ -195,10 +193,11 @@ func (m *Model) outcomesRead(msg outcomesReadMsg) {
 	m.noteFor(panelChannels, "%s", outcomeNote(msg, left))
 }
 
-// outcomeNote is the note itself, over the run's outcome and the reviews still
-// waiting after it. It is pure so the wording is tested without a corpus on disk:
-// the count is a difference across a recompose, and a test that recomposes reads
-// whatever the machine running it happens to hold.
+// outcomeNote is the note itself, over the run's own counts and the reviews still
+// waiting after it. A review left without a ledger found, or under a harness whose
+// session history Steer does not read, leaves the waiting count unread, so each is
+// named apart from the reviews read. It is pure so the wording is tested without a
+// corpus on disk.
 func outcomeNote(msg outcomesReadMsg, left int) string {
 	switch {
 	case msg.err != nil:
@@ -208,93 +207,188 @@ func outcomeNote(msg outcomesReadMsg, left int) string {
 	case msg.result.Locked:
 		return "your coding agent is reading them right now — try again in a moment"
 	}
-	switch read := msg.before - left; {
-	case read <= 0:
-		return "no outcome could be read yet — these reviews are too recent"
-	case left > 0:
-		return fmt.Sprintf("read %d · %d still waiting", read, left)
-	default:
-		return fmt.Sprintf("read %d · every review has its outcome", read)
+	res := msg.result
+	unread, names := 0, make([]string, 0, len(res.NoReader))
+	for id, n := range res.NoReader {
+		unread += n
+		names = append(names, status.HarnessLabel(id))
 	}
+	if res.Read == 0 && res.Missed == 0 && unread == 0 && left > 0 {
+		return "no outcome could be read yet — these reviews are too recent"
+	}
+	var parts []string
+	if res.Read > 0 {
+		parts = append(parts, fmt.Sprintf("read %d", res.Read))
+	}
+	if res.Missed > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s with no outcome found", res.Missed, status.Plural("review", res.Missed)))
+	}
+	if unread > 0 {
+		sort.Strings(names)
+		parts = append(parts, fmt.Sprintf("%d %s with no outcome reader (%s session history is not read for review outcomes)",
+			unread, status.Plural("review", unread), strings.Join(names, " and ")+"'s"))
+	}
+	if left > 0 {
+		parts = append(parts, fmt.Sprintf("%d still waiting", left))
+	} else {
+		parts = append(parts, "none still waiting")
+	}
+	return strings.Join(parts, " · ")
 }
 
 // toggleChannel arms an off channel and removes an on one, through the same
-// claude functions the CLI commands call.
+// functions the CLI commands call.
 func (m *Model) toggleChannel(row channelRow) error {
 	on := row.armed.Effective || row.armed.Registered
 	switch row.kind {
 	case "commit-gate":
-		timeout := m.cfg.HookTimeout()
-		// A failed copy of the stable executable returns the PATH form beside its
-		// error. Register that rather than nothing, exactly as the CLI does: the
-		// posture then reports whether the command resolves.
-		resolver, _ := steerbin.HookCommand("commit-gate backfill --if-due --apply --quiet")
-		cwd, _ := gate.ProjectDir()
-		switch harness.ID(row.armed.Harness) {
-		case harness.Codex:
-			if on {
-				_, _, err := codex.RemoveCommitGateAndResolver(row.scope, cwd)
-				return err
-			}
-			review, _ := steerbin.HookCommand("commit-gate review-codex")
-			_, err := codex.RegisterCommitGateAndResolver(row.scope, cwd,
-				review, timeout, resolver, backfillTimeout)
-			return err
-		case harness.Pi:
-			if on {
-				_, _, err := pi.RemoveCommitGateAndResolver(row.scope, cwd)
-				return err
-			}
-			review, _ := steerbin.HookCommand("commit-gate review-pi")
-			_, err := pi.RegisterCommitGateAndResolver(row.scope, cwd,
-				review, timeout, resolver, backfillTimeout)
-			return err
-		default:
-			if on {
-				_, err := claude.RemoveCommitGateAndResolver(row.scope)
-				return err
-			}
-			review, _ := steerbin.HookCommand("commit-gate review")
-			return claude.RegisterCommitGateAndResolver(row.scope, review, timeout, resolver, backfillTimeout)
-		}
+		return m.commitGateInstall(row).toggle(on)
 	case "check-runner":
-		return m.toggleCheckRunner(row, on)
+		return m.checkRunnerInstall(row).toggle(on)
 	}
 	return nil
 }
 
-// toggleCheckRunner registers or removes the Stop runner for one harness and
-// scope, through the functions `steer check install` and `uninstall` call. Codex
-// and Pi read their project files at the directory the snapshot read the runner
-// from.
-func (m *Model) toggleCheckRunner(row channelRow, on bool) error {
-	command, _ := steerbin.HookCommand("check hook --harness " + row.harness)
+// channelInstall is what one harness supplies to the shared toggle: the steer
+// arguments its hook runs, and the functions that write and remove that hook.
+type channelInstall struct {
+	args     string
+	register func(command string) error
+	remove   func() error
+}
+
+// toggle removes an armed channel, or builds its hook command once and registers
+// it. A failed copy of the stable executable returns the PATH form beside its
+// error. The toggle registers that rather than nothing, exactly as the CLI does:
+// the posture then reports whether the command resolves.
+func (c channelInstall) toggle(on bool) error {
+	if on {
+		return c.remove()
+	}
+	command, _ := steerbin.HookCommand(c.args)
+	return c.register(command)
+}
+
+// commitGateInstall names the commit gate's review hook for one harness and
+// scope. Every harness but Copilot CLI registers the outcome resolver beside it.
+func (m *Model) commitGateInstall(row channelRow) channelInstall {
+	timeout := m.cfg.HookTimeout()
+	resolver := func() string {
+		command, _ := steerbin.HookCommand("commit-gate backfill --if-due --apply --quiet")
+		return command
+	}
+	cwd, _ := gate.ProjectDir()
+	switch harness.ID(row.armed.Harness) {
+	case harness.Codex:
+		return channelInstall{
+			args: "commit-gate review-codex",
+			register: func(review string) error {
+				_, err := codex.RegisterCommitGateAndResolver(row.scope, cwd,
+					review, timeout, resolver(), backfillTimeout)
+				return err
+			},
+			remove: func() error {
+				_, _, err := codex.RemoveCommitGateAndResolver(row.scope, cwd)
+				return err
+			},
+		}
+	case harness.Pi:
+		return channelInstall{
+			args: "commit-gate review-pi",
+			register: func(review string) error {
+				_, err := pi.RegisterCommitGateAndResolver(row.scope, cwd,
+					review, timeout, resolver(), backfillTimeout)
+				return err
+			},
+			remove: func() error {
+				_, _, err := pi.RemoveCommitGateAndResolver(row.scope, cwd)
+				return err
+			},
+		}
+	case harness.Copilot:
+		return channelInstall{
+			args: copilot.GateArgs,
+			register: func(review string) error {
+				_, err := copilot.RegisterCommitGate(row.scope, review, timeout)
+				return err
+			},
+			remove: func() error {
+				_, _, err := copilot.RemoveCommitGate(row.scope)
+				return err
+			},
+		}
+	default:
+		return channelInstall{
+			args: "commit-gate review",
+			register: func(review string) error {
+				return claude.RegisterCommitGateAndResolver(row.scope, review, timeout, resolver(), backfillTimeout)
+			},
+			remove: func() error {
+				_, err := claude.RemoveCommitGateAndResolver(row.scope)
+				return err
+			},
+		}
+	}
+}
+
+// checkRunnerInstall names the Stop runner for one harness and scope, through
+// the functions `steer check install` and `uninstall` call. Codex and Pi read
+// their project files at the directory the snapshot read the runner from.
+func (m *Model) checkRunnerInstall(row channelRow) channelInstall {
 	timeout := checks.RegisteredHookTimeout()
 	cwd := m.snap.Checks.Repo
 	if cwd == "" {
 		cwd, _ = os.Getwd()
 	}
+	args := "check hook --harness " + row.harness
 	switch harness.ID(row.harness) {
 	case harness.Codex:
-		if on {
-			_, _, err := codex.RemoveCheckHook(row.scope, cwd)
-			return err
+		return channelInstall{
+			args: args,
+			register: func(command string) error {
+				_, err := codex.RegisterCheckHook(row.scope, cwd, command, timeout)
+				return err
+			},
+			remove: func() error {
+				_, _, err := codex.RemoveCheckHook(row.scope, cwd)
+				return err
+			},
 		}
-		_, err := codex.RegisterCheckHook(row.scope, cwd, command, timeout)
-		return err
 	case harness.Pi:
-		if on {
-			_, _, err := pi.RemoveCheckRunner(row.scope, cwd)
-			return err
+		return channelInstall{
+			args: args,
+			register: func(command string) error {
+				_, err := pi.RegisterCheckRunner(row.scope, cwd, command, timeout)
+				return err
+			},
+			remove: func() error {
+				_, _, err := pi.RemoveCheckRunner(row.scope, cwd)
+				return err
+			},
 		}
-		_, err := pi.RegisterCheckRunner(row.scope, cwd, command, timeout)
-		return err
+	case harness.Copilot:
+		return channelInstall{
+			args: copilot.RunnerArgs,
+			register: func(command string) error {
+				_, err := copilot.RegisterCheckRunner(row.scope, command, timeout)
+				return err
+			},
+			remove: func() error {
+				_, _, err := copilot.RemoveCheckRunner(row.scope)
+				return err
+			},
+		}
 	default:
-		if on {
-			_, err := claude.RemoveCheckHook(row.scope)
-			return err
+		return channelInstall{
+			args: args,
+			register: func(command string) error {
+				return claude.RegisterCheckHook(row.scope, command, timeout)
+			},
+			remove: func() error {
+				_, err := claude.RemoveCheckHook(row.scope)
+				return err
+			},
 		}
-		return claude.RegisterCheckHook(row.scope, command, timeout)
 	}
 }
 

@@ -1,8 +1,8 @@
 ---
 name: steer-setup
-description: Set up steer after installing the plugin — pick a reviewer (a CLI or an OpenAI-compatible API) and model, arm the commit gate for this agent, and place the stable executable. Use for first-time steer setup, when adding a second harness (Claude Code, Codex or Pi) to an existing steer install, or when the user asks to configure, arm or repair the commit gate. Also arms repository checks at turn end and moves a personal check gate into Steer.
+description: Set up steer after installing the plugin — pick a reviewer (a CLI or an OpenAI-compatible API) and model, arm the commit gate for this agent, and place the stable executable. Use for first-time steer setup, when adding a second harness (Claude Code, Codex, Pi or Copilot CLI) to an existing steer install, or when the user asks to configure, arm or repair the commit gate. Also arms repository checks at turn end and moves a personal check gate into Steer.
 user-invocable: true
-compatibility: Runs the bundled launcher at the plugin root (CLAUDE_PLUGIN_ROOT on Claude Code, two directories above this skill on Codex and Pi), or the steer CLI from PATH. Writes ~/.steer/config.json and the invoking harness's hook registration. Needs an installed, authenticated reviewer CLI — claude, codex, agy or pi — or an OpenAI-compatible endpoint and an API key the user stores in their own terminal.
+compatibility: Runs the bundled launcher at the plugin root (CLAUDE_PLUGIN_ROOT on Claude Code, two directories above this skill on Codex, Pi and Copilot CLI), or the steer CLI from PATH. Writes ~/.steer/config.json and the invoking harness's hook registration. Needs an installed, authenticated reviewer CLI — claude, codex, agy or pi — or an OpenAI-compatible endpoint and an API key the user stores in their own terminal.
 allowed-tools: Bash(steer *), Read
 ---
 
@@ -201,20 +201,27 @@ outcome in `steer status` is that case; the key file has no such gap.
 
 ## Step 3: Arm the gate
 
-Ask which agent will make the commits. The `posture.commit_gate[]` rows from Step 1
-already show which harnesses are registered, so name those and do not re-arm them.
-A `pi` row appears only where Pi is installed or armed, so offer an unregistered
-`pi` row with the others.
+Ask which agent will make the commits, and offer the agent running this skill
+first. It is Copilot CLI when `<SKILL_DIR>` sits under `~/.copilot/`; Copilot
+names no plugin root, so Step 0 found the launcher above `<SKILL_DIR>`. The
+`posture.commit_gate[]` rows from Step 1 already show which harnesses are
+registered, so name those and do not re-arm them. A `pi` or `copilot` row appears
+only where that agent is installed or armed, so offer an unregistered one with the
+others.
 
 ```bash
 # one of:
 <STEER_BIN> commit-gate install --harness claude-code --scope global
 <STEER_BIN> commit-gate install --harness codex --scope global
 <STEER_BIN> commit-gate install --harness pi --scope global
+<STEER_BIN> commit-gate install --harness copilot --scope global
 ```
 
 `--scope global` covers every repository. Use `--scope project` in the current
-repository instead when the user asks for one repository only.
+repository instead when the user asks for one repository only. Copilot CLI runs a
+repository's Claude Code hooks, so `--harness copilot --scope project` writes
+Claude Code's registration in `.claude/settings.json`, and its global gate stands
+aside in a repository that registers that one.
 
 The command prints the conditions that are not yet true and the command that clears
 each one. Relay them; do not summarize them away.
@@ -288,7 +295,7 @@ that runs none of that scope's guards. In `posture.rules`, a row whose `state` i
 each scope with either row, name the harnesses to the user and ask before you run:
 
 ```bash
-<STEER_BIN> hooks sync --scope <global|project> --harness <claude-code|codex|pi>
+<STEER_BIN> hooks sync --scope <global|project> --harness <claude-code|codex|pi|copilot>
 ```
 
 Run it once per harness you named. When Step 3 did not arm the global gate in the
@@ -298,16 +305,22 @@ also name it to the user, ask as above, and run
 a harness with no global Steer registration of its own reads neither detached nor
 drifted, and a sync that names no harness leaves it out.
 
-When the harness you are setting up is Pi, `posture.rules` holds no Pi row until
-Pi's document carries a Steer rule in that scope, so Steer's rules never read
-drifted there. For each scope with a `rules[]` row, name Pi to the user, ask as
-above, and run `hooks sync --scope <scope> --harness pi`.
+When the harness you are setting up is Pi or Copilot CLI, `posture.rules` holds no
+row for it until its document carries a Steer rule in that scope, so Steer's rules
+never read drifted there, and a project on a machine without Claude Code may hold no
+`rules[]` row at all. For each scope where `<STEER_BIN> guard list --scope <scope>`
+lists a guard or `<STEER_BIN> rules list --scope <scope>` lists a rule, name that
+harness to the user, ask as above, and run
+`hooks sync --scope <scope> --harness <pi|copilot>`. In a repository Copilot reads
+Claude Code's files, so its project sync writes `CLAUDE.md` and
+`.claude/settings.json`.
 
 Sync registers the runner the store already holds and rewrites each harness's
 rules section. Lines written by hand inside that section are removed; the rest of
 the file is left alone. In project scope these files are usually committed, so
 the user sees a diff in `.claude/settings.json`, `.codex/hooks.json`,
-`.pi/extensions/steer-guards.ts`, `CLAUDE.md` or `AGENTS.md`. Sync never writes the store. If it refuses because the runner does
+`.pi/extensions/steer-guards.ts`, `CLAUDE.md` or `AGENTS.md`. Copilot's global
+files are `~/.copilot/hooks/steer-guards.json` and `~/.copilot/copilot-instructions.md`. Sync never writes the store. If it refuses because the runner does
 not carry the store's guards, relay the refusal. The repair it names, `hooks
 rebuild`, rewrites the shared runner for the whole team, so it is the user's call.
 
@@ -334,6 +347,11 @@ Each harness decides whether a registered hook actually runs:
   this, tell the user before you finish: set `codemode.mode` to `"on"` with `bash`
   among Pi's startup tools, or keep the gate off for Pi; either change needs
   `/reload` in an open Pi session.
+- **Copilot CLI** — a global hook file in `~/.copilot/hooks/` runs with no approval;
+  tell the user to start a new Copilot session so it is read. A repository's Claude
+  Code hooks, the project scope, run only in a folder the user has trusted in
+  Copilot. Copilot has no status line, and the gate's resolver reads no Copilot
+  transcript, so review outcomes are not read back into the ledger.
 
 Then check that the reviewer answers. This sends one small sample diff to the
 configured reviewer and writes no review record:
@@ -351,7 +369,7 @@ answers, every commit goes through unreviewed. The usual causes are a reviewer C
 that is not signed in and a model name the CLI does not know. Run it again after the
 user fixes the cause. Do not report setup as complete while it fails.
 
-**When Claude Code is armed, offer the status line**, in either harness. Steer's row
+**When Claude Code is armed, offer the status line**, in any harness. Steer's row
 shows, at every Claude Code prompt,
 whether a commit here is reviewed, by which reviewer, and the one command that
 changes the answer. Nothing else installs it. Ask the user; on yes:
@@ -363,7 +381,7 @@ changes the answer. Nothing else installs it. Ask the user; on yes:
 When the user already has a status line, it writes nothing, exits 1 and names two
 choices: `--wrap` keeps their row above Steer's, and `--replace` discards it. That
 exit is the question, not a failed setup: do not retry it. Relay both choices and
-run the one the user picks; never choose `--replace` for them. Codex and Pi have no status line; skip this step
+run the one the user picks; never choose `--replace` for them. Codex, Pi and Copilot CLI have no status line; skip this step
 only when Claude Code is not armed.
 
 Finish by reading the answer back:
@@ -402,11 +420,13 @@ this step describes, instead of steps 1 and 2.
 Three separate facts arm a repository, and none implies another:
 
 1. **The Stop runner is registered** in the harness:
-   `<STEER_BIN> check install --harness <claude-code|codex|pi> --scope <project|global>`.
+   `<STEER_BIN> check install --harness <claude-code|codex|pi|copilot> --scope <project|global>`.
    In Codex, the user must approve the new Stop hook in
    `/hooks`; Steer cannot read that trust record, so `check install` reports the
    step as unknown. In Pi, the runner starts after `/reload`, and in project scope
-   after the user trusts the project, as Step 5 says.
+   after the user trusts the project, as Step 5 says. In Copilot CLI, `--scope
+   global` writes `~/.copilot/hooks/steer-checks.json`, and `--scope project` is
+   Claude Code's runner, which Copilot runs in a trusted folder.
 2. **The repository is adopted** on this machine: `<STEER_BIN> check adopt`
    inside it. Adoption replays each declared check and runs `check.sh` in
    isolation first, and it refuses on any failure. A registration alone runs

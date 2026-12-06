@@ -10,7 +10,8 @@ arms a global check runner with the saved stable executable, runs README
 `## Update` in each saved image, then the new copy's SessionStart command
 `scripts/steer report cadence`, which must report the hooks update. --local installs this
 checkout's HEAD with a Linux build in place of the published bundle; Pi clones it
-from a git daemon in the container, since Pi takes no file:// source. --readme
+from a git daemon in the container, since Pi takes no file:// source, and Copilot CLI
+loads it in place from the staged marketplace. --readme
 reads the commands from another file, so a harness's block can be tried before
 the README carries it. --uninstall then arms Steer's global gate, check runner and status line and removes
 them: `readme` runs
@@ -33,7 +34,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCKERFILE = ROOT / "tests" / "docker" / "Dockerfile"
-HARNESSES = {"claude-code": "For Claude Code:", "codex": "For Codex:", "pi": "For Pi:"}
+HARNESSES = {"claude-code": "For Claude Code:", "codex": "For Codex:", "pi": "For Pi:",
+             "copilot": "For Copilot CLI:"}
 # The directory Claude Code and Codex install a versioned plugin copy under.
 CACHES = {
     "claude-code": "~/.claude/plugins/cache/steer-marketplace/steer",
@@ -47,11 +49,14 @@ PI_CLONE = "~/.pi/agent/git/github.com/steer-sh/steer"
 PI_LOCAL_URL = "git://localhost/steer-sh/steer.git"
 PI_LOCAL_SOURCE = "git:" + PI_LOCAL_URL
 PI_LOCAL_CLONE = "~/.pi/agent/git/localhost/steer-sh/steer"
+# Copilot CLI copies a published plugin to one unversioned directory, and loads a
+# plugin its marketplace holds at "./" in place, so a --local copy is the checkout.
+COPILOT_COPY = "~/.copilot/installed-plugins/steer-marketplace/steer"
 # The CLI each harness runs, which names its lines in a block the harnesses share.
-CLIS = {"claude-code": "claude", "codex": "codex", "pi": "pi"}
+CLIS = {"claude-code": "claude", "codex": "codex", "pi": "pi", "copilot": "copilot"}
 # The files each harness keeps its global hooks in.
 HOOK_FILES = {"claude-code": "~/.claude/settings.json", "codex": "~/.codex/hooks.json",
-              "pi": "~/.pi/agent/extensions/*"}
+              "pi": "~/.pi/agent/extensions/*", "copilot": "~/.copilot/hooks/steer-*.json"}
 # Where a --local run copies the staged checkout inside the container.
 LOCAL_SOURCE = "/home/runner/src"
 STEER = "~/.steer/bin/steer"
@@ -118,6 +123,8 @@ def copy_lines(harness, version, local):
     """Return the bash lines that set $copy to the harness's installed plugin copy."""
     if harness == "pi":
         return [f"copy={PI_LOCAL_CLONE if local else PI_CLONE}"]
+    if harness == "copilot":
+        return [f"copy={LOCAL_SOURCE if local else COPILOT_COPY}"]
     return [f"copy={CACHES[harness]}/{version}",
             *([f'[ -d "$copy" ] || copy={CACHES[harness]}/local'] if local else [])]
 
@@ -183,10 +190,14 @@ def uninstall_lines(harness, commands, mode):
         "echo 'Codex still records the Steer plugin' >&2; exit 1; fi",
         "if grep -q 'steer-sh/steer' ~/.pi/agent/settings.json 2>/dev/null; then "
         "echo 'Pi still lists the Steer package' >&2; exit 1; fi",
+        # Copilot CLI disables a plugin it loads in place rather than removing it.
+        "if grep -Eq '\"steer@[^\"]*\"[[:space:]]*:[[:space:]]*true' ~/.copilot/settings.json 2>/dev/null; then "
+        "echo 'Copilot CLI still enables the Steer plugin' >&2; exit 1; fi",
         "echo '--- plugin record after removal'",
         "cat ~/.claude/plugins/installed_plugins.json 2>/dev/null || true",
         "grep -n -A2 '^\\[plugins' ~/.codex/config.toml 2>/dev/null || true",
         "cat ~/.pi/agent/settings.json 2>/dev/null || true",
+        "cat ~/.copilot/settings.json 2>/dev/null || true",
     ]
     return lines
 

@@ -299,6 +299,12 @@ func uninstallItems(scope string) ([]uninstallItem, error) {
 			return err
 		}, gateCommand(harness.Pi))
 	}
+	if copilotGate := copilot.CommitGateArming(scope); copilotGate.Registered {
+		add(harness.Copilot, "commit gate", copilotGate.Path, func() error {
+			_, _, err := copilot.RemoveCommitGate(scope)
+			return err
+		}, gateCommand(harness.Copilot))
+	}
 
 	for _, target := range runnerHarnesses {
 		arming, err := checkRunnerArming(target, scope)
@@ -311,6 +317,8 @@ func uninstallItems(scope string) ([]uninstallItem, error) {
 			remove = func() error { _, _, err := codexhooks.RemoveCheckHook(scope, cwd); return err }
 		case harness.Pi:
 			remove = func() error { _, _, err := pihooks.RemoveCheckRunner(scope, cwd); return err }
+		case harness.Copilot:
+			remove = func() error { _, _, err := copilot.RemoveCheckRunner(scope); return err }
 		}
 		add(target, "check runner", arming.Path, remove,
 			fmt.Sprintf("steer check uninstall --harness %s --scope %s", target, scope))

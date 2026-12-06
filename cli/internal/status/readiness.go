@@ -316,7 +316,8 @@ func resolverSteps(p Posture) (steps []Step, unverified []string) {
 		return steps, unverified
 	}
 	for _, g := range p.CommitGate {
-		if g.Registered {
+		// A harness whose transcripts Steer cannot read has no reader to register.
+		if entry, ok := harness.Get(harness.ID(g.Harness)); g.Registered && ok && entry.Capabilities.Transcripts {
 			return []Step{{
 				Title: "no review-outcome reader is registered beside the commit gate here, so review outcomes are read only when one runs elsewhere",
 				Fix:   fmt.Sprintf("steer commit-gate install --harness %s --scope %s", g.Harness, g.Scope),

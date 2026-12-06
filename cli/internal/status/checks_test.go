@@ -1,11 +1,18 @@
 package status
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/steer-sh/steer-cli/internal/checks"
+	"github.com/steer-sh/steer-cli/internal/checkscope"
+	"github.com/steer-sh/steer-cli/internal/copilot"
+	"github.com/steer-sh/steer-cli/internal/harness"
 	"github.com/steer-sh/steer-cli/internal/testhome"
 )
 
@@ -104,5 +111,42 @@ func TestCollectChecksOutsideARepositoryStillReadsTheRunner(t *testing.T) {
 	}
 	if phrase := CheckAdoptionPhrase(c); !strings.Contains(phrase, "not inside a repository") {
 		t.Fatalf("phrase %q; want the reader told there is no repository here", phrase)
+	}
+}
+
+// Copilot CLI's global runner row is effective, and arms Copilot for a check-tier
+// record, only while its hook carries no matcher, as Steer writes it.
+func TestCopilotRunnerUnderAMatcherIsNotEffective(t *testing.T) {
+	home := t.TempDir()
+	testhome.Set(t, home)
+	t.Setenv("COPILOT_HOME", filepath.Join(home, ".copilot"))
+	path := filepath.Join(home, ".copilot", "hooks", copilot.RunnerFileName)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		matcher   string
+		effective bool
+	}{{"", true}, {`,"matcher":"Bash"`, false}} {
+		file := `{"version":1,"hooks":{"Stop":[{"type":"command","bash":"steer ` + copilot.RunnerArgs +
+			`","timeoutSec":` + strconv.Itoa(checks.RegisteredHookTimeout()) + c.matcher + `}]}}`
+		if err := os.WriteFile(path, []byte(file), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var rows int
+		for _, row := range collectChecks("").Runner {
+			if row.Harness == "copilot" {
+				rows++
+				if row.Scope != "global" || !row.Registered || row.Effective != c.effective {
+					t.Errorf("matcher %q: row %+v; want registered at global scope, effective %v", c.matcher, row, c.effective)
+				}
+			}
+		}
+		if rows != 1 {
+			t.Errorf("matcher %q: %d Copilot runner rows, want the one global row", c.matcher, rows)
+		}
+		if armed, _ := checkscope.Armed(""); slices.Contains(armed, harness.Copilot) != c.effective {
+			t.Errorf("matcher %q: armed %v; want copilot %v", c.matcher, armed, c.effective)
+		}
 	}
 }

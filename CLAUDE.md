@@ -79,7 +79,8 @@ Read the linked architecture section before changing the corresponding boundary:
   does (`harness.Unlisted`; a rules row needs a Steer rule in Pi's document), and a
   command naming no harness writes Pi files only where that directory exists. A new
   status reading or default write target must apply the same test.
-  Copilot CLI is optional too and has guards only: its project scope is Claude
+  Copilot CLI is optional too and has guards, a global commit gate and a global
+  Stop runner, each in a hook file Steer owns whole (`copilot.ownedFile`): its project scope is Claude
   Code's `.claude/settings.json` and `CLAUDE.md` (`cli/internal/copilot/`), so a
   project write or status row for it must not add a second registration.
   A hook invoked as Claude Code under Copilot's hook marker records `copilot`:
@@ -142,6 +143,8 @@ Read the linked architecture section before changing the corresponding boundary:
   through the preflight.
   `cli/cmd/commit_gate_guidance.go` selects the registered harness's guidance for
   SessionStart and SubagentStart; Codex adds an absolute `git -C` repository path.
+  A Copilot CLI hook carries only `harness.CopilotHookEnv` (`Harness.HookEnv`), and
+  Copilot reads a hook's context only from a top-level `additionalContext`.
   The API reviewer's key never goes in `~/.steer/config.json`; it lives in the
   variable `reviewer.api.key_env` names or in the file `internal/apikey/` owns, and
   only `steer reviewer key set` writes that file.
@@ -453,8 +456,9 @@ real agent per harness against a probe guard and requires the guard's reason and
 footer in the agent's recorded tool result. A unit test sees only the master's JSON,
 not what a harness passes to the model.
 `tests/copilot_gates.py` does the same for Copilot CLI with the Stop check runner
-and the commit gate armed at project scope (the only scope Copilot reads), the gate
-reviewed by the e2e stub reviewer.
+and the commit gate armed at project scope (Claude Code's registration), at Copilot's
+global scope (`~/.copilot/hooks/`), and at both, where it requires one gate ruling per commit
+attempt and one check.sh run per Stop; the gate is reviewed by the e2e stub reviewer.
 
 After a release, `python3 tests/fresh_install.py` builds `tests/docker/Dockerfile`
 and runs the README's `## Install` commands per harness on a fresh Linux host, then
@@ -466,9 +470,10 @@ release's `--update-from <tag>` runs the README's `## Update` commands in it. It
 release; `--uninstall readme|plugin-first|steer-first` then arms the global gate, check runner and
 status line and removes them through the README's `## Uninstall` lines, after removing
 the plugin, or before removing it, which is the only test of what `claude plugin uninstall`,
-`codex plugin remove` and `pi remove` write. Guard and rules removal is covered in `cli/e2e/` alone.
+`codex plugin remove`, `pi remove` and `copilot plugin uninstall` write. Guard and rules removal is covered in `cli/e2e/` alone.
 Pi takes no `file://` source, so a `--local` Pi run serves the staged checkout from a
-`git daemon` in the container. `--readme <file>` reads the commands from another file,
+`git daemon` in the container; Copilot CLI loads a `--local` copy in place from the
+staged checkout and disables rather than removes it. `--readme <file>` reads the commands from another file,
 which tries a harness's block before the README carries it.
 
 For routing changes, `tests/routing_scenarios.py --model <model>` runs the

@@ -3,8 +3,10 @@ package checkscope
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +16,7 @@ import (
 	"github.com/steer-sh/steer-cli/internal/gate/mine"
 	"github.com/steer-sh/steer-cli/internal/harness"
 	"github.com/steer-sh/steer-cli/internal/statestore"
+	"github.com/steer-sh/steer-cli/internal/steerbin"
 	"github.com/steer-sh/steer-cli/internal/testhome"
 )
 
@@ -213,5 +216,38 @@ func TestArmedNamesEveryRegisteredHarness(t *testing.T) {
 	a, err := RunnerArming(harness.ClaudeCode, claude.GlobalScope, "")
 	if err != nil || !a.Registered || a.Timeout != checks.RegisteredHookTimeout() {
 		t.Fatalf("arming %+v err %v; want the registered runner and its timeout", a, err)
+	}
+}
+
+// Copilot CLI runs a repository's Claude Code project runner, so that registration
+// arms Copilot too; Claude Code's global one does not.
+func TestClaudeCodeProjectRunnerArmsCopilot(t *testing.T) {
+	testhome.Set(t, t.TempDir())
+	repo := t.TempDir()
+	if out, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	t.Chdir(repo)
+	arm(t)
+	if armed, _ := Armed(repo); slices.Contains(armed, harness.Copilot) {
+		t.Fatalf("armed %v; Claude Code's global runner does not run under Copilot", armed)
+	}
+	stable, err := steerbin.Ensure()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		command string
+		copilot bool
+	}{
+		{"echo " + claude.CheckHookArgs, false},
+		{steerbin.Quote(stable) + " " + claude.CheckHookArgs, true},
+	} {
+		if err := claude.RegisterCheckHook(claude.ProjectScope, c.command, checks.RegisteredHookTimeout()); err != nil {
+			t.Fatal(err)
+		}
+		if armed, _ := Armed(repo); slices.Contains(armed, harness.Copilot) != c.copilot {
+			t.Errorf("project runner %q: armed %v; want copilot %v", c.command, armed, c.copilot)
+		}
 	}
 }

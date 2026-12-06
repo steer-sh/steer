@@ -85,6 +85,11 @@ type Result struct {
 	// Changed counts the rows the resolve stamped. A dry run counts what it would
 	// have stamped and writes none.
 	Changed int
+	// Read, Missed and NoReader split the waiting rows this run resolved: a ledger
+	// found, a join's miss, and a no-reader stamp (MissNoReader) by recorded
+	// harness. A row reresolve or rejoin reopened was not waiting and is in none.
+	Read, Missed int
+	NoReader     map[string]int
 	// Locked reports that another resolve held the lock, so this one did nothing.
 	// The turn-end hook runs the same engine, so a hand-started run meets it.
 	Locked bool
@@ -875,6 +880,8 @@ func (r *resolver) resolveAndWrite(rows []resolverRow, seenLines int, apply bool
 	r.say("%d rows, %d ledgers found across transcripts\n", len(rows), len(ledgers))
 
 	changed := 0
+	var read, missed int
+	var noReader map[string]int
 	var chains *chainIndex
 	for i, row := range rows {
 		if !ExpectsLedger(row) || pyTruthy(row["ledger_found"]) || pyTruthy(row["backfilled"]) {
@@ -884,6 +891,9 @@ func (r *resolver) resolveAndWrite(rows []resolverRow, seenLines int, apply bool
 		if !ok {
 			continue
 		}
+		// A row reopened by reresolve or rejoin was resolved before this run, so the
+		// Result's counts of waiting rows leave it out.
+		waiting := !pyTruthy(row["_recheck"]) && row["_rejoin"] == nil
 
 		if denyTS < ledgerRequiredTS {
 			// A link from before the mandate is evidence the current rule never judges.
@@ -924,13 +934,24 @@ func (r *resolver) resolveAndWrite(rows []resolverRow, seenLines int, apply bool
 			}
 			delete(row, "_rejoin")
 			// A recheck that finds the same miss changes nothing; a new reason is a stamp.
-			restamp := !popRecheck(row) || pyStr(row["ledger_miss"]) != why
+			recheck := popRecheck(row)
+			restamp := !recheck || pyStr(row["ledger_miss"]) != why
 			row["ledger_found"] = false
 			row["ledger_join"] = join
 			row["ledger_miss"] = why
 			row["backfilled"] = true
 			if restamp {
 				changed++
+				switch {
+				case !waiting:
+				case why == MissNoReader:
+					if noReader == nil {
+						noReader = map[string]int{}
+					}
+					noReader[pyStr(row["harness"])]++
+				default:
+					missed++
+				}
 				r.say("  ts=%v deny=%d  EXPECTED a ledger (round %v), none found: %s", row["ts"], int64(denyTS), row["firing"], why)
 			}
 			continue
@@ -969,6 +990,9 @@ func (r *resolver) resolveAndWrite(rows []resolverRow, seenLines int, apply bool
 		}
 		delete(row, "_rejoin")
 		changed++
+		if waiting {
+			read++
+		}
 		r.say("  ts=%v deny=%d  ledger at %d join=%s: %v/%v",
 			row["ts"], int64(denyTS), int64(cand.When), join,
 			row["self_reported_accepted"], row["self_reported_rejected"])
@@ -984,13 +1008,13 @@ func (r *resolver) resolveAndWrite(rows []resolverRow, seenLines int, apply bool
 	}
 	if !apply {
 		r.say("dry run -- pass --apply to write")
-		return Result{Changed: changed}
+		return Result{Changed: changed, Read: read, Missed: missed, NoReader: noReader}
 	}
 	if err := r.writeRows(rows, seenLines); err != nil {
 		r.say("write failed: %v", err)
 		return Result{Changed: changed, Err: err}
 	}
-	return Result{Changed: changed}
+	return Result{Changed: changed, Read: read, Missed: missed, NoReader: noReader}
 }
 
 // beforeSwap runs between writing the replacement shard and renaming it over the live one.

@@ -355,6 +355,39 @@ class LiveReviewerRunner(unittest.TestCase):
                 self.assertEqual(code, 0, result["failures"])
 
 
+COPILOT_README = """## Install
+
+For Copilot CLI:
+
+```bash
+copilot plugin marketplace add steer-sh/steer
+copilot plugin install steer@steer-marketplace
+```
+
+## Update
+
+For Copilot CLI:
+
+```bash
+copilot plugin marketplace update steer-marketplace
+copilot plugin update steer@steer-marketplace
+```
+
+## Uninstall
+
+```bash
+claude plugin uninstall steer@steer-marketplace
+copilot plugin uninstall steer@steer-marketplace
+```
+
+```bash
+~/.steer/bin/steer uninstall --apply
+```
+
+## Development and reference
+"""
+
+
 class FreshInstallRunner(unittest.TestCase):
     def test_reads_each_harness_install_block_from_the_readme(self):
         readme = (ROOT / "README.md").read_text()
@@ -441,6 +474,26 @@ class FreshInstallRunner(unittest.TestCase):
             self.assertEqual(fresh_install.run_harnesses(args, readme, None), 2)
         run.assert_not_called()
         self.assertIn("For Pi:", err.getvalue())
+
+    def test_reads_the_copilot_blocks_and_finds_its_copy(self):
+        install = fresh_install.install_commands(COPILOT_README, "copilot")
+        self.assertEqual(install, ["copilot plugin marketplace add steer-sh/steer",
+                                   "copilot plugin install steer@steer-marketplace"])
+        self.assertEqual(fresh_install.install_commands(COPILOT_README, "copilot", "Update"), [
+            "copilot plugin marketplace update steer-marketplace",
+            "copilot plugin update steer@steer-marketplace"])
+        removing = fresh_install.uninstall_commands(COPILOT_README, "copilot")
+        self.assertEqual(removing, ["copilot plugin uninstall steer@steer-marketplace",
+                                    "~/.steer/bin/steer uninstall --apply"])
+        self.assertNotIn("copilot plugin uninstall steer@steer-marketplace",
+                         fresh_install.uninstall_commands(COPILOT_README, "claude-code"))
+        self.assertIn(f"copy={fresh_install.COPILOT_COPY}\n", fresh_install.script(install, "copilot", "9.9.9"))
+        local = fresh_install.script(fresh_install.local_commands(install), "copilot", "9.9.9", local=True)
+        self.assertIn(f"copilot plugin marketplace add {fresh_install.LOCAL_SOURCE}", local)
+        self.assertIn(f"copy={fresh_install.LOCAL_SOURCE}\n", local)
+        removal = "\n".join(fresh_install.uninstall_lines("copilot", removing, "readme"))
+        self.assertIn("~/.copilot/hooks/steer-*.json", removal)
+        self.assertIn("~/.copilot/settings.json", removal)
 
     def test_a_pi_update_moves_no_marketplace(self):
         program = fresh_install.script(["pi update git:github.com/steer-sh/steer"], "pi", "9.9.9", update=True)

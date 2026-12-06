@@ -13,7 +13,7 @@ import (
 func TestSetClearsEveryHarnessVariable(t *testing.T) {
 	var vars []string
 	for _, h := range harness.All() {
-		vars = append(vars, h.HomeEnv, h.DetectEnv)
+		vars = append(vars, h.HomeEnv, h.DetectEnv, h.HookEnv)
 	}
 	for _, v := range vars {
 		if v != "" {

@@ -70,22 +70,23 @@ func (p PluginCopy) BinInstallCommand() string {
 }
 
 // pluginHarnesses are the harnesses that install the Steer plugin as a copy.
-var pluginHarnesses = []harness.ID{harness.ClaudeCode, harness.Codex, harness.Pi}
+var pluginHarnesses = []harness.ID{harness.ClaudeCode, harness.Codex, harness.Pi, harness.Copilot}
 
 // pluginCache is the directory under a harness's global configuration that holds
 // its plugin copies.
 func pluginCache(id harness.ID, dir string) string {
-	if id == harness.Pi {
+	switch id {
+	case harness.Pi:
 		return filepath.Join(dir, "git")
+	case harness.Copilot:
+		return filepath.Join(dir, "installed-plugins")
 	}
 	return filepath.Join(dir, "plugins", "cache")
 }
 
 // PluginCopies reads the active Steer plugin copy of each harness: the Claude Code and
-// Codex global plugin caches, and the Steer package clones Pi's global settings list.
-// A harness with no cache yields no row. Claude Code and Codex keep an updated
-// plugin's earlier version directory: a Claude Code copy counts only when its install
-// record names it, and a Codex copy only when it is the version Codex loads.
+// Codex global plugin caches, the Steer package clones Pi's global settings list, and
+// the copies Copilot CLI's records enable. A harness with no cache yields no row.
 func PluginCopies() []PluginCopy {
 	stable, _ := steerbin.Path()
 	out := []PluginCopy{}
@@ -98,24 +99,7 @@ func PluginCopies() []PluginCopy {
 		if err != nil {
 			continue
 		}
-		var roots []string
-		if id == harness.Pi {
-			roots, _, _ = piPackageRoots(dir)
-		} else {
-			roots, _ = filepath.Glob(filepath.Join(pluginCache(id, dir), "*", pluginName, "*"))
-		}
-		sort.Strings(roots)
-		if id == harness.Codex {
-			roots = codexActiveRoots(roots)
-		}
-		installed, recorded := map[string]bool{}, false
-		if id == harness.ClaudeCode {
-			installed, recorded = claudeInstallPaths(dir)
-		}
-		for _, root := range roots {
-			if recorded && !installed[filepath.Clean(root)] {
-				continue
-			}
+		for _, root := range activeRoots(id, dir) {
 			info, err := os.Stat(root)
 			if err != nil || !info.IsDir() {
 				continue
@@ -139,6 +123,43 @@ func PluginCopies() []PluginCopy {
 		}
 	}
 	return out
+}
+
+// activeRoots returns, sorted, the copy roots of the Steer plugin the harness loads.
+// Claude Code and Codex keep an updated plugin's earlier version directory: a Claude
+// Code copy counts only when its install record names it, and a Codex copy only when
+// it is the version Codex loads. Pi's and Copilot CLI's come from their records.
+func activeRoots(id harness.ID, dir string) []string {
+	var roots []string
+	switch id {
+	case harness.Pi:
+		roots, _, _ = piPackageRoots(dir)
+	case harness.Copilot:
+		records, _ := copilotPlugins(dir)
+		for _, r := range records {
+			if r.enabled {
+				roots = append(roots, r.root)
+			}
+		}
+	default:
+		roots, _ = filepath.Glob(filepath.Join(pluginCache(id, dir), "*", pluginName, "*"))
+	}
+	sort.Strings(roots)
+	switch id {
+	case harness.Codex:
+		roots = codexActiveRoots(roots)
+	case harness.ClaudeCode:
+		if installed, recorded := claudeInstallPaths(dir); recorded {
+			kept := roots[:0]
+			for _, root := range roots {
+				if installed[filepath.Clean(root)] {
+					kept = append(kept, root)
+				}
+			}
+			roots = kept
+		}
+	}
+	return roots
 }
 
 // codexActiveRoots keeps, per marketplace, the version directory Codex loads: "local"
@@ -388,11 +409,22 @@ func sourcesIn(id harness.ID) []string {
 	if err != nil {
 		return nil
 	}
-	cache := pluginCache(id, dir)
+	places := []string{pluginCache(id, dir)}
+	if id == harness.Copilot {
+		// A plugin Copilot loads in place lies outside its cache, and its record
+		// outlives a disable.
+		records, _ := copilotPlugins(dir)
+		for _, r := range records {
+			places = append(places, r.root)
+		}
+	}
 	var out []string
 	for _, source := range steerbin.Sources() {
-		if lexicallyWithin(cache, source) || steerpath.Within(cache, source) {
-			out = append(out, source)
+		for _, place := range places {
+			if lexicallyWithin(place, source) || steerpath.Within(place, source) {
+				out = append(out, source)
+				break
+			}
 		}
 	}
 	return out
@@ -467,6 +499,9 @@ func globallyRegistered(id harness.ID) bool {
 		registered, err := (pi.Registrar{}).MasterRegistered(g)
 		return err == nil && registered
 	case harness.Copilot:
+		if copilot.CommitGateArming(g).Registered || copilot.CheckRunnerArming(g).Registered {
+			return true
+		}
 		registered, err := (copilot.Registrar{}).MasterRegistered(g)
 		return err == nil && registered
 	}
@@ -490,10 +525,23 @@ func UninstallCommand(id harness.ID) string {
 }
 
 // pluginInstalled reads the harness's own record of installed plugins: Claude Code's
-// installed_plugins.json, the plugins table of Codex's config.toml, and the packages
-// Pi's settings.json lists. A record that exists but cannot be read counts as
-// installed, so a read failure raises no notice.
+// installed_plugins.json, the plugins table of Codex's config.toml, the packages
+// Pi's settings.json lists, and the plugins Copilot CLI's records enable. A record
+// that exists but cannot be read counts as installed, so a read failure raises no
+// notice.
 func pluginInstalled(id harness.ID, dir string) bool {
+	if id == harness.Copilot {
+		records, ok := copilotPlugins(dir)
+		if !ok {
+			return true
+		}
+		for _, r := range records {
+			if r.enabled {
+				return true
+			}
+		}
+		return false
+	}
 	if id == harness.Pi {
 		roots, unread, ok := piPackageRoots(dir)
 		if !ok {

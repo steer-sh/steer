@@ -16,6 +16,7 @@ import (
 	"github.com/steer-sh/steer-cli/internal/cadence"
 	"github.com/steer-sh/steer-cli/internal/claude"
 	codexhooks "github.com/steer-sh/steer-cli/internal/codex"
+	"github.com/steer-sh/steer-cli/internal/copilot"
 	"github.com/steer-sh/steer-cli/internal/evidence"
 	"github.com/steer-sh/steer-cli/internal/gate"
 	"github.com/steer-sh/steer-cli/internal/gate/mine"
@@ -416,6 +417,8 @@ the pass read (review-findings or transcript-friction); the default is both.`,
 type sessionStartOutput struct {
 	SystemMessage      string                 `json:"systemMessage,omitempty"`
 	HookSpecificOutput sessionStartHookOutput `json:"hookSpecificOutput"`
+	// AdditionalContext is the context as Copilot CLI reads it.
+	AdditionalContext string `json:"additionalContext,omitempty"`
 }
 
 type sessionStartHookOutput struct {
@@ -802,6 +805,8 @@ func stableRegistered(path string) bool {
 	piGate, piResolver := pihooks.CommitGateArming(g, cwd), pihooks.ResolverArming(g, cwd)
 	add(piGate.Registered, piGate.Command)
 	add(piResolver.Registered, piResolver.Command)
+	copilotGate := copilot.CommitGateArming(g)
+	add(copilotGate.Registered, copilotGate.Command)
 	for _, target := range runnerHarnesses {
 		if a, err := checkRunnerArming(target, g); err == nil {
 			add(a.Registered, a.Command)

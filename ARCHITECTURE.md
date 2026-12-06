@@ -160,9 +160,13 @@ each mark moves once, from the time the state first drew, then stands still.
 Each install from another path adds that path, as `os.Executable` reports it, to
 `~/.steer/bin/source`, and `bin install` adds every active plugin copy it finds. When a recorded path lies in a harness's plugin cache and
 the harness's own install record (`installed_plugins.json`, the `plugins` table
-of Codex's `config.toml`, or the `packages` list of Pi's `settings.json`, read
+of Codex's `config.toml`, the `packages` list of Pi's `settings.json`, read
 through the `git/<host>/<path>` clone each git source names, where a listed clone
-with no readable `package.json` counts as Steer when a recorded path lies in its `bin/`) no
+with no readable `package.json` counts as Steer when a recorded path lies in its `bin/`,
+or Copilot CLI's records, where `config.json`'s `installedPlugins` names a copy and a
+plugin its directory marketplace names by path is loaded in place and listed only in
+`settings.json`, and a disabled plugin counts as removed because `copilot plugin
+uninstall` only disables one it loads in place) no
 longer names Steer
 while its global configuration
 still calls Steer, `status.RemovedPlugins` names that harness: the status line row
@@ -192,7 +196,8 @@ notice, the dashboard's issue list and Fixes, and repair targeting leave it out,
 an installed Pi the operator never armed is offered for arming, never reported as
 broken, and never registered by a repair aimed at another harness.
 
-Copilot CLI is optional in the same way, and it registers guards only. It runs a
+Copilot CLI is optional in the same way, and it registers guards, the commit
+gate and the Stop check runner. It runs a
 repository's `.claude/settings.json` hooks under Claude Code's event and field
 names and reads its `CLAUDE.md`, so its project scope is Claude Code's
 registration: `copilot.Registrar` hands project calls to `claude.Registrar`, and
@@ -216,7 +221,32 @@ installed. A second project hook under `.github/hooks`
 would run the master twice per call. Globally it reads neither `~/.claude` file,
 so Steer owns `~/.copilot/hooks/steer-guards.json` whole (its PreToolUse hook runs
 the master with `--harness copilot`) and writes rules to
-`~/.copilot/copilot-instructions.md` (`Harness.GlobalInstructionFile`). Copilot CLI
+`~/.copilot/copilot-instructions.md` (`Harness.GlobalInstructionFile`). Its global
+commit gate is a second file Steer owns whole, `~/.copilot/hooks/steer-commit-gate.json`:
+one PreToolUse hook under the `Bash` matcher running Claude Code's review
+(`copilot.GateArgs`) with the reviewer's wall clock as `timeoutSec`, and no
+resolver, because the resolver reads no Copilot transcript. Its `--unless-project-gate`
+answers nothing where the payload's directory registers Claude Code's project gate on `Bash`
+with a steer command that resolves here,
+which Copilot runs for the same call. Its global Stop check runner is a third,
+`~/.copilot/hooks/steer-checks.json`: one Stop hook running Claude Code's runner
+(`copilot.RunnerArgs`) with the runner's registered timeout, whose
+`--unless-project-runner` answers nothing where Claude Code's project runner
+would run at the same Stop. Both stand-asides are `copilot.ProjectChannelRuns`
+(`cli/internal/copilot/trust.go`). Copilot runs a repository's hooks only in a
+folder it trusts, and a hook can read only the trust Copilot saved: the
+`trustedFolders` list in `config.json` under the Copilot home must name the
+repository root itself, so trust granted for one session (`--trust-folder`)
+leaves both hooks running. The project hook must then pass
+`claude.ProjectChannelRuns`: type `command`, not async, under the channel's
+matcher (on Stop, an entry for every agent), a steer executable that resolves
+here, exactly the channel's arguments, and a timeout no shorter than a review's
+or a run's, because Copilot lets a call through when a hook times out.
+`checkscope.Armed` credits Copilot with Claude Code's project runner by
+`claude.ProjectChannelRuns` alone, without the trust test. Every file goes through one
+`ownedFile` (`cli/internal/copilot/hookfile.go`), which replaces, rewrites or
+deletes a file only while it holds Steer's one hook and nothing else.
+`--harness copilot --scope project` arms Claude Code's project gate or runner instead. Copilot CLI
 sends its apply_patch call as tool `Edit` with the patch string as `tool_input`,
 which the runtime parses like Codex's patch.
 
