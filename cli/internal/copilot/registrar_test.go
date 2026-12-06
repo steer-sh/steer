@@ -268,6 +268,43 @@ func TestGlobalChannelsLiveInTheirOwnHookFiles(t *testing.T) {
 	}
 }
 
+// A gate or runner hook carrying no positive timeoutSec reads as Copilot CLI's
+// default wall clock, so a short-timeout diagnostic can name it, and it still
+// reads as Steer's own file.
+func TestAnUntimedChannelHookReadsAsCopilotsDefault(t *testing.T) {
+	for _, c := range []struct {
+		file   ownedFile
+		args   string
+		arming func(scope string) Arming
+	}{
+		{gateFile, GateArgs, CommitGateArming},
+		{runnerFile, RunnerArgs, CheckRunnerArming},
+	} {
+		for _, timeout := range []string{"", `,"timeoutSec":0`} {
+			t.Run(c.file.name+timeout, func(t *testing.T) {
+				_, copilotHome := isolate(t)
+				path := filepath.Join(copilotHome, "hooks", c.file.name)
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				matcher := ""
+				if c.file.matcher != "" {
+					matcher = `,"matcher":"` + c.file.matcher + `"`
+				}
+				body := `{"version":1,"hooks":{"` + c.file.event + `":[{"type":"command","bash":"steer ` +
+					c.args + `"` + matcher + timeout + `}]}}`
+				if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				a := c.arming(harness.GlobalScope)
+				if !a.Registered || !a.Owned || a.Timeout != DefaultHookTimeout {
+					t.Fatalf("arming = %+v, want an owned hook with timeout %d", a, DefaultHookTimeout)
+				}
+			})
+		}
+	}
+}
+
 // A file of the user's under a hook file's name, or Steer's file with a hook of
 // the user's added, is neither replaced nor deleted.
 func TestAnUnownedHookFileIsLeftAlone(t *testing.T) {

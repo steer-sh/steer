@@ -17,6 +17,10 @@ const (
 	stop       = "Stop"
 )
 
+// DefaultHookTimeout is Copilot CLI's default hook timeout in seconds, which
+// applies to a hook that carries no timeoutSec.
+const DefaultHookTimeout = 30
+
 // commandHook is a hook as Steer reads it back.
 type commandHook struct {
 	Type    string `json:"type"`
@@ -82,7 +86,7 @@ func (f ownedFile) read() ([]byte, string, error) {
 }
 
 // registered returns the hook that runs this file's channel and its timeoutSec,
-// or ok false when the file is absent or names none.
+// DefaultHookTimeout where it carries none, or ok false when the file is absent or names none.
 func (f ownedFile) registered() (hook commandHook, timeout int, ok bool, err error) {
 	data, path, err := f.read()
 	if err != nil || data == nil {
@@ -94,13 +98,15 @@ func (f ownedFile) registered() (hook commandHook, timeout int, ok bool, err err
 	}
 	for i, h := range file.Hooks[f.event] {
 		if f.runs(h.Bash) {
-			// A timeout of another type reads as none, as Copilot's default applies.
+			// A missing timeout, or one of another type, reads as Copilot's default.
+			timeout = DefaultHookTimeout
 			var timed struct {
 				Hooks map[string][]struct {
 					TimeoutSec int `json:"timeoutSec"`
 				} `json:"hooks"`
 			}
-			if json.Unmarshal(data, &timed) == nil && i < len(timed.Hooks[f.event]) {
+			if json.Unmarshal(data, &timed) == nil && i < len(timed.Hooks[f.event]) &&
+				timed.Hooks[f.event][i].TimeoutSec > 0 {
 				timeout = timed.Hooks[f.event][i].TimeoutSec
 			}
 			return h, timeout, true, nil
@@ -268,7 +274,7 @@ type Arming struct {
 	Registered bool
 	// Matcher is the tool-name pattern the hook carries.
 	Matcher string
-	// Timeout is the hook's timeoutSec; zero means Copilot CLI's default applies.
+	// Timeout is the hook's timeoutSec, or DefaultHookTimeout where it carries none.
 	Timeout int
 	// Command is the registered command verbatim.
 	Command string
