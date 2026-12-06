@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/steer-sh/steer-cli/internal/harness"
 	"github.com/steer-sh/steer-cli/internal/sleep"
 	"github.com/steer-sh/steer-cli/internal/statestore"
 )
@@ -422,6 +423,18 @@ func TestStopHookAnswersOnlyTheRootStopEvent(t *testing.T) {
 	if d, reply := StopHook("codex", payload("Stop", ""), opts); d.Disposition != DispositionBlock || reply == nil ||
 		reply.Decision != "block" || reply.Reason != d.Reason || d.Run.Harness != "codex" {
 		t.Fatalf("root stop: %+v %+v; want a block reply from a codex run", d, reply)
+	}
+}
+
+// A Claude Code Stop runner that Copilot CLI runs records its run, and keeps its
+// retry state, as Copilot's (harness.Recorded).
+func TestStopHookRecordsCopilotForTheClaudeRunnerCopilotRuns(t *testing.T) {
+	root, req := stopRepo(t, map[string]string{"a": "exit 1\n"}, "")
+	opts := StopHookOptions{Timeout: req.Timeout, SteerBin: req.SteerBin}
+	raw, _ := json.Marshal(StopPayload{HookEventName: "Stop", SessionID: "s", CWD: root})
+	t.Setenv(harness.CopilotHookEnv, "1")
+	if d, _ := StopHook("claude-code", raw, opts); d.Disposition != DispositionBlock || d.Run.Harness != "copilot" {
+		t.Fatalf("claude-code runner under Copilot: %+v; want a block from a copilot run", d)
 	}
 }
 

@@ -24,14 +24,28 @@ var runnerHarnesses = []harness.ID{harness.ClaudeCode, harness.Codex, harness.Pi
 
 // blockingHarness parses a --harness value for the Stop runner.
 func blockingHarness(name string) (harness.ID, error) {
+	return harnessAmong(name, runnerHarnesses, "blocking checks support")
+}
+
+// harnessAmong parses a --harness value and refuses a harness outside allowed,
+// naming them after the phrase that leads the error.
+func harnessAmong(name string, allowed []harness.ID, lead string) (harness.ID, error) {
 	target, err := harness.Parse(name)
 	if err != nil {
 		return harness.Unknown, err
 	}
-	if target != harness.ClaudeCode && target != harness.Codex && target != harness.Pi {
-		return harness.Unknown, fmt.Errorf("blocking checks support claude-code, codex and pi, not %s", target)
+	names := make([]string, 0, len(allowed))
+	for _, id := range allowed {
+		if id == target {
+			return target, nil
+		}
+		names = append(names, string(id))
 	}
-	return target, nil
+	list := names[0]
+	if len(names) > 1 {
+		list = strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+	}
+	return harness.Unknown, fmt.Errorf("%s %s, not %s", lead, list, target)
 }
 
 func checkHookCommand(target harness.ID) string {

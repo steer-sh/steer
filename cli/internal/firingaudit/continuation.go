@@ -11,6 +11,7 @@ import (
 	"github.com/steer-sh/steer-cli/internal/transcript"
 	"github.com/steer-sh/steer-cli/internal/transcript/cc"
 	"github.com/steer-sh/steer-cli/internal/transcript/codex"
+	txcopilot "github.com/steer-sh/steer-cli/internal/transcript/copilot"
 	txpi "github.com/steer-sh/steer-cli/internal/transcript/pi"
 )
 
@@ -18,6 +19,7 @@ import (
 // different facts, so a reader tests presence.
 const (
 	locatorAgentID        = "agent_id"
+	locatorSessionID      = "session_id"
 	locatorToolCallID     = "tool_call_id"
 	locatorToolUseID      = "tool_use_id"
 	locatorTranscriptPath = "transcript_path"
@@ -116,16 +118,40 @@ func (r Row) Reach() Reach {
 			return Reach{Granularity: transcript.JoinUnavailable,
 				TranscriptPath: path, CallID: id, Reason: nested}
 		}
-		if _, err := os.Stat(path); err != nil {
+		return callAt(path, id)
+	case harness.Copilot:
+		// Copilot records a denied call's completion under the call's id, which
+		// its PreToolUse payload sends as tool_use_id. That payload names no
+		// transcript, so the session id finds it under Copilot's home here.
+		id := r.Locators[locatorToolUseID]
+		session, hasSession := r.Locators[locatorSessionID]
+		if id == "" || (path == "" && !hasSession) {
 			return Reach{Granularity: transcript.JoinUnavailable,
-				TranscriptPath: path, CallID: id,
-				Reason: fmt.Sprintf("the transcript %s is gone", path)}
+				Reason: "the row carries no call identifier and session id"}
 		}
-		return Reach{Granularity: transcript.JoinCall, TranscriptPath: path, CallID: id}
+		if path == "" {
+			var err error
+			if path, err = txcopilot.SessionTranscript(session); err != nil {
+				return Reach{Granularity: transcript.JoinUnavailable, CallID: id, Reason: err.Error()}
+			}
+		}
+		return callAt(path, id)
 	default:
 		return Reach{Granularity: transcript.JoinUnavailable,
 			Reason: fmt.Sprintf("harness %q has no continuation lookup", r.Harness)}
 	}
+}
+
+// callAt is the call join in the transcript at path, or why that file cannot be
+// read. The locators stay on an unavailable reach, so a receipt records where
+// the continuation was sought.
+func callAt(path, id string) Reach {
+	if _, err := os.Stat(path); err != nil {
+		return Reach{Granularity: transcript.JoinUnavailable,
+			TranscriptPath: path, CallID: id,
+			Reason: fmt.Sprintf("the transcript %s is gone", path)}
+	}
+	return Reach{Granularity: transcript.JoinCall, TranscriptPath: path, CallID: id}
 }
 
 // Continuation reads what the session did after this row's block.
@@ -165,6 +191,8 @@ func (r Row) continuationAt(reach Reach, budget transcript.ContinuationBudget) (
 		return codex.Continuation(reach.TranscriptPath, reach.TurnID, budget)
 	case harness.Pi:
 		return txpi.Continuation(reach.TranscriptPath, reach.CallID, budget)
+	case harness.Copilot:
+		return txcopilot.Continuation(reach.TranscriptPath, reach.CallID, budget)
 	}
 	// Reach reported a granularity for a harness with no reader, which is a
 	// disagreement inside this file rather than a fact about the row.
@@ -210,8 +238,9 @@ func (c CheckCase) Reach() Reach {
 		turn = c.Run.Locators[locatorPromptID]
 	case harness.Codex:
 		turn = c.Run.Locators[locatorTurnID]
-	case harness.Pi:
-		// A Pi block is its own session entry, which the run line finds alone.
+	case harness.Pi, harness.Copilot:
+		// A Pi block is its own session entry, and a Copilot block its agentStop
+		// hook.end, which the run line finds alone.
 	default:
 		return Reach{Granularity: transcript.JoinUnavailable,
 			Reason: fmt.Sprintf("harness %q has no Stop block reader", c.Run.Harness)}
@@ -258,6 +287,8 @@ func (c CheckCase) Reading(budget transcript.ContinuationBudget) transcript.Stop
 		reading, err = codex.StopBlock(reach.TranscriptPath, line, reach.TurnID, budget)
 	case harness.Pi:
 		reading, err = txpi.StopBlock(reach.TranscriptPath, line, budget)
+	case harness.Copilot:
+		reading, err = txcopilot.StopBlock(reach.TranscriptPath, line, budget)
 	}
 	if err != nil {
 		out.Reason = err.Error()

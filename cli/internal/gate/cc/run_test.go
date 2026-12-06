@@ -11,13 +11,15 @@ import (
 	"testing"
 
 	"github.com/steer-sh/steer-cli/internal/gate"
+	"github.com/steer-sh/steer-cli/internal/harness"
 	"github.com/steer-sh/steer-cli/internal/testhome"
 )
 
-// TestRunKeysASubagentChainOnItsThread commits from the root thread and then from a
-// subagent of the same session in one repository. The subagent opens its own chain, and
-// its retry takes no ledger from the main thread's transcript.
-func TestRunKeysASubagentChainOnItsThread(t *testing.T) {
+// gateReviewRows stages a file in a new repository, runs the gate once per entry of
+// agents ("" for the root thread) under one session whose transcript holds a ledger,
+// and returns the deny and retry rows it wrote.
+func gateReviewRows(t *testing.T, agents ...string) []map[string]any {
+	t.Helper()
 	testhome.Set(t, t.TempDir())
 	repo := t.TempDir()
 	run := func(args ...string) {
@@ -39,8 +41,7 @@ func TestRunKeysASubagentChainOnItsThread(t *testing.T) {
 	cfg.StateDir = t.TempDir()
 	cfg.ReviewerRuns = 1
 	transcript := writeTranscript(t, transcriptRowJSON(t, realLedger, "2099-01-01T00:00:00.000Z", "assistant", false))
-	gateCall := func(agent string) {
-		t.Helper()
+	for _, agent := range agents {
 		payload := map[string]any{
 			"tool_name": "Bash", "session_id": "session-1", "cwd": repo, "prompt_id": "prompt-1",
 			"transcript_path": transcript,
@@ -56,10 +57,6 @@ func TestRunKeysASubagentChainOnItsThread(t *testing.T) {
 			t.Fatalf("agent %q: the gate did not rule", agent)
 		}
 	}
-	gateCall("")
-	gateCall("agent-7")
-	gateCall("agent-7")
-	gateCall("")
 
 	raw, err := os.ReadFile(cfg.LogFile())
 	if err != nil {
@@ -72,9 +69,19 @@ func TestRunKeysASubagentChainOnItsThread(t *testing.T) {
 			t.Fatal(err)
 		}
 		if row["phase"] == "deny" || row["phase"] == "retry" {
+			row["transcript_written"] = transcript
 			rows = append(rows, row)
 		}
 	}
+	return rows
+}
+
+// TestRunKeysASubagentChainOnItsThread commits from the root thread and then from a
+// subagent of the same session in one repository. The subagent opens its own chain, and
+// its retry takes no ledger from the main thread's transcript.
+func TestRunKeysASubagentChainOnItsThread(t *testing.T) {
+	t.Setenv(harness.CopilotHookEnv, "")
+	rows := gateReviewRows(t, "", "agent-7", "agent-7", "")
 	if len(rows) != 4 {
 		t.Fatalf("review rows = %#v, want a deny and a retry per thread", rows)
 	}
@@ -96,5 +103,29 @@ func TestRunKeysASubagentChainOnItsThread(t *testing.T) {
 	}
 	if rootRetry := rows[3]; rootRetry["phase"] != "retry" || rootRetry["ledger_found"] != true {
 		t.Fatalf("root retry = %#v, want the main-thread ledger", rootRetry)
+	}
+}
+
+// TestRunRecordsCopilotWhenCopilotRunsTheHook pins the commit gate's label under
+// Copilot CLI: the rows read copilot with the Claude Code client, keep the
+// transcript path, and read nothing from it with the Claude Code reader, so the
+// retry carries no ledger even though that reader would find one.
+func TestRunRecordsCopilotWhenCopilotRunsTheHook(t *testing.T) {
+	t.Setenv(harness.CopilotHookEnv, "1")
+	rows := gateReviewRows(t, "", "")
+	if len(rows) != 2 || rows[0]["phase"] != "deny" || rows[1]["phase"] != "retry" {
+		t.Fatalf("review rows = %#v, want a deny and a retry", rows)
+	}
+	for _, row := range rows {
+		if row["harness"] != "copilot" || row["client"] != "claude-code" ||
+			row["transcript"] != row["transcript_written"] {
+			t.Fatalf("row = %#v, want harness copilot, client claude-code and the transcript path", row)
+		}
+		if _, read := row["prefix_file"]; read {
+			t.Fatalf("row = %#v saved a Copilot transcript through the Claude Code reader", row)
+		}
+	}
+	if rows[1]["ledger_found"] == true {
+		t.Fatalf("retry = %#v took a ledger through the Claude Code reader", rows[1])
 	}
 }

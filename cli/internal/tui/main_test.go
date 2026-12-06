@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/steer-sh/steer-cli/internal/testhome"
 )
 
 // TestMain points every Steer root at an empty directory. The dashboard reads the
@@ -15,6 +17,9 @@ func TestMain(m *testing.M) {
 	home, err := os.MkdirTemp("", "steer-tui-home")
 	if err != nil {
 		panic(err)
+	}
+	for _, v := range testhome.Vars() {
+		os.Unsetenv(v)
 	}
 	// os.UserHomeDir reads USERPROFILE on Windows and HOME everywhere else.
 	if runtime.GOOS == "windows" {

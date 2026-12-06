@@ -225,6 +225,19 @@ class SandboxClaudeLogin(unittest.TestCase):
             self.assertEqual(json.loads(path.read_text()), {"hooks": {}})
 
 
+class SandboxCopilotLogin(unittest.TestCase):
+    def test_token_reaches_the_environment_and_no_copilot_file_is_copied(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(os.environ, {"GH_TOKEN": "tok", "COPILOT_HOME": "/operator/.copilot"},
+                            clear=True):
+                box = sandbox.Sandbox(Path(tmp), copilot=True, guarded=[],
+                                      audit_log=Path(tmp) / "none", ledger_dir=Path(tmp) / "none")
+                env = box.env(claude=False)
+            self.assertEqual(env["COPILOT_GITHUB_TOKEN"], "tok")
+            self.assertNotIn("COPILOT_HOME", env)
+            self.assertFalse((box.home / ".copilot").exists())
+
+
 class LiveReviewerRunner(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

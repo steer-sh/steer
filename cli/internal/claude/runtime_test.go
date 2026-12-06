@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/steer-sh/steer-cli/internal/harness"
 )
 
 // markerHookContent blocks on a marker in whichever field the virtual edit
@@ -201,6 +203,19 @@ func TestRuntimeNormalizesEveryToolShape(t *testing.T) {
 		{"codex-apply-patch-move", `{"tool_name":"apply_patch","tool_input":{"command":` +
 			`"*** Begin Patch\n*** Update File: old.py\n*** Move to: new.py\n@@\n+FORBIDDEN\n*** End Patch"}}`,
 			true, "new.py", "the rename target is the path that lands"},
+		{"copilot-edit-patch", `{"tool_name":"Edit","tool_input":` +
+			`"*** Begin Patch\n*** Update File: one.py\n@@\n-old\n+FORBIDDEN\n*** End Patch\n"}`,
+			true, "one.py", "Copilot sends apply_patch as Edit with the patch as the whole input"},
+		{"copilot-edit-patch-add", `{"tool_name":"Edit","tool_input":` +
+			`"*** Begin Patch\n*** Add File: new.py\n+FORBIDDEN\n*** End Patch\n"}`,
+			true, "new.py", "a file Copilot adds is a Write"},
+		{"copilot-edit-fields", `{"tool_name":"Edit","tool_input":{"path":"one.py","old_str":"a","new_str":"FORBIDDEN"}}`,
+			true, "one.py", "Copilot's edit tool names its fields path and new_str"},
+		{"copilot-create-fields", `{"tool_name":"Write","tool_input":{"path":"new.py","file_text":"FORBIDDEN"}}`,
+			true, "new.py", "Copilot's create tool names its fields path and file_text"},
+		{"string-apply-patch", `{"tool_name":"apply_patch","tool_input":` +
+			`"*** Begin Patch\n*** Update File: one.py\n@@\n+FORBIDDEN\n*** End Patch\n"}`,
+			true, "one.py", "a patch string is a patch whatever the tool is named"},
 	}
 
 	for _, tc := range cases {
@@ -567,6 +582,47 @@ func TestRuntimeAuditCarriesTheJoins(t *testing.T) {
 	}
 	if ts, _ := rows[0]["timestamp"].(string); ts == "" {
 		t.Fatalf("audit row has no timestamp")
+	}
+}
+
+// The audit row's harness follows harness.Recorded: a Claude Code registration run
+// by Copilot CLI, whose hooks carry harness.CopilotHookEnv, records copilot, and
+// the variable names no other harness's work. The reply stays Claude Code's deny.
+func TestRuntimeRecordsCopilotForAClaudeHookCopilotRuns(t *testing.T) {
+	withProjectTempDir(t)
+	requirePython3(t)
+	installGuard(t, "marker-hook", markerHookContent)
+	payload := `{"tool_name":"Bash","tool_input":{"command":"echo FORBIDDEN"},"session_id":"s"}`
+
+	for i, c := range []struct {
+		marker string
+		args   []string
+		want   string
+	}{
+		{"", nil, "claude-code"},
+		{"1", nil, "copilot"},
+		{"1", []string{"--harness", "claude-code"}, "copilot"},
+		{"1", []string{"--harness", "codex"}, "codex"},
+		{"1", []string{"--harness", "copilot"}, "copilot"},
+	} {
+		t.Setenv(harness.CopilotHookEnv, c.marker)
+		out := runMasterWithArgs(t, payload, c.args...)
+		var reply struct {
+			HookSpecificOutput *struct {
+				PermissionDecision string `json:"permissionDecision"`
+			} `json:"hookSpecificOutput"`
+		}
+		if err := json.Unmarshal([]byte(out), &reply); err != nil || reply.HookSpecificOutput == nil ||
+			reply.HookSpecificOutput.PermissionDecision != "deny" {
+			t.Fatalf("marker %q args %v: reply %s is not a deny", c.marker, c.args, out)
+		}
+		rows := readAudit(t)
+		if len(rows) != i+1 {
+			t.Fatalf("marker %q args %v: %d audit rows, want %d", c.marker, c.args, len(rows), i+1)
+		}
+		if got, _ := rows[i]["harness"].(string); got != c.want {
+			t.Fatalf("marker %q args %v: harness %q, want %q", c.marker, c.args, got, c.want)
+		}
 	}
 }
 

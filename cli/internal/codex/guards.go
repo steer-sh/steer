@@ -60,7 +60,7 @@ func masterCommandOn(goos, scope, cwd string) (string, error) {
 		// quotes protect the root the expression prints and expand nothing else.
 		return fmt.Sprintf(`python3 "%s%s" %s %s`, projectRootPrefix, master, guard.HarnessFlag, harness.Codex), nil
 	}
-	return fmt.Sprintf("python3 %s %s %s", shellword.Quote(master), guard.HarnessFlag, harness.Codex), nil
+	return guard.Invocation(master, string(harness.Codex))
 }
 
 // registeredMasterPath reads the master path out of a hooks.json command without
@@ -207,11 +207,7 @@ func (Registrar) SetRules(rules []string, scope string) error {
 	if err != nil {
 		return err
 	}
-	within, err := steerpath.LinkBound(scope)
-	if err != nil {
-		return err
-	}
-	return instructions.SetRules(path, rules, within)
+	return instructions.SetScopedRules(path, rules, scope)
 }
 
 func (Registrar) InstructionPath(scope string) (string, error) {

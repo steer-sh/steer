@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/steer-sh/steer-cli/internal/gate"
+	"github.com/steer-sh/steer-cli/internal/harness"
 )
 
 // Payload is the PreToolUse hook input.
@@ -139,7 +140,10 @@ func Run(ctx context.Context, cfg gate.Config, reviewer gate.Reviewer, stdin io.
 	// The author fields and the repo fields are stamped on every row this request
 	// writes. They are gathered once, because reading the transcript is the expensive
 	// half and it does not change mid-decision.
-	rowExtra := gate.Row{"client": "claude-code", "harness": "claude-code"}
+	// The payload and reply are Claude Code's; the work is the harness's that ran the
+	// hook (harness.Recorded), Copilot CLI's when it runs this registration.
+	recorded := harness.Recorded(harness.ClaudeCode)
+	rowExtra := gate.Row{"client": "claude-code", "harness": string(recorded)}
 	if payload.PromptID != "" {
 		rowExtra["prompt_id"] = payload.PromptID
 	}
@@ -151,8 +155,15 @@ func Run(ctx context.Context, cfg gate.Config, reviewer gate.Reviewer, stdin io.
 		actor = payload.AgentID
 		rowExtra["thread_id"] = payload.AgentID
 	}
-	for key, value := range AuthorFields(engine.Ledger(), cfg, payload.TranscriptPath, session) {
-		rowExtra[key] = value
+	// Only a Claude Code transcript is read here. Another harness's keeps its path
+	// for a reader of its own, and its author fields and ledger stay unread.
+	readable := recorded == harness.ClaudeCode
+	if readable {
+		for key, value := range AuthorFields(engine.Ledger(), cfg, payload.TranscriptPath, session) {
+			rowExtra[key] = value
+		}
+	} else if payload.TranscriptPath != "" {
+		rowExtra["transcript"] = payload.TranscriptPath
 	}
 	for key, value := range RepoFields(repo) {
 		rowExtra[key] = value
@@ -172,7 +183,7 @@ func Run(ctx context.Context, cfg gate.Config, reviewer gate.Reviewer, stdin io.
 		ThreadID:  payload.AgentID,
 	}
 	// The transcript holds only the main thread's ledgers, which are never a subagent's.
-	if payload.AgentID == "" {
+	if payload.AgentID == "" && readable {
 		request.LedgerHook = func(row gate.Row, state gate.ChainState) {
 			attachLedger(row, payload.TranscriptPath, state)
 		}

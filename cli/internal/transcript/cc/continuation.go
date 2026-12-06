@@ -1,11 +1,8 @@
 package cc
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
-	"io"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -69,28 +66,9 @@ func continuation(path, toolUseID, agentID string, budget transcript.Continuatio
 		return out, nil
 	}
 
-	file, err := os.Open(path)
-	if err != nil {
-		return out, fmt.Errorf("failed to read the transcript %s: %w", path, err)
-	}
-	defer file.Close()
-
-	reader := bufio.NewReaderSize(file, 256*1024)
 	walk := walker{toolUseID: toolUseID, agentID: agentID, budget: budget}
-	for {
-		line, readErr := reader.ReadBytes('\n')
-		if len(line) > 0 {
-			var r walkRow
-			if err := json.Unmarshal(line, &r); err == nil {
-				walk.consider(r, &out)
-			}
-		}
-		if readErr == io.EOF {
-			break
-		}
-		if readErr != nil {
-			return out, fmt.Errorf("failed to read the transcript %s: %w", path, readErr)
-		}
+	if err := eachWalkRow(path, func(r walkRow) { walk.consider(r, &out) }); err != nil {
+		return out, err
 	}
 	if !walk.found {
 		out.Reason = fmt.Sprintf("the transcript %s records no result for call %s", path, toolUseID)

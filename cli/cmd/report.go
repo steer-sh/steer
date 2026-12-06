@@ -229,13 +229,17 @@ func collectInstructionFiles(only harness.ID) []report.InstructionFile {
 			continue
 		}
 		for _, scope := range []string{harness.ProjectScope, harness.GlobalScope} {
+			// Copilot CLI's project document is Claude Code's, read on its row.
+			if h.ID == harness.Copilot && scope == harness.ProjectScope && only != harness.Copilot {
+				continue
+			}
 			path := h.InstructionFile
 			if scope == harness.GlobalScope {
 				dir, err := h.ConfigDir(scope, cwd)
 				if err != nil {
 					continue
 				}
-				path = filepath.Join(dir, h.InstructionFile)
+				path = filepath.Join(dir, h.InstructionFileFor(scope))
 			}
 			md, err := report.ExtractInstructionFile(h.ID, path, report.RuleEnforcers{
 				Guard: guardRuleTexts(scope), Reviewed: reviewedRuleTexts(scope, head)})

@@ -25,6 +25,9 @@ func readableCase(t *testing.T, harnessID, turnKey string) CheckCase {
 	case "pi":
 		body = fmt.Sprintf(`{"type":"custom_message","id":"fb","parentId":null,"customType":"steer-check","content":%q,"display":true}`+"\n",
 			run.BlockReason)
+	case "copilot":
+		body = fmt.Sprintf(`{"type":"hook.end","id":"fb","parentId":null,"data":{"hookType":"agentStop","success":true,"output":{"decision":"block","reason":%q}}}`+"\n",
+			run.BlockReason)
 	default:
 		body = fmt.Sprintf(`{"ordinal":4,"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":%q}],"internal_chat_message_metadata_passthrough":{"turn_id":"p1"}}}`+"\n",
 			"<hook_prompt hook_run_id=\"stop:0:h\">"+run.BlockReason+"</hook_prompt>")
@@ -40,9 +43,10 @@ func readableCase(t *testing.T, harnessID, turnKey string) CheckCase {
 }
 
 // Each harness's reader finds the block by the run's own line and the turn key
-// its Stop payload carried. A Pi block is its own entry, so Pi carries no turn key.
+// its Stop payload carried. A Pi or Copilot block is its own entry, so neither
+// carries a turn key.
 func TestCheckCaseReadingDispatchesToTheHarnessThatBlocked(t *testing.T) {
-	for harnessID, key := range map[string]string{"claude-code": "prompt_id", "codex": "turn_id", "pi": ""} {
+	for harnessID, key := range map[string]string{"claude-code": "prompt_id", "codex": "turn_id", "pi": "", "copilot": ""} {
 		c := readableCase(t, harnessID, key)
 		wantTurn := "p1"
 		if key == "" {
@@ -68,7 +72,7 @@ func TestCheckCaseReachNamesWhatIsMissing(t *testing.T) {
 	gone := readableCase(t, "codex", "turn_id")
 	gone.Run.Locators["transcript_path"] = filepath.Join(t.TempDir(), "absent.jsonl")
 	unknown := readableCase(t, "codex", "turn_id")
-	unknown.Run.Harness = "other"
+	unknown.Run.Harness = "opencode"
 	for name, tc := range map[string]struct {
 		c    CheckCase
 		want string

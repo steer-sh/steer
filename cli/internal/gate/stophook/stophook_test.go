@@ -407,6 +407,20 @@ func TestAStopWithoutItsTurnFieldNamesTheGap(t *testing.T) {
 	}
 }
 
+// A release recorded under a harness this package reads no transcript of, as
+// Copilot CLI's are, is never checked against the Claude Code reader: its Stop
+// passes in silence.
+//
+// pins existing behaviour
+func TestACopilotReleaseIsNotChecked(t *testing.T) {
+	f := newFixture(t, "copilot")
+	f.release("ab12", 1, nil)
+	f.replies("Committed.")
+	if res := f.stop(map[string]any{"prompt_id": "turn-1"}); res.Block || res.SystemMessage != "" {
+		t.Errorf("result = %+v, want silence and no block", res)
+	}
+}
+
 func TestOnlyATurnEndIsChecked(t *testing.T) {
 	f := newFixture(t, "codex")
 	f.release("ab12", 1, nil)

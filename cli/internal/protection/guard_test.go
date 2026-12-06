@@ -53,7 +53,8 @@ func (rt guardRuntime) run(t *testing.T, cwd string, payload map[string]any) (bo
 	}
 	cmd := exec.Command("python3", rt.hookPath)
 	cmd.Dir = cwd
-	cmd.Env = append(os.Environ(), "HOME="+rt.home, "CODEX_HOME="+rt.codex, "PI_CODING_AGENT_DIR="+rt.pi)
+	cmd.Env = append(os.Environ(), "HOME="+rt.home, "CODEX_HOME="+rt.codex, "PI_CODING_AGENT_DIR="+rt.pi,
+		"COPILOT_HOME="+filepath.Join(rt.home, ".copilot"))
 	cmd.Stdin = bytes.NewReader(input)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -104,6 +105,7 @@ func TestSelfProtectionBlocksSteerStateByFullPath(t *testing.T) {
 		filepath.Join(rt.repo, ".pi", "extensions", "steer-guards.ts"),
 		filepath.Join(rt.repo, ".pi", "extensions", "steer-commit-gate.ts"),
 		filepath.Join(rt.repo, ".pi", "extensions", "steer-checks.ts"),
+		filepath.Join(rt.home, ".copilot", "hooks", "steer-guards.json"),
 		filepath.Join(rt.home, ".steer", "state", "sleep", "sess-1", "guard-0123456789abcdef.json"),
 	}
 	for _, path := range steerFiles {

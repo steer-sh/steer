@@ -1,11 +1,8 @@
 package codex
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
-	"io"
-	"os"
 	"strconv"
 	"strings"
 
@@ -35,25 +32,13 @@ func Continuation(path, turnID string, budget transcript.ContinuationBudget) (tr
 		return out, nil
 	}
 
-	file, err := os.Open(path)
-	if err != nil {
-		return out, fmt.Errorf("failed to read the transcript %s: %w", path, err)
-	}
-	defer file.Close()
-
-	reader := bufio.NewReaderSize(file, 256*1024)
 	walk := turnWalk{turnID: turnID, budget: budget}
-	for !walk.done {
-		line, readErr := reader.ReadBytes('\n')
-		if len(line) > 0 {
-			walk.consider(line, &out)
-		}
-		if readErr == io.EOF {
-			break
-		}
-		if readErr != nil {
-			return out, fmt.Errorf("failed to read the transcript %s: %w", path, readErr)
-		}
+	err := transcript.EachLine(path, func(line []byte) bool {
+		walk.consider(line, &out)
+		return !walk.done
+	})
+	if err != nil {
+		return out, err
 	}
 	if !walk.found {
 		out.Reason = fmt.Sprintf("the transcript %s records no turn %s", path, turnID)

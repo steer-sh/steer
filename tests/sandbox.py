@@ -4,7 +4,7 @@
 A run under the operator's real home loads the operator's installed guards, so
 anything they block lands in the live audit log as a firing from real work, and
 anything the model registers at user scope lands in the operator's harness
-files. A Sandbox gives Claude Code, Codex and the steer CLI their own home, with
+files. A Sandbox gives Claude Code, Codex, Pi, Copilot CLI and the steer CLI their own home, with
 no hook registered and an empty guard store, and loads the working tree's plugin.
 
 Claude Code takes its login from CLAUDE_CODE_OAUTH_TOKEN (`claude setup-token`)
@@ -12,7 +12,10 @@ or ANTHROPIC_API_KEY in the environment; an empty home carries no login of its
 own. Claude Code passes neither variable to its tool or hook commands, so a
 claude-code reviewer the gate starts there has no login; `--claude` also writes
 the login into the sandbox's user settings `env`, which that reviewer reads. Codex takes a copy of the operator's `~/.codex/auth.json`, and agy a copy
-of its OAuth token file, and Pi a copy of `~/.pi/agent/auth.json`. Git reads a sandbox global configuration that carries a
+of its OAuth token file, and Pi a copy of `~/.pi/agent/auth.json`. Copilot CLI
+keeps no login file of its own here: it takes the operator's GitHub token as
+COPILOT_GITHUB_TOKEN, read from the environment (COPILOT_GITHUB_TOKEN, GH_TOKEN,
+GITHUB_TOKEN) or from `gh auth token`; nothing else under `~/.copilot` is copied. Git reads a sandbox global configuration that carries a
 fixed author identity, and never the system configuration.
 
 After a run, `leaks()` names every real harness file the run changed and every
@@ -22,7 +25,7 @@ overwritten. `sessions()` lists the agent sessions saved inside the sandbox home
 
 Manual use runs one command inside a fresh sandbox and fails on a leak:
 
-    python3 tests/sandbox.py [--codex] [--agy] [--pi] [--claude] [--keep] [--no-sessions] \
+    python3 tests/sandbox.py [--codex] [--agy] [--pi] [--copilot] [--claude] [--keep] [--no-sessions] \
         -- <command> [args...]
 
 The command's working directory is the sandbox's `work/` and its HOME is the
@@ -46,6 +49,12 @@ REAL_AUDIT_LOG = REAL_HOME / ".steer" / "hooks" / "steer-audit.jsonl"
 REAL_LEDGER_DIR = REAL_HOME / ".steer" / "state" / "commit-review"
 AGY_TOKEN = Path(".gemini") / "antigravity-cli" / "antigravity-oauth-token"
 PI_AGENT = Path(".pi") / "agent"
+COPILOT = Path(".copilot")
+# The login file each harness reads, relative to a home; a sandbox gets a copy.
+LOGIN_FILES = {"codex": Path(".codex") / "auth.json", "agy": AGY_TOKEN,
+               "pi": PI_AGENT / "auth.json"}
+# Copilot CLI's token variables, in its order of precedence.
+COPILOT_TOKEN_VARS = ("COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN")
 # The operator's harness and steer files a run could register into.
 REAL_GUARDED = [
     REAL_HOME / ".claude" / "settings.json",
@@ -62,6 +71,9 @@ REAL_GUARDED = [
     REAL_HOME / ".codex" / "AGENTS.md",
     REAL_HOME / PI_AGENT / "settings.json",
     REAL_HOME / PI_AGENT / "AGENTS.md",
+    REAL_HOME / COPILOT / "hooks" / "steer-guards.json",
+    REAL_HOME / COPILOT / "copilot-instructions.md",
+    REAL_HOME / COPILOT / "settings.json",
 ]
 CLAUDE_LOGIN_VARS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY")
 GIT_IDENTITY = {"GIT_AUTHOR_NAME": "Steer Sandbox", "GIT_AUTHOR_EMAIL": "sandbox@steer.invalid",
@@ -70,7 +82,24 @@ GIT_IDENTITY = {"GIT_AUTHOR_NAME": "Steer Sandbox", "GIT_AUTHOR_EMAIL": "sandbox
 # Where each harness saves a session, relative to the sandbox home.
 SESSION_DIRS = {"claude": Path(".claude") / "projects", "codex": Path(".codex") / "sessions",
                 "agy": Path(".gemini") / "antigravity-cli" / "conversations",
-                "pi": PI_AGENT / "sessions"}
+                "pi": PI_AGENT / "sessions", "copilot": COPILOT / "session-state"}
+
+
+def copilot_token():
+    """The operator's GitHub token for Copilot CLI: a token variable already set,
+    else what `gh auth token` prints under the real home."""
+    for var in COPILOT_TOKEN_VARS:
+        if os.environ.get(var):
+            return os.environ[var]
+    try:
+        token = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True,
+                               env=dict(os.environ, HOME=str(REAL_HOME))).stdout.strip()
+    except OSError:
+        token = ""
+    if not token:
+        raise SystemExit("sandbox: no GitHub token for Copilot CLI; export COPILOT_GITHUB_TOKEN "
+                         "or log in with `gh auth login`")
+    return token
 
 
 def digest(paths):
@@ -105,8 +134,8 @@ class Sandbox:
     """A home under root/home, with root as the boundary a leaked row is tested
     against. Put the run's working directory inside root."""
 
-    def __init__(self, root, codex=False, agy=False, pi=False, audit_log=REAL_AUDIT_LOG,
-                 guarded=REAL_GUARDED, ledger_dir=REAL_LEDGER_DIR):
+    def __init__(self, root, codex=False, agy=False, pi=False, copilot=False,
+                 audit_log=REAL_AUDIT_LOG, guarded=REAL_GUARDED, ledger_dir=REAL_LEDGER_DIR):
         self.root = Path(os.path.realpath(root))
         self.home = self.root / "home"
         self.codex = codex
@@ -115,25 +144,10 @@ class Sandbox:
         self.guarded = list(guarded)
         (self.home / ".claude").mkdir(parents=True, exist_ok=True)
         (self.home / ".steer").mkdir(parents=True, exist_ok=True)
-        if codex:
-            codex_home = self.home / ".codex"
-            codex_home.mkdir(parents=True, exist_ok=True)
-            auth = REAL_HOME / ".codex" / "auth.json"
-            if not auth.exists():
-                raise SystemExit("sandbox: %s is missing; log in to Codex first" % auth)
-            shutil.copy2(auth, codex_home / "auth.json")
-        if agy:
-            token = REAL_HOME / AGY_TOKEN
-            if not token.exists():
-                raise SystemExit("sandbox: %s is missing; log in to agy first" % token)
-            (self.home / AGY_TOKEN).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(token, self.home / AGY_TOKEN)
-        if pi:
-            auth = REAL_HOME / PI_AGENT / "auth.json"
-            if not auth.exists():
-                raise SystemExit("sandbox: %s is missing; log in to Pi first" % auth)
-            (self.home / PI_AGENT).mkdir(parents=True, exist_ok=True)
-            shutil.copy2(auth, self.home / PI_AGENT / "auth.json")
+        for name, wanted in (("codex", codex), ("agy", agy), ("pi", pi)):
+            if wanted:
+                self._copy_login(name)
+        self.copilot_token = copilot_token() if copilot else ""
         self.gitconfig = self.home / ".gitconfig"
         self.gitconfig.write_text("[user]\n\tname = %s\n\temail = %s\n"
                                   % (GIT_IDENTITY["GIT_AUTHOR_NAME"],
@@ -156,10 +170,23 @@ class Sandbox:
         # Pi reads its agent and session directories from these before HOME.
         env.pop("PI_CODING_AGENT_DIR", None)
         env.pop("PI_CODING_AGENT_SESSION_DIR", None)
+        # Copilot CLI reads its home from COPILOT_HOME before HOME.
+        env.pop("COPILOT_HOME", None)
+        if self.copilot_token:
+            env["COPILOT_GITHUB_TOKEN"] = self.copilot_token
         env["GIT_CONFIG_GLOBAL"] = str(self.gitconfig)
         env["GIT_CONFIG_NOSYSTEM"] = "1"
         env.update(GIT_IDENTITY)
         return env
+
+    def _copy_login(self, name):
+        """Copy a harness's login file from the real home into the sandbox home."""
+        rel = LOGIN_FILES[name]
+        source = REAL_HOME / rel
+        if not source.exists():
+            raise SystemExit("sandbox: %s is missing; log in to %s first" % (source, name))
+        (self.home / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, self.home / rel)
 
     def write_claude_login(self):
         """Put the environment's Claude login into the sandbox user settings' env,
@@ -236,6 +263,8 @@ def main():
     parser.add_argument("--codex", action="store_true", help="Give the sandbox a Codex login")
     parser.add_argument("--agy", action="store_true", help="Give the sandbox an agy login")
     parser.add_argument("--pi", action="store_true", help="Give the sandbox a Pi login")
+    parser.add_argument("--copilot", action="store_true",
+                        help="Give the sandbox a Copilot CLI login (a GitHub token in its environment)")
     parser.add_argument("--no-sessions", action="store_true",
                         help="Fail when any harness saved a session inside the sandbox")
     parser.add_argument("--keep", action="store_true", help="Keep the sandbox directory")
@@ -250,7 +279,7 @@ def main():
 
     root = Path(tempfile.mkdtemp(prefix="steer-sandbox-"))
     try:
-        box = Sandbox(root, codex=args.codex, agy=args.agy, pi=args.pi)
+        box = Sandbox(root, codex=args.codex, agy=args.agy, pi=args.pi, copilot=args.copilot)
         work = box.root / "work"
         work.mkdir()
         print("sandbox: %s" % box.root, file=sys.stderr)

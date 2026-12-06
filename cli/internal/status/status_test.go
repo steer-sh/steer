@@ -17,8 +17,10 @@ import (
 	"github.com/steer-sh/steer-cli/internal/claude"
 	"github.com/steer-sh/steer-cli/internal/gate"
 	"github.com/steer-sh/steer-cli/internal/gate/mine"
+	"github.com/steer-sh/steer-cli/internal/harness"
 	"github.com/steer-sh/steer-cli/internal/mods"
 	"github.com/steer-sh/steer-cli/internal/pi"
+	"github.com/steer-sh/steer-cli/internal/testhome"
 )
 
 // isolate points both homes at a temp dir so the audit-log count
@@ -26,10 +28,7 @@ import (
 func isolate(t *testing.T) {
 	t.Helper()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	// os.UserHomeDir reads USERPROFILE on Windows, which is a shipped binary target.
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
+	testhome.Set(t, home)
 	t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(home, ".pi", "agent"))
 	// Project harness files resolve at the working directory's repository root,
 	// which for a package test is this checkout and its real registrations.
@@ -944,13 +943,16 @@ func TestAnUnregisteredChannelResolvesToNothing(t *testing.T) {
 
 // TestObservedReadsTheNewestRowPerHarness pins that the commit gate's observed
 // reading is the ledger's newest chain for THAT harness. A chain with no harness
-// stamp counts for no harness rather than for every one.
+// stamp counts for no harness rather than for every one. Claude Code's project
+// registration also reads Copilot CLI's chains, since Copilot runs it; its global
+// one does not.
 func TestObservedReadsTheNewestRowPerHarness(t *testing.T) {
 	isolate(t)
 	ev := mine.EvidenceSet{Chains: []mine.Chain{
 		{Harness: "claude-code", HarnessKnown: true, EndTS: 1000.0},
 		{Harness: "claude-code", HarnessKnown: true, EndTS: 2000.0},
 		{Harness: "codex", HarnessKnown: true, EndTS: 1500.0},
+		{Harness: "copilot", HarnessKnown: true, EndTS: 3000.0},
 		{EndTS: 9000.0},
 	}}
 
@@ -962,8 +964,21 @@ func TestObservedReadsTheNewestRowPerHarness(t *testing.T) {
 	if observed.gate["codex"] != 1500 {
 		t.Fatalf("codex observed = %v, want 1500", observed.gate["codex"])
 	}
-	if len(observed.gate) != 2 {
+	if len(observed.gate) != 3 {
 		t.Fatalf("unstamped chain credited to %v", observed.gate)
+	}
+	for _, c := range []struct {
+		id    harness.ID
+		scope string
+		want  float64
+	}{
+		{harness.ClaudeCode, harness.ProjectScope, 3000},
+		{harness.ClaudeCode, harness.GlobalScope, 2000},
+		{harness.Codex, harness.ProjectScope, 1500},
+	} {
+		if got := observed.gateAt(c.id, c.scope); got != c.want {
+			t.Fatalf("%s %s observed = %v, want %v", c.id, c.scope, got, c.want)
+		}
 	}
 }
 

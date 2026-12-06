@@ -216,7 +216,16 @@ func RepairTargets(rules []RulesPresence, masters []MasterRuntime, scope string)
 			targets = append(targets, id)
 		}
 	}
-	return narrowTargets(masters, scope, targets)
+	targets = narrowTargets(masters, scope, targets)
+	// Copilot CLI writes Claude Code's project file, so where only Copilot is
+	// installed it is the agent that repairs a row named for Claude Code.
+	copilot, _ := harness.Get(harness.Copilot)
+	if scope == harness.ProjectScope && slices.Contains(targets, string(harness.ClaudeCode)) &&
+		!slices.Contains(targets, string(harness.Copilot)) && !sharesClaudeProject(harness.Copilot, scope) &&
+		copilot.Installed() {
+		targets = append(targets, string(harness.Copilot))
+	}
+	return targets
 }
 
 // driftedRules are the harnesses whose rules section in a scope drifted.

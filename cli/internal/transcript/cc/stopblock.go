@@ -1,11 +1,8 @@
 package cc
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
-	"io"
-	"os"
 	"strings"
 
 	"github.com/steer-sh/steer-cli/internal/harness"
@@ -116,25 +113,11 @@ func isStopFeedback(r walkRow, line string) bool {
 
 // eachWalkRow calls fn with each transcript line that decodes, in file order.
 func eachWalkRow(path string, fn func(walkRow)) error {
-	file, err := os.Open(path)
-	if err != nil {
-		return fmt.Errorf("failed to read the transcript %s: %w", path, err)
-	}
-	defer file.Close()
-	reader := bufio.NewReaderSize(file, 256*1024)
-	for {
-		line, readErr := reader.ReadBytes('\n')
-		if len(line) > 0 {
-			var r walkRow
-			if err := json.Unmarshal(line, &r); err == nil {
-				fn(r)
-			}
+	return transcript.EachLine(path, func(line []byte) bool {
+		var r walkRow
+		if err := json.Unmarshal(line, &r); err == nil {
+			fn(r)
 		}
-		if readErr == io.EOF {
-			return nil
-		}
-		if readErr != nil {
-			return fmt.Errorf("failed to read the transcript %s: %w", path, readErr)
-		}
-	}
+		return true
+	})
 }

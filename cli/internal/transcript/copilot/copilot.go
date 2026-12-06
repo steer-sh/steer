@@ -1,0 +1,243 @@
+// Package copilot reads Copilot CLI session transcripts for the firing audit:
+// what a session did after a guard denied a call, and around a check.sh Stop
+// block. A session is one events.jsonl file of typed events in the order Copilot
+// emitted them.
+package copilot
+
+import (
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/steer-sh/steer-cli/internal/harness"
+	"github.com/steer-sh/steer-cli/internal/transcript"
+)
+
+const (
+	typeUserMessage      = "user.message"
+	typeAssistantMessage = "assistant.message"
+	typeToolStart        = "tool.execution_start"
+	typeToolComplete     = "tool.execution_complete"
+	typeHookEnd          = "hook.end"
+
+	// hookAgentStop is the hook type Copilot records for a Stop hook, a Claude
+	// Code project Stop hook included.
+	hookAgentStop = "agentStop"
+	decisionBlock = "block"
+)
+
+// SessionTranscript names the events.jsonl Copilot keeps for sessionID under its
+// home on this machine. A PreToolUse payload carries the session id and no
+// transcript path, so a guard row reaches its transcript through this.
+func SessionTranscript(sessionID string) (string, error) {
+	if sessionID == "" || sessionID == "." || sessionID == ".." || filepath.Base(sessionID) != sessionID {
+		return "", fmt.Errorf("the row's session id %q names no Copilot session directory", sessionID)
+	}
+	h, _ := harness.Get(harness.Copilot)
+	home, err := h.ConfigDir(harness.GlobalScope, "")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, "session-state", sessionID, "events.jsonl"), nil
+}
+
+// event is one line of events.jsonl. AgentID is set on a subagent's events and
+// absent on the main agent's.
+type event struct {
+	Type      string          `json:"type"`
+	ID        string          `json:"id"`
+	Timestamp string          `json:"timestamp"`
+	AgentID   string          `json:"agentId"`
+	Data      json.RawMessage `json:"data"`
+}
+
+func decode(raw []byte) (event, bool) {
+	var e event
+	if json.Unmarshal(raw, &e) != nil || e.ID == "" {
+		return e, false
+	}
+	return e, true
+}
+
+type userMessage struct {
+	Content string `json:"content"`
+	// Source, AgentAuthored and IsAutopilotContinuation mark a message a
+	// program put in the user role: a skill, another agent, or autopilot.
+	Source                  string `json:"source"`
+	AgentAuthored           bool   `json:"agentAuthored"`
+	IsAutopilotContinuation bool   `json:"isAutopilotContinuation"`
+}
+
+type toolRequest struct {
+	ToolCallID string          `json:"toolCallId"`
+	Name       string          `json:"name"`
+	Arguments  json.RawMessage `json:"arguments"`
+}
+
+type assistantMessage struct {
+	Content       string        `json:"content"`
+	ReasoningText string        `json:"reasoningText"`
+	ToolRequests  []toolRequest `json:"toolRequests"`
+}
+
+type toolExecution struct {
+	ToolCallID string `json:"toolCallId"`
+	ToolName   string `json:"toolName"`
+	Success    bool   `json:"success"`
+	Result     *struct {
+		Content string `json:"content"`
+	} `json:"result"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+type hookEnd struct {
+	HookType string          `json:"hookType"`
+	Output   json.RawMessage `json:"output"`
+}
+
+// stopBlockReason returns the reason of a Stop hook that blocked, and whether e
+// is one.
+func stopBlockReason(e event) (string, bool) {
+	if e.Type != typeHookEnd {
+		return "", false
+	}
+	var h hookEnd
+	if json.Unmarshal(e.Data, &h) != nil || h.HookType != hookAgentStop {
+		return "", false
+	}
+	var out struct {
+		Decision string `json:"decision"`
+		Reason   string `json:"reason"`
+	}
+	if json.Unmarshal(h.Output, &out) != nil || out.Decision != decisionBlock {
+		return "", false
+	}
+	return out.Reason, true
+}
+
+// walk renders events as continuation steps. It remembers each call's tool name,
+// because a completion names only the call, and the reason of the last Stop
+// block, because Copilot hands that reason to the model as a user message.
+type walk struct {
+	names    map[string]string
+	feedback string
+}
+
+// note records the tool names e declares.
+func (w *walk) note(e event) {
+	if w.names == nil {
+		w.names = map[string]string{}
+	}
+	switch e.Type {
+	case typeAssistantMessage:
+		var m assistantMessage
+		if json.Unmarshal(e.Data, &m) == nil {
+			for _, r := range m.ToolRequests {
+				w.names[r.ToolCallID] = r.Name
+			}
+		}
+	case typeToolStart:
+		var t toolExecution
+		if json.Unmarshal(e.Data, &t) == nil && t.ToolName != "" {
+			w.names[t.ToolCallID] = t.ToolName
+		}
+	}
+}
+
+// steps renders e, and reports whether it is a message a person typed.
+func (w *walk) steps(e event) ([]transcript.ContinuationStep, bool) {
+	base := transcript.ContinuationStep{Timestamp: e.Timestamp, Entry: e.ID}
+	switch e.Type {
+	case typeUserMessage:
+		var m userMessage
+		if json.Unmarshal(e.Data, &m) != nil {
+			return nil, false
+		}
+		if w.feedback != "" && m.Content == w.feedback {
+			// The block's own step already carries this text.
+			w.feedback = ""
+			return nil, false
+		}
+		if m.Source != "" || m.AgentAuthored || m.IsAutopilotContinuation {
+			return nil, false
+		}
+		base.Kind, base.Text = transcript.StepHumanTurn, m.Content
+		return []transcript.ContinuationStep{base}, true
+	case typeAssistantMessage:
+		var m assistantMessage
+		if json.Unmarshal(e.Data, &m) != nil {
+			return nil, false
+		}
+		var steps []transcript.ContinuationStep
+		if m.ReasoningText != "" {
+			step := base
+			step.Kind, step.Text = transcript.StepThinking, m.ReasoningText
+			steps = append(steps, step)
+		}
+		if m.Content != "" {
+			step := base
+			step.Kind, step.Text = transcript.StepAssistantText, m.Content
+			steps = append(steps, step)
+		}
+		for _, r := range m.ToolRequests {
+			step := base
+			step.Kind, step.Tool, step.ToolUseID = transcript.StepToolCall, r.Name, r.ToolCallID
+			step.Target = callTarget(r.Arguments)
+			steps = append(steps, step)
+		}
+		return steps, false
+	case typeToolComplete:
+		var t toolExecution
+		if json.Unmarshal(e.Data, &t) != nil {
+			return nil, false
+		}
+		base.Kind, base.Tool, base.ToolUseID = transcript.StepToolResult, w.names[t.ToolCallID], t.ToolCallID
+		base.IsError = !t.Success
+		switch {
+		case t.Error != nil:
+			base.Text = t.Error.Message
+		case t.Result != nil:
+			base.Text = t.Result.Content
+		}
+		return []transcript.ContinuationStep{base}, false
+	case typeHookEnd:
+		reason, ok := stopBlockReason(e)
+		if !ok {
+			return nil, false
+		}
+		w.feedback = reason
+		base.Kind, base.Text = transcript.StepHookFeedback, reason
+		return []transcript.ContinuationStep{base}, false
+	}
+	return nil, false
+}
+
+// callTarget extracts what a call acted on: a shell command or a path from an
+// argument object, or the first file a patch names.
+func callTarget(raw json.RawMessage) string {
+	var args struct {
+		Command string `json:"command"`
+		Path    string `json:"path"`
+	}
+	if json.Unmarshal(raw, &args) == nil {
+		if args.Command != "" {
+			return args.Command
+		}
+		return args.Path
+	}
+	var patch string
+	if json.Unmarshal(raw, &patch) != nil {
+		return ""
+	}
+	for _, line := range strings.Split(patch, "\n") {
+		if rest, ok := strings.CutPrefix(line, "*** "); ok {
+			if _, path, ok := strings.Cut(rest, " File: "); ok {
+				return path
+			}
+		}
+	}
+	return ""
+}

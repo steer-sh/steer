@@ -5,17 +5,29 @@
 STEER_CLAUDE = "claude-code"
 STEER_CODEX = "codex"
 STEER_PI = "pi"
+STEER_COPILOT = "copilot"
+# Copilot CLI sets this in every hook it starts and not in the agent's shell;
+# Go's harness.CopilotHookEnv names the same variable.
+STEER_COPILOT_HOOK_ENV = "COPILOT_HOOK_DEPTH"
 
 
 def steer_harness():
-    """Read the harness from the command line. Claude Code is the default."""
+    """Read the harness from the command line. Claude Code is the default.
+
+    A Claude Code registration that Copilot CLI runs records as Copilot.
+    """
+    harness = STEER_CLAUDE
     argv = sys.argv[1:]
     for index, arg in enumerate(argv):
         if arg == "--harness" and index + 1 < len(argv):
-            return argv[index + 1]
+            harness = argv[index + 1]
+            break
         if arg.startswith("--harness="):
-            return arg.split("=", 1)[1]
-    return STEER_CLAUDE
+            harness = arg.split("=", 1)[1]
+            break
+    if harness == STEER_CLAUDE and os.environ.get(STEER_COPILOT_HOOK_ENV):
+        return STEER_COPILOT
+    return harness
 
 
 def steer_repo_root(cwd):
@@ -105,6 +117,14 @@ def steer_edit(payload, tool_name, file_path, fields):
     return edit
 
 
+STEER_COPILOT_FIELDS = {
+    "path": "file_path",
+    "old_str": "old_string",
+    "new_str": "new_string",
+    "file_text": "content",
+}
+
+
 def steer_virtual_edits(payload):
     """Normalize one hook payload into per-file virtual edits.
 
@@ -115,14 +135,26 @@ def steer_virtual_edits(payload):
     tool_name = payload.get("tool_name")
     if not isinstance(tool_name, str):
         tool_name = ""
-    tool_input = payload.get("tool_input")
-    if not isinstance(tool_input, dict):
-        tool_input = {}
+    raw_input = payload.get("tool_input")
+    tool_input = raw_input if isinstance(raw_input, dict) else {}
+    if tool_name in ("Edit", "Write") and "path" in tool_input and "file_path" not in tool_input:
+        # Copilot CLI's edit and create tools name their fields path, old_str,
+        # new_str and file_text.
+        renamed = {STEER_COPILOT_FIELDS.get(key, key): value for key, value in tool_input.items()}
+        payload = dict(payload, tool_input=renamed)
+        return [payload]
 
-    if tool_name == "apply_patch":
+    command = None
+    if isinstance(raw_input, str) and raw_input.lstrip().startswith("*** Begin Patch"):
+        # Copilot CLI names its apply_patch call Edit and sends the patch as the
+        # whole tool_input.
+        command = raw_input
+    elif tool_name == "apply_patch":
         command = tool_input.get("command")
         if not isinstance(command, str):
             command = ""
+
+    if command is not None:
         edits = []
         for op, path, added, removed, source in steer_patch_sections(command):
             if source:

@@ -11,6 +11,7 @@ import (
 
 	"github.com/steer-sh/steer-cli/internal/claude"
 	"github.com/steer-sh/steer-cli/internal/codex"
+	"github.com/steer-sh/steer-cli/internal/copilot"
 	"github.com/steer-sh/steer-cli/internal/harness"
 	"github.com/steer-sh/steer-cli/internal/pi"
 	"github.com/steer-sh/steer-cli/internal/tier"
@@ -26,6 +27,8 @@ func RegistrarFor(id harness.ID) (harness.Registrar, error) {
 		return codex.Registrar{}, nil
 	case harness.Pi:
 		return pi.Registrar{}, nil
+	case harness.Copilot:
+		return copilot.Registrar{}, nil
 	default:
 		return nil, fmt.Errorf("harness %q registers no hooks", id)
 	}
@@ -60,7 +63,9 @@ func IsGuardTier(value string) bool { return tier.IsGuard(value) }
 
 // Guarded names every hook-registering harness whose configuration invokes the
 // master guard hook, at either scope. A guard registered at one scope runs, so
-// either answer counts.
+// either answer counts. A harness that borrows another's project registration
+// counts by it only where it is installed: the borrowed hook records its work under
+// its own name (harness.Recorded), but the registration is not its own evidence.
 func Guarded() ([]harness.ID, error) {
 	var out []harness.ID
 	for _, entry := range harness.All() {
@@ -72,6 +77,9 @@ func Guarded() ([]harness.ID, error) {
 			return nil, err
 		}
 		for _, scope := range []string{harness.ProjectScope, harness.GlobalScope} {
+			if scope == harness.ProjectScope && harness.BorrowsProject(entry.ID) && !entry.Installed() {
+				continue
+			}
 			registered, err := registrar.MasterRegistered(scope)
 			if err != nil || !registered {
 				continue
@@ -155,9 +163,15 @@ func Check(tier string, scopeAll bool, scopeHarness []string, force bool) error 
 			strings.Join(impossible, ", "), where)
 	}
 	if len(missing) > 0 {
+		register := "steer register --harness " + string(missing[0])
+		// Its project registration is another harness's and counts only once the
+		// harness is installed, which a global registration makes it.
+		if entry, ok := harness.Get(harness.ID(missing[0])); ok && harness.BorrowsProject(entry.ID) && !entry.Installed() {
+			register += " --scope global"
+		}
 		return fmt.Errorf("--scope-harness names %s, where this guard does not run: "+
-			"register it there with `steer register --harness %s`, drop it from the scope, "+
-			"or pass --force. %s", strings.Join(missing, ", "), missing[0], where)
+			"register it there with `%s`, drop it from the scope, "+
+			"or pass --force. %s", strings.Join(missing, ", "), register, where)
 	}
 	for _, id := range requested {
 		if id == harness.Pi && RunnerUnapproved(id) {

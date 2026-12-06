@@ -939,6 +939,24 @@ func TestResolverStampsTheMissReason(t *testing.T) {
 	}
 }
 
+// A row recorded under a harness whose transcripts no harvest reads, as Copilot CLI's
+// are, takes no ledger even when one from its thread is in reach: its miss reads
+// no-reader, never a join's miss against Claude Code's ledgers.
+func TestResolverStampsNoReaderForAnUnharvestedHarness(t *testing.T) {
+	r := testResolver()
+	r.quiet = true
+	leds := []LedgerMsg{chainLedgerFix(fixCT+50, []int{1}, "feat: x", 0)}
+	r.harvests = []Harvest{func() []LedgerMsg { return leds }}
+	rows := chainRows(fixCT, 1, "feat: x")
+	for _, row := range rows {
+		row["harness"] = "copilot"
+	}
+	if res := r.resolveAndWrite(rows, len(rows), false); res.Changed != 1 ||
+		rows[1]["ledger_miss"] != MissNoReader || rows[1]["ledger_found"] != false {
+		t.Fatalf("an unharvested harness: changed=%d, row %v; want a no-reader miss", res.Changed, rows[1])
+	}
+}
+
 // Two chains ledgered in one reply each take their own block, and the link names which,
 // so a reader can tell two blocks with identical bullets from one block twice.
 func TestResolverStampsTheBlockARowTook(t *testing.T) {

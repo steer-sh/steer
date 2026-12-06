@@ -19,6 +19,7 @@ import (
 	"github.com/steer-sh/steer-cli/internal/checks"
 	"github.com/steer-sh/steer-cli/internal/claude"
 	"github.com/steer-sh/steer-cli/internal/codex"
+	"github.com/steer-sh/steer-cli/internal/copilot"
 	"github.com/steer-sh/steer-cli/internal/evidence"
 	"github.com/steer-sh/steer-cli/internal/gate"
 	"github.com/steer-sh/steer-cli/internal/gate/mine"
@@ -703,7 +704,7 @@ func collectPosture(cfg gate.Config, ev mine.EvidenceSet) Posture {
 			Timeout:    g.Timeout,
 			Trust:      TrustNotApplicable,
 			Command:    g.Command,
-		}, ledgerCorpus, observed.gate[claudeID]))
+		}, ledgerCorpus, observed.gateAt(harness.ClaudeCode, scope)))
 		cg := codex.CommitGateArming(scope, cwd)
 		p.CommitGate = append(p.CommitGate, withEvidence(ScopeArming{
 			Harness:    codexID,
@@ -819,7 +820,7 @@ func InstalledRules(scopes ...string) []RulesPresence {
 func RulesPresences(scope string, targets []harness.Registrar) []RulesPresence {
 	out := []RulesPresence{}
 	for _, target := range targets {
-		if !target.Harness().Installed() {
+		if !target.Harness().Installed() || sharesClaudeProject(target.Harness().ID, scope) {
 			continue
 		}
 		row := RulesPresence{
@@ -879,6 +880,25 @@ func observedChannels(ev mine.EvidenceSet) channelEvidence {
 	return out
 }
 
+// gateAt is the newest review a registration of id at scope could have written: a
+// project registration also runs for each harness that borrows it
+// (harness.ProjectRunners), whose reviews record under that harness.
+func (c channelEvidence) gateAt(id harness.ID, scope string) float64 {
+	var newest float64
+	for _, runner := range scopeRunners(id, scope) {
+		newest = max(newest, c.gate[string(runner)])
+	}
+	return newest
+}
+
+// scopeRunners names the harnesses whose work a registration of id at scope records.
+func scopeRunners(id harness.ID, scope string) []harness.ID {
+	if scope == harness.ProjectScope {
+		return harness.ProjectRunners(id)
+	}
+	return []harness.ID{id}
+}
+
 // withEvidence adds the two readings a registration cannot give: whether the
 // command resolves from this process, and when the channel last wrote a row.
 func withEvidence(a ScopeArming, corpus string, observed float64) ScopeArming {
@@ -908,7 +928,42 @@ func MasterRuntimes(scopes ...string) []MasterRuntime {
 // guardRegistrars are the harnesses a guard master can be registered in. The
 // store is shared, so the registration is per harness and so is its stamp.
 func guardRegistrars() []harness.Registrar {
-	return []harness.Registrar{claude.Registrar{}, codex.Registrar{}, pi.Registrar{}}
+	return []harness.Registrar{claude.Registrar{}, codex.Registrar{}, pi.Registrar{}, copilot.Registrar{}}
+}
+
+// sharesClaudeProject reports a harness whose project registration is Claude
+// Code's own, so a project row for it would repeat Claude Code's. Where Claude
+// Code is not installed it gets no rules row, so Copilot CLI keeps its own.
+func sharesClaudeProject(id harness.ID, scope string) bool {
+	if id != harness.Copilot || scope != harness.ProjectScope {
+		return false
+	}
+	claudeCode, _ := harness.Get(harness.ClaudeCode)
+	return claudeCode.Installed()
+}
+
+// repeatsClaudeProjectRunner reports a project runner row that would repeat
+// Claude Code's: Copilot CLI's project registration is Claude Code's file, so its
+// row is dropped wherever Claude Code is installed or that file registers the
+// master (path). Only an unregistered project with Claude Code absent keeps it,
+// so a Copilot-only machine is still offered arming.
+func repeatsClaudeProjectRunner(id harness.ID, scope, path string) bool {
+	if id != harness.Copilot || scope != harness.ProjectScope {
+		return false
+	}
+	return path != "" || sharesClaudeProject(id, scope)
+}
+
+// runsProjectFile reports whether an installed agent runs row's registration.
+// A Claude Code project file that registers a master also runs under Copilot
+// CLI, whose own row repeatsClaudeProjectRunner drops, so it runs where either is
+// installed. An unregistered file keeps Copilot's unarmed row instead.
+func runsProjectFile(row MasterRuntime, scope string) bool {
+	if row.Installed || row.Path == "" || row.Harness != string(harness.ClaudeCode) || scope != harness.ProjectScope {
+		return row.Installed
+	}
+	copilotCLI, _ := harness.Get(harness.Copilot)
+	return copilotCLI.Installed()
 }
 
 // masterRuntimes reads each harness's registered master in one scope and reports
@@ -927,6 +982,9 @@ func masterRuntimes(scope string) []MasterRuntime {
 			Installed: registrar.Harness().Installed(),
 		}
 		path, err := registrar.RegisteredMasterPath(scope)
+		if repeatsClaudeProjectRunner(registrar.Harness().ID, scope, path) {
+			continue
+		}
 		if harness.Unlisted(registrar.Harness().ID) && (err != nil || path == "") {
 			continue // an uninstalled optional harness appears only with a registration
 		}
@@ -941,7 +999,7 @@ func masterRuntimes(scope string) []MasterRuntime {
 		// another Steer registration of its own shows it was set up: a harness never set
 		// up and one an uninstall removed read the same on disk, and neither is pushed.
 		set := path != "" || scope != harness.GlobalScope || globallyRegistered(registrar.Harness().ID)
-		detached := store != "" && set && row.Installed && !sameFilePath(resolved, store)
+		detached := store != "" && set && runsProjectFile(row, scope) && !sameFilePath(resolved, store)
 		if detached {
 			// Both readings, because they choose different repairs: a registered
 			// master can carry matching source while pointing elsewhere, and a

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"time"
+
+	"github.com/steer-sh/steer-cli/internal/harness"
 )
 
 // StopPayload is the part of a Claude Code or Codex Stop payload the runner
@@ -120,11 +122,13 @@ type StopHookOptions struct {
 	SteerBin string
 }
 
-// StopHook answers one Stop payload from harness. It acts only on the root
-// thread's Stop event; any other event is ignored. A root Stop with a subagent
-// still running is not checked: the tree holds that subagent's unfinished work.
-// The reply is nil when the hook has nothing to say.
-func StopHook(harness string, raw []byte, opts StopHookOptions) (StopDecision, *StopReply) {
+// StopHook answers one Stop payload from the harness the hook was registered for,
+// and records the run under the harness doing the work (harness.Recorded). It acts
+// only on the root thread's Stop event; any other event is ignored. A root Stop with
+// a subagent still running is not checked: the tree holds that subagent's
+// unfinished work. The reply is nil when the hook has nothing to say.
+func StopHook(registered string, raw []byte, opts StopHookOptions) (StopDecision, *StopReply) {
+	harness := string(harness.Recorded(harness.ID(registered)))
 	var p StopPayload
 	var d StopDecision
 	switch {

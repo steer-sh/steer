@@ -8,13 +8,28 @@ package guard
 
 import (
 	_ "embed"
+	"fmt"
+	"path/filepath"
 	"strings"
+
+	"github.com/steer-sh/steer-cli/internal/shellword"
 )
 
 // HarnessFlag is the master hook's argument naming the harness it answers to.
 // Claude Code is the default, so a Claude registration carries no flag and every
 // settings.json written before this runtime existed keeps working.
 const HarnessFlag = "--harness"
+
+// Invocation is the shell command that runs the master at path for harness. A
+// harness runs it through a shell, so the path must be one shell word or the
+// guard silently never runs.
+func Invocation(path, harness string) (string, error) {
+	path = filepath.ToSlash(path)
+	if err := shellword.Encodable(path); err != nil {
+		return "", fmt.Errorf("cannot register the guard master: %w", err)
+	}
+	return fmt.Sprintf("python3 %s %s %s", shellword.Quote(path), HarnessFlag, harness), nil
+}
 
 //go:embed runtime.py
 var runtimeSource string

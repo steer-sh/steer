@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/steer-sh/steer-cli/internal/claude"
+	"github.com/steer-sh/steer-cli/internal/harness"
 	"github.com/steer-sh/steer-cli/internal/testhome"
 )
 
@@ -50,5 +51,20 @@ func TestCommitGateRemoveResultSaysNothingChanged(t *testing.T) {
 func TestRemoveFlagLeavesInstallDefault(t *testing.T) {
 	if commitGateHarness != "claude-code" {
 		t.Errorf("install's default harness = %q", commitGateHarness)
+	}
+}
+
+// The commit gate and the Stop runner each refuse a harness they cannot arm,
+// rather than writing another harness's registration under its name.
+func TestChannelsRefuseAHarnessTheyCannotArm(t *testing.T) {
+	for name, parse := range map[string]func(string) (harness.ID, error){
+		"commit gate": gateHarness, "check runner": blockingHarness,
+	} {
+		if _, err := parse("copilot"); err == nil || !strings.Contains(err.Error(), "not copilot") {
+			t.Errorf("%s accepted copilot: %v", name, err)
+		}
+		if id, err := parse("codex"); err != nil || id != harness.Codex {
+			t.Errorf("%s refused codex: %v, %v", name, id, err)
+		}
 	}
 }

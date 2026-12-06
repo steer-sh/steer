@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"github.com/steer-sh/steer-cli/internal/copilot"
 	"io"
 	"os"
 	"path/filepath"
@@ -114,7 +115,17 @@ func runUninstall(cmd *cobra.Command, _ []string) error {
 			scoped = append(scoped, item)
 		}
 	}
-	scoped, _ = splitByHarness(scoped, target)
+	scoped, rest := splitByHarness(scoped, target)
+	if target == harness.Copilot {
+		// Copilot CLI runs Claude Code's project hooks and rules, not its status
+		// line, so a Copilot plan names them even though a Copilot removal keeps them.
+		for _, item := range rest {
+			if item.Harness == harness.ClaudeCode && !strings.Contains(item.What, " scope: status line") {
+				item.What += " (Copilot CLI runs it too)"
+				scoped = append(scoped, item)
+			}
+		}
+	}
 	if target != harness.Unknown {
 		for i := range scoped {
 			if scoped[i].StoreWide {
@@ -308,6 +319,10 @@ func uninstallItems(scope string) ([]uninstallItem, error) {
 	documents := map[string]int{}
 	for _, entry := range harness.All() {
 		if !entry.Capabilities.HookRegistration {
+			continue
+		}
+		// Copilot CLI's project registration and rules are Claude Code's.
+		if entry.ID == harness.Copilot && scope == harness.ProjectScope {
 			continue
 		}
 		registrar, err := guardscope.RegistrarFor(entry.ID)
@@ -520,6 +535,12 @@ func masterConfigPath(id harness.ID, scope, cwd string) string {
 		return codexhooks.MasterArming(scope, cwd).Path
 	case harness.Pi:
 		path, _ := pihooks.GuardBridgePath(scope, cwd)
+		return path
+	case harness.Copilot:
+		if scope == harness.ProjectScope {
+			return masterConfigPath(harness.ClaudeCode, scope, cwd)
+		}
+		path, _ := copilot.GuardsPath()
 		return path
 	}
 	return ""

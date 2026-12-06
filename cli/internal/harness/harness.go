@@ -21,6 +21,7 @@ const (
 	ClaudeCode ID = "claude-code"
 	Codex      ID = "codex"
 	Pi         ID = "pi"
+	Copilot    ID = "copilot"
 )
 
 const (
@@ -49,6 +50,9 @@ type Harness struct {
 	// InstructionFile is the per-repository instruction document Steer appends
 	// its managed rules section to.
 	InstructionFile string
+	// GlobalInstructionFile overrides InstructionFile for global scope. Empty
+	// means the harness names one document at both scopes.
+	GlobalInstructionFile string
 	// ConfigDirName is the harness config directory, relative to a repository
 	// root for project scope and to the user home for global scope.
 	ConfigDirName string
@@ -107,6 +111,22 @@ var registry = map[ID]Harness{
 			TrustReview: true,
 		},
 	},
+	Copilot: {
+		ID:          Copilot,
+		DisplayName: "Copilot CLI",
+		// Copilot CLI reads a repository's CLAUDE.md and runs its
+		// .claude/settings.json hooks, so its project scope is Claude Code's: a
+		// second project registration would run the master twice per call.
+		InstructionFile:       "CLAUDE.md",
+		GlobalInstructionFile: "copilot-instructions.md",
+		ConfigDirName:         ".claude",
+		GlobalDirName:         ".copilot",
+		HomeEnv:               "COPILOT_HOME",
+		DetectEnv:             "COPILOT_AGENT_SESSION_ID",
+		Capabilities: Capabilities{
+			HookRegistration: true,
+		},
+	},
 }
 
 // Installed reports whether this harness's global configuration directory exists.
@@ -119,6 +139,14 @@ func (h Harness) Installed() bool {
 	}
 	info, err := os.Stat(dir)
 	return err == nil && info.IsDir()
+}
+
+// InstructionFileFor names the instruction document for scope.
+func (h Harness) InstructionFileFor(scope string) string {
+	if strings.EqualFold(strings.TrimSpace(scope), GlobalScope) && h.GlobalInstructionFile != "" {
+		return h.GlobalInstructionFile
+	}
+	return h.InstructionFile
 }
 
 // Registrar is what an adapter offers the guard lifecycle: it registers the one
@@ -171,13 +199,13 @@ func DisplayNames(targets []Registrar) string {
 }
 
 // order fixes the iteration order of All, so every listing renders the same way.
-var order = []ID{ClaudeCode, Codex, Pi}
+var order = []ID{ClaudeCode, Codex, Pi, Copilot}
 
 // optional harnesses are ones most Steer users do not run. A reading names one only
 // where its configuration directory exists or a registration or evidence for it
 // does, and a command naming no harness writes to one only where its configuration
 // directory exists.
-var optional = map[ID]bool{Pi: true}
+var optional = map[ID]bool{Pi: true, Copilot: true}
 
 // Optional reports whether a reading names the harness only where it is present.
 func Optional(id ID) bool { return optional[id] }
@@ -185,6 +213,43 @@ func Optional(id ID) bool { return optional[id] }
 // Unlisted reports whether a reading leaves the harness out unless a registration or
 // evidence names it: an optional harness whose configuration directory is absent.
 func Unlisted(id ID) bool { return optional[id] && !registry[id].Installed() }
+
+// projectHost maps a harness whose project scope is another harness's project
+// registration to that harness. Copilot CLI runs a repository's Claude Code hooks.
+var projectHost = map[ID]ID{Copilot: ClaudeCode}
+
+// BorrowsProject reports a harness whose project registration is another
+// harness's, so a project-scope reading of it reads the other harness's files.
+func BorrowsProject(id ID) bool {
+	_, ok := projectHost[id]
+	return ok
+}
+
+// ProjectRunners names the harnesses whose work a project registration of id
+// records: id itself, then each harness that borrows that registration.
+func ProjectRunners(id ID) []ID {
+	out := []ID{id}
+	for _, guest := range order {
+		if projectHost[guest] == id {
+			out = append(out, guest)
+		}
+	}
+	return out
+}
+
+// CopilotHookEnv is set by Copilot CLI in every hook process it starts, including
+// a repository's .claude/settings.json hooks, and not in the agent's shell commands.
+// The guard runtime reads the same name (STEER_COPILOT_HOOK_ENV).
+const CopilotHookEnv = "COPILOT_HOOK_DEPTH"
+
+// Recorded names the harness a hook invoked as id records its work under. A hook
+// registered for Claude Code that Copilot CLI runs records as Copilot.
+func Recorded(id ID) ID {
+	if id == ClaudeCode && os.Getenv(CopilotHookEnv) != "" {
+		return Copilot
+	}
+	return id
+}
 
 // All returns every registered harness in a stable order.
 func All() []Harness {

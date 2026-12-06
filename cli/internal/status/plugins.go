@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/steer-sh/steer-cli/internal/copilot"
 	"io"
 	"os"
 	"path/filepath"
@@ -464,6 +465,9 @@ func globallyRegistered(id harness.ID) bool {
 			return true
 		}
 		registered, err := (pi.Registrar{}).MasterRegistered(g)
+		return err == nil && registered
+	case harness.Copilot:
+		registered, err := (copilot.Registrar{}).MasterRegistered(g)
 		return err == nil && registered
 	}
 	return false

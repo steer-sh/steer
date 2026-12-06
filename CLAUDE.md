@@ -79,6 +79,13 @@ Read the linked architecture section before changing the corresponding boundary:
   does (`harness.Unlisted`; a rules row needs a Steer rule in Pi's document), and a
   command naming no harness writes Pi files only where that directory exists. A new
   status reading or default write target must apply the same test.
+  Copilot CLI is optional too and has guards only: its project scope is Claude
+  Code's `.claude/settings.json` and `CLAUDE.md` (`cli/internal/copilot/`), so a
+  project write or status row for it must not add a second registration.
+  A hook invoked as Claude Code under Copilot's hook marker records `copilot`:
+  a new hook entry point that records a harness takes `harness.Recorded`, and the
+  runtime's `steer_harness` reads the same variable (pinned by
+  `TestRuntimeRecordsCopilotForAClaudeHookCopilotRuns`).
   Codex hook writers share `cli/internal/codex/hooks.go`'s `save`; every mutation
   must pass its scope so project writes refuse symlinked configuration paths.
   Pi bridge mutations share `cli/internal/pi/registrar.go`'s
@@ -264,7 +271,8 @@ Read the linked architecture section before changing the corresponding boundary:
   adapter, and the dispatch in `cli/internal/firingaudit/continuation.go`.
   A reader returns the granularity it achieved with its source anchors; adding
   one means teaching `Reach` what that harness's locators allow.
-  The Stop block readers (`cc.StopBlock`, `codex.StopBlock`, `pi.StopBlock`) find a block by
+  The Stop block readers (`cc.StopBlock`, `codex.StopBlock`, `pi.StopBlock`,
+  `copilot.StopBlock`) find a block by
   `checks.RunIDLine`, so the block reason's last line changes with them.
 - Firing adjudications: the store `cli/internal/adjudication/` and its component
   name in `cli/internal/statestore/Components`. A corpus absent from that list never
@@ -420,7 +428,7 @@ the full serial suite uses `tests/run_tests.py --model <model>` with that Python
 A run that starts a real agent (`claude -p`, `codex exec`) goes through
 `tests/sandbox.py`: under the operator's home the installed guards block for real
 and write firings into the live audit log. The runners use it; a manual run is
-`python3 tests/sandbox.py [--codex] -- <command>`. Claude Code needs
+`python3 tests/sandbox.py [--codex] [--copilot] -- <command>`. Claude Code needs
 `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` exported, because the sandbox home
 holds no login. A run fails if it changed a real Steer or harness file or wrote a
 firing to the real audit log or a review to the real ledger; nothing is restored.
@@ -444,6 +452,9 @@ After a change to how the runtime renders a block, `tests/block_delivery.py` run
 real agent per harness against a probe guard and requires the guard's reason and
 footer in the agent's recorded tool result. A unit test sees only the master's JSON,
 not what a harness passes to the model.
+`tests/copilot_gates.py` does the same for Copilot CLI with the Stop check runner
+and the commit gate armed at project scope (the only scope Copilot reads), the gate
+reviewed by the e2e stub reviewer.
 
 After a release, `python3 tests/fresh_install.py` builds `tests/docker/Dockerfile`
 and runs the README's `## Install` commands per harness on a fresh Linux host, then
