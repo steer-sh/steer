@@ -84,7 +84,8 @@ func Build(opts Options) (Fresh, error) {
 	seeded := map[string]bool{}
 	read := map[string]bool{}
 	complete := true
-	for _, adapter := range report.Adapters(opts.Only) {
+	adapters := report.Adapters(opts.Only)
+	for _, adapter := range adapters {
 		root, err := adapter.Root()
 		if err != nil {
 			complete = complete && errors.Is(err, os.ErrNotExist)
@@ -117,7 +118,7 @@ func Build(opts Options) (Fresh, error) {
 		Units:    sorted(byID),
 		Read:     read,
 		Complete: complete,
-		Coverage: coverageOf(filter, now, opts.WindowDays, opts.Only),
+		Coverage: coverageOf(filter, now, opts.WindowDays, opts.Only, adapters),
 	}, nil
 }
 

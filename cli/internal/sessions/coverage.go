@@ -24,7 +24,9 @@ type Coverage struct {
 	ScannedAt  time.Time `json:"scanned_at"`
 	WindowDays int       `json:"window_days"`
 	// Harness is the one harness the build read, empty when it read every harness.
-	Harness     string   `json:"harness,omitempty"`
+	Harness string `json:"harness,omitempty"`
+	// Harnesses lists the harnesses whose transcripts the build read, sorted.
+	Harnesses   []string `json:"harnesses,omitempty"`
 	AllProjects bool     `json:"all_projects,omitempty"`
 	Projects    []string `json:"projects,omitempty"`
 	RepoRoot    string   `json:"repo_root,omitempty"`
@@ -35,8 +37,9 @@ func CoveragePath(dir, host string) string {
 	return filepath.Join(dir, coveragePrefix+"."+host+".json")
 }
 
-func coverageOf(f transcript.Filter, now time.Time, windowDays int, only harness.ID) Coverage {
-	c := Coverage{ScannedAt: now.UTC(), WindowDays: windowDays, AllProjects: f.AllProjects, RepoRoot: f.RepoRoot}
+func coverageOf(f transcript.Filter, now time.Time, windowDays int, only harness.ID, read []transcript.Adapter) Coverage {
+	c := Coverage{ScannedAt: now.UTC(), WindowDays: windowDays, AllProjects: f.AllProjects, RepoRoot: f.RepoRoot,
+		Harnesses: harnessIDs(read)}
 	if only != harness.Unknown {
 		c.Harness = string(only)
 	}
@@ -47,6 +50,16 @@ func coverageOf(f transcript.Filter, now time.Time, windowDays int, only harness
 		sort.Strings(c.Projects)
 	}
 	return c
+}
+
+// harnessIDs lists the harnesses the adapters read, sorted.
+func harnessIDs(adapters []transcript.Adapter) []string {
+	ids := make([]string, 0, len(adapters))
+	for _, a := range adapters {
+		ids = append(ids, string(a.Harness()))
+	}
+	sort.Strings(ids)
+	return ids
 }
 
 // LoadCoverage reads one host's coverage record. It is false when the record is
@@ -63,12 +76,21 @@ func LoadCoverage(dir, host string) (Coverage, bool) {
 	return c, true
 }
 
-// Covers reports that the build read every harness, at least windowDays back from
-// when it ran, over a scope that selects every session f selects, and that it ran
-// inside the window that ends now.
+// Covers reports that the build read every harness this binary mines, at least
+// windowDays back from when it ran, over a scope that selects every session f
+// selects, and that it ran inside the window that ends now.
 func (c Coverage) Covers(f transcript.Filter, windowDays int, now time.Time) bool {
 	if c.Harness != "" || c.WindowDays < windowDays || c.ScannedAt.Before(now.AddDate(0, 0, -windowDays)) {
 		return false
+	}
+	read := map[string]bool{}
+	for _, id := range c.Harnesses {
+		read[id] = true
+	}
+	for _, id := range harnessIDs(report.Adapters(harness.Unknown)) {
+		if !read[id] {
+			return false
+		}
 	}
 	switch {
 	case c.AllProjects:
