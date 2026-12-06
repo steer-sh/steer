@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/steer-sh/steer-cli/internal/steerpath"
@@ -286,5 +287,57 @@ func TestPiGitPathNamesTheCloneDirectory(t *testing.T) {
 		if got != want || ok != (want != "") {
 			t.Errorf("piGitPath(%q) = %q, %v; want %q", source, got, ok, want)
 		}
+	}
+}
+
+// TestPluginCopiesReadCopilotsRecords: a Copilot CLI copy counts only while its records
+// name it and enable it, whether config.json records a copy or a directory marketplace
+// holds the plugin in place; a cache directory no record names is no copy.
+func TestPluginCopiesReadCopilotsRecords(t *testing.T) {
+	inPlace := `{"extraKnownMarketplaces":{"m":{"source":{"source":"directory","path":"MARKET"}}},`
+	for _, tc := range []struct {
+		name     string
+		config   string
+		settings string
+		want     bool
+	}{
+		{"recorded copy", "// managed\n" + `{"installedPlugins":[{"name":"steer","marketplace":"m","cache_path":"COPY","enabled":true}]}`,
+			`{"enabledPlugins":{"steer@m":true}}`, true},
+		{"disabled copy", `{"installedPlugins":[{"name":"steer","marketplace":"m","cache_path":"COPY","enabled":false}]}`,
+			`{"enabledPlugins":{"steer@m":false}}`, false},
+		{"unrecorded copy", `{"installedPlugins":[]}`, `{"enabledPlugins":{"steer@m":false}}`, false},
+		{"in place", "", inPlace + `"enabledPlugins":{"steer@m":true}}`, true},
+		{"in place disabled", "", inPlace + `"enabledPlugins":{"steer@m":false}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			testhome.Set(t, home)
+			copilotHome := filepath.Join(home, ".copilot")
+			market := filepath.Join(home, "market")
+			root := filepath.Join(copilotHome, "installed-plugins", "m", "steer")
+			if tc.config == "" {
+				root = filepath.Join(market, "plugin")
+			}
+			writeFile(t, filepath.Join(root, "plugin.json"), "{}")
+			writeFile(t, filepath.Join(market, ".claude-plugin", "marketplace.json"),
+				`{"plugins":[{"name":"steer","source":"./plugin"}]}`)
+			fill := strings.NewReplacer("COPY", root, "MARKET", market)
+			if tc.config != "" {
+				writeFile(t, filepath.Join(copilotHome, "config.json"), fill.Replace(tc.config))
+			}
+			writeFile(t, filepath.Join(copilotHome, "settings.json"), fill.Replace(tc.settings))
+			var got []string
+			for _, p := range PluginCopies() {
+				if p.Harness == "copilot" {
+					got = append(got, p.Path)
+				}
+			}
+			if read := len(got) == 1 && got[0] == root; read != tc.want || (!tc.want && len(got) > 0) {
+				t.Errorf("copies %q, want the copy at %s read: %v", got, root, tc.want)
+			}
+			if PluginInstalled("copilot") != tc.want {
+				t.Errorf("PluginInstalled = %v, want %v", !tc.want, tc.want)
+			}
+		})
 	}
 }

@@ -323,7 +323,8 @@ candidate's `undecided_chains`.
   which rewrites each target harness's section from the manifest; in the global
   scope that is each one holding a Steer registration.
   `plugins[]` is each cached copy of the Steer plugin in the Claude Code and Codex
-  plugin caches, and each Steer package clone Pi's settings list: `harness`, `path`, `target` (where `path` resolves when it is a
+  plugin caches, each Steer package clone Pi's settings list, and each Steer plugin
+  Copilot CLI's records enable: `harness`, `path`, `target` (where `path` resolves when it is a
   link) and `state` — `same-binary`, `different-binary` or `unknown` (a binary
   could not be read). A harness loads the skills and runs the launcher from its
   copy, while the hooks run `~/.steer/bin/steer`. `different-binary` says the two

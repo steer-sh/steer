@@ -10,6 +10,7 @@ import (
 
 	"github.com/steer-sh/steer-cli/internal/claude"
 	codexhooks "github.com/steer-sh/steer-cli/internal/codex"
+	"github.com/steer-sh/steer-cli/internal/copilot"
 	"github.com/steer-sh/steer-cli/internal/gate/reviewers"
 	"github.com/steer-sh/steer-cli/internal/guard"
 	"github.com/steer-sh/steer-cli/internal/hookstore"
@@ -423,6 +424,56 @@ func TestStartupUpdateLeavesTheHooksAlone(t *testing.T) {
 				t.Errorf("the source record = %q, want it empty", sources)
 			}
 		})
+	}
+}
+
+// TestStartupUpdateInstallsFromACopilotCopy: on a machine where only Copilot CLI's
+// commit gate calls the stable executable, the copy Copilot's install record names is
+// read as a plugin copy, and its session start installs its newer build.
+func TestStartupUpdateInstallsFromACopilotCopy(t *testing.T) {
+	_, stable := updateHome(t, "0.1.8")
+	if _, err := claude.RemoveCommitGateAndResolver(claude.GlobalScope); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := copilot.RegisterCommitGate(claude.GlobalScope, steerbin.Quote(stable)+" "+copilot.GateArgs, 460); err != nil {
+		t.Fatal(err)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(home, ".copilot", "installed-plugins", "steer-marketplace", "steer")
+	if err := os.WriteFile(filepath.Join(home, ".copilot", "config.json"), []byte("// managed\n"+
+		`{"installedPlugins":[{"name":"steer","marketplace":"steer-marketplace","cache_path":"`+root+`","enabled":true}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundled := status.PluginCopy{Path: root}.Binary()
+	if err := os.MkdirAll(filepath.Dir(bundled), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(exe, bundled); err != nil {
+		t.Fatal(err)
+	}
+	var copilotCopy status.PluginCopy
+	for _, c := range status.PluginCopies() {
+		if c.Harness == "copilot" {
+			copilotCopy = c
+		}
+	}
+	if copilotCopy.Path != root {
+		t.Fatalf("plugin copies hold no Copilot copy at %s", root)
+	}
+	// This test binary carries no version stamps for PluginCopies to read.
+	copilotCopy.Version, copilotCopy.Commit = "0.1.8", "bbb"
+	if got := updateHooks([]status.PluginCopy{copilotCopy}, oldHooks); !got.installed || got.failed {
+		t.Fatalf("update = %+v, want installed from the Copilot copy", got)
+	}
+	if !runsThisBinary(t, stable) {
+		t.Error("the stable executable does not carry the Copilot copy's build")
 	}
 }
 
