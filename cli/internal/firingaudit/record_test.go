@@ -37,6 +37,15 @@ func TestReachReportsWhatTheRowsLocatorsAllow(t *testing.T) {
 		t.Errorf("a row without locators = %q; want unavailable", got.Granularity)
 	}
 
+	// A Copilot CLI row carries Claude Code's locators and a Copilot transcript,
+	// which no Claude Code reader may parse.
+	copilotRow := ccRow(t, "d", "2026-09-20T01:00:00Z")
+	copilotRow.Harness = "copilot"
+	if got := copilotRow.Reach(); got.Granularity != transcript.JoinUnavailable ||
+		!strings.Contains(got.Reason, "no continuation lookup") {
+		t.Errorf("a Copilot row = %q (%s); want unavailable naming no lookup", got.Granularity, got.Reason)
+	}
+
 	// A Codex row reaches its turn. Its call identifier stays off the reach:
 	// a blocked call has no rollout entry, so nothing would read it.
 	codex := codexRow(t, "d", "2026-09-20T01:00:00Z")

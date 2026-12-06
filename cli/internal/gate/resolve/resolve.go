@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/steer-sh/steer-cli/internal/gate"
+	"github.com/steer-sh/steer-cli/internal/harness"
 	"github.com/steer-sh/steer-cli/internal/jsonl"
 )
 
@@ -534,6 +535,18 @@ const (
 	MissEmptyRound       = "empty-round"       // a ledger names this round but has no verdict bullet under it
 )
 
+// MissNoReader is stamped instead of a join's miss on a row whose harness writes no
+// transcript a harvest reads (harness.Capabilities.Transcripts), so nothing was
+// searched; `--reresolve` re-examines it once a harvest reads that harness.
+const MissNoReader = gate.LedgerMissNoReader
+
+// unharvested reports a row whose recorded harness Steer reads no transcripts of. A
+// row with no harness, or one the registry does not name, keeps the joins.
+func unharvested(row resolverRow) bool {
+	entry, ok := harness.Get(harness.ID(pyStr(row["harness"])))
+	return ok && !entry.Capabilities.Transcripts
+}
+
 var missRank = map[string]int{
 	MissNoLedger: 0, MissNoHeader: 1, MissNoRound: 1, MissNoSection: 2, MissEmptyRound: 3, MissPastBound: 3,
 	MissSubjectUnmatched: 4, MissRoundsUnmatched: 4, MissSubjectShared: 5, MissRoundShared: 5,
@@ -888,7 +901,13 @@ func (r *resolver) resolveAndWrite(rows []resolverRow, seenLines int, apply bool
 		if chains == nil {
 			chains = newChainIndex(rows)
 		}
-		cand, join, why := r.pickLedger(chains, i, denyTS, ledgers)
+		var cand *LedgerMsg
+		var join, why string
+		if unharvested(row) {
+			join, why = joinFor(row, denyTS), MissNoReader
+		} else {
+			cand, join, why = r.pickLedger(chains, i, denyTS, ledgers)
+		}
 		if cand == nil {
 			if r.now() < denyTS+r.spanFor(join) {
 				if popRecheck(row) {
@@ -899,7 +918,7 @@ func (r *resolver) resolveAndWrite(rows []resolverRow, seenLines int, apply bool
 				continue
 			}
 			// No ledger in reach is no evidence against a link: its transcript may be gone.
-			if why == MissNoLedger && restoreLink(row) {
+			if (why == MissNoLedger || why == MissNoReader) && restoreLink(row) {
 				r.say("  ts=%v deny=%d  link kept: no ledger left to judge it by", row["ts"], int64(denyTS))
 				continue
 			}

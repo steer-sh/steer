@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/steer-sh/steer-cli/internal/harness"
 )
 
 // markerHookContent blocks on a marker in whichever field the virtual edit
@@ -580,6 +582,47 @@ func TestRuntimeAuditCarriesTheJoins(t *testing.T) {
 	}
 	if ts, _ := rows[0]["timestamp"].(string); ts == "" {
 		t.Fatalf("audit row has no timestamp")
+	}
+}
+
+// The audit row's harness follows harness.Recorded: a Claude Code registration run
+// by Copilot CLI, whose hooks carry harness.CopilotHookEnv, records copilot, and
+// the variable names no other harness's work. The reply stays Claude Code's deny.
+func TestRuntimeRecordsCopilotForAClaudeHookCopilotRuns(t *testing.T) {
+	withProjectTempDir(t)
+	requirePython3(t)
+	installGuard(t, "marker-hook", markerHookContent)
+	payload := `{"tool_name":"Bash","tool_input":{"command":"echo FORBIDDEN"},"session_id":"s"}`
+
+	for i, c := range []struct {
+		marker string
+		args   []string
+		want   string
+	}{
+		{"", nil, "claude-code"},
+		{"1", nil, "copilot"},
+		{"1", []string{"--harness", "claude-code"}, "copilot"},
+		{"1", []string{"--harness", "codex"}, "codex"},
+		{"1", []string{"--harness", "copilot"}, "copilot"},
+	} {
+		t.Setenv(harness.CopilotHookEnv, c.marker)
+		out := runMasterWithArgs(t, payload, c.args...)
+		var reply struct {
+			HookSpecificOutput *struct {
+				PermissionDecision string `json:"permissionDecision"`
+			} `json:"hookSpecificOutput"`
+		}
+		if err := json.Unmarshal([]byte(out), &reply); err != nil || reply.HookSpecificOutput == nil ||
+			reply.HookSpecificOutput.PermissionDecision != "deny" {
+			t.Fatalf("marker %q args %v: reply %s is not a deny", c.marker, c.args, out)
+		}
+		rows := readAudit(t)
+		if len(rows) != i+1 {
+			t.Fatalf("marker %q args %v: %d audit rows, want %d", c.marker, c.args, len(rows), i+1)
+		}
+		if got, _ := rows[i]["harness"].(string); got != c.want {
+			t.Fatalf("marker %q args %v: harness %q, want %q", c.marker, c.args, got, c.want)
+		}
 	}
 }
 

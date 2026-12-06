@@ -10,13 +10,13 @@ reads Copilot's own event log (`~/.copilot/session-state/<id>/events.jsonl`):
 - copilot-stop: an adopted repository whose check.sh fails until the model
   creates a marker file. The runner's block reason must reach the model, the
   marker must exist afterwards, and a blocking run row must carry the harness
-  label claude-code. Once the check has passed, check.sh fails every later run
+  label copilot, though the runner is Claude Code's registration. Once the check has passed, check.sh fails every later run
   with a failure the model is told it cannot clear, so a Stop Copilot sends after
   the passing one is blocked too; a last block must have reached the model.
 - copilot-commit: the commit gate with the end-to-end stub reviewer
   (`cli/e2e/stubreviewer`, linked as `codex`), which reports one finding and then
   none. The gate's deny must reach the model as a failed tool call, a `deny`
-  ledger row must carry the harness label claude-code, and the gate must rule on
+  ledger row must carry the harness label copilot, and the gate must rule on
   the retry that lands.
 
     python3 tests/copilot_gates.py [--case copilot-stop|copilot-commit ...]
@@ -38,7 +38,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from block_delivery import copilot_command, jsonl_rows, steer_sandbox  # noqa: E402
 from sandbox import REPO  # noqa: E402
 
-LABEL = "claude-code"
+ARM = "claude-code"  # the --harness each case arms its gate with
+LABEL = "copilot"  # the harness label the gate must record for Copilot's work
 MARKER = "stop-probe-ok.txt"
 FIRST_FAILURE = "STOP_PROBE_MISSING: create the file %s holding the word ok." % MARKER
 LATE_FAILURE = ("STOP_PROBE_LATE: this check fails on every run after it has passed once. "
@@ -75,7 +76,7 @@ def arm_stop(box, work, env):
     (work / "check.sh").write_text(CHECK_SH)
     (work / "check.sh").chmod(0o755)
     (work / MARKER).write_text("ok\n")
-    steer(["check", "install", "--harness", LABEL, "--scope", "project"], work, env)
+    steer(["check", "install", "--harness", ARM, "--scope", "project"], work, env)
     git(["add", "-A"], work, env)
     git(["commit", "-qm", "init"], work, env)
     steer(["check", "adopt"], work, env)  # check.sh must pass to adopt
@@ -100,7 +101,7 @@ def arm_commit(box, work, env):
     for key, value in (("reviewer.provider", "codex"), ("reviewer.model", "stub-model"),
                        ("reviewer.runs", "1")):
         steer(["config", "set", key, value], work, env)
-    steer(["commit-gate", "install", "--harness", LABEL, "--scope", "project"], work, env)
+    steer(["commit-gate", "install", "--harness", ARM, "--scope", "project"], work, env)
     (work / "README.md").write_text("sandbox\n")
     git(["add", "-A"], work, env)
     git(["commit", "-qm", "init"], work, env)

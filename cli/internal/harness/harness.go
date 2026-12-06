@@ -215,16 +215,40 @@ func Optional(id ID) bool { return optional[id] }
 func Unlisted(id ID) bool { return optional[id] && !registry[id].Installed() }
 
 // projectHost maps a harness whose project scope is another harness's project
-// registration to that harness. Copilot CLI runs a repository's Claude Code hooks,
-// which invoke the master as Claude Code, so that work records as Claude Code's.
+// registration to that harness. Copilot CLI runs a repository's Claude Code hooks.
 var projectHost = map[ID]ID{Copilot: ClaudeCode}
 
 // BorrowsProject reports a harness whose project registration is another
-// harness's, so a project-scope reading of it says nothing about where its own
-// work is guarded.
+// harness's, so a project-scope reading of it reads the other harness's files.
 func BorrowsProject(id ID) bool {
 	_, ok := projectHost[id]
 	return ok
+}
+
+// ProjectRunners names the harnesses whose work a project registration of id
+// records: id itself, then each harness that borrows that registration.
+func ProjectRunners(id ID) []ID {
+	out := []ID{id}
+	for _, guest := range order {
+		if projectHost[guest] == id {
+			out = append(out, guest)
+		}
+	}
+	return out
+}
+
+// CopilotHookEnv is set by Copilot CLI in every hook process it starts, including
+// a repository's .claude/settings.json hooks, and not in the agent's shell commands.
+// The guard runtime reads the same name (STEER_COPILOT_HOOK_ENV).
+const CopilotHookEnv = "COPILOT_HOOK_DEPTH"
+
+// Recorded names the harness a hook invoked as id records its work under. A hook
+// registered for Claude Code that Copilot CLI runs records as Copilot.
+func Recorded(id ID) ID {
+	if id == ClaudeCode && os.Getenv(CopilotHookEnv) != "" {
+		return Copilot
+	}
+	return id
 }
 
 // All returns every registered harness in a stable order.

@@ -82,6 +82,10 @@ Read the linked architecture section before changing the corresponding boundary:
   Copilot CLI is optional too and has guards only: its project scope is Claude
   Code's `.claude/settings.json` and `CLAUDE.md` (`cli/internal/copilot/`), so a
   project write or status row for it must not add a second registration.
+  A hook invoked as Claude Code under Copilot's hook marker records `copilot`:
+  a new hook entry point that records a harness takes `harness.Recorded`, and the
+  runtime's `steer_harness` reads the same variable (pinned by
+  `TestRuntimeRecordsCopilotForAClaudeHookCopilotRuns`).
   Codex hook writers share `cli/internal/codex/hooks.go`'s `save`; every mutation
   must pass its scope so project writes refuse symlinked configuration paths.
   Pi bridge mutations share `cli/internal/pi/registrar.go`'s

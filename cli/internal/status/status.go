@@ -704,7 +704,7 @@ func collectPosture(cfg gate.Config, ev mine.EvidenceSet) Posture {
 			Timeout:    g.Timeout,
 			Trust:      TrustNotApplicable,
 			Command:    g.Command,
-		}, ledgerCorpus, observed.gate[claudeID]))
+		}, ledgerCorpus, observed.gateAt(harness.ClaudeCode, scope)))
 		cg := codex.CommitGateArming(scope, cwd)
 		p.CommitGate = append(p.CommitGate, withEvidence(ScopeArming{
 			Harness:    codexID,
@@ -878,6 +878,25 @@ func observedChannels(ev mine.EvidenceSet) channelEvidence {
 		}
 	}
 	return out
+}
+
+// gateAt is the newest review a registration of id at scope could have written: a
+// project registration also runs for each harness that borrows it
+// (harness.ProjectRunners), whose reviews record under that harness.
+func (c channelEvidence) gateAt(id harness.ID, scope string) float64 {
+	var newest float64
+	for _, runner := range scopeRunners(id, scope) {
+		newest = max(newest, c.gate[string(runner)])
+	}
+	return newest
+}
+
+// scopeRunners names the harnesses whose work a registration of id at scope records.
+func scopeRunners(id harness.ID, scope string) []harness.ID {
+	if scope == harness.ProjectScope {
+		return harness.ProjectRunners(id)
+	}
+	return []harness.ID{id}
 }
 
 // withEvidence adds the two readings a registration cannot give: whether the

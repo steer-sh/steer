@@ -5,17 +5,29 @@
 STEER_CLAUDE = "claude-code"
 STEER_CODEX = "codex"
 STEER_PI = "pi"
+STEER_COPILOT = "copilot"
+# Copilot CLI sets this in every hook it starts and not in the agent's shell;
+# Go's harness.CopilotHookEnv names the same variable.
+STEER_COPILOT_HOOK_ENV = "COPILOT_HOOK_DEPTH"
 
 
 def steer_harness():
-    """Read the harness from the command line. Claude Code is the default."""
+    """Read the harness from the command line. Claude Code is the default.
+
+    A Claude Code registration that Copilot CLI runs records as Copilot.
+    """
+    harness = STEER_CLAUDE
     argv = sys.argv[1:]
     for index, arg in enumerate(argv):
         if arg == "--harness" and index + 1 < len(argv):
-            return argv[index + 1]
+            harness = argv[index + 1]
+            break
         if arg.startswith("--harness="):
-            return arg.split("=", 1)[1]
-    return STEER_CLAUDE
+            harness = arg.split("=", 1)[1]
+            break
+    if harness == STEER_CLAUDE and os.environ.get(STEER_COPILOT_HOOK_ENV):
+        return STEER_COPILOT
+    return harness
 
 
 def steer_repo_root(cwd):

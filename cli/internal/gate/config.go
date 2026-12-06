@@ -104,6 +104,11 @@ const InstrumentSuffix = "go-findings-v6-shell"
 // blocked: from then on the agent owes that sequence's ledger.
 const PhaseChainEnd = "chain-end"
 
+// LedgerMissNoReader is the ledger_miss the resolver stamps on a row whose harness
+// writes no transcript a harvest reads: nothing was searched, so a reader grades it
+// as an outcome not read, never as a decision not found.
+const LedgerMissNoReader = "no-reader"
+
 // PhaseNitpick is the row of a reviewed round whose findings were all rated NITPICK:
 // the findings reach the agent, the commit proceeds and the sequence ends there.
 const PhaseNitpick = "nitpick"

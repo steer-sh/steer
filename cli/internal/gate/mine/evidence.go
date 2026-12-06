@@ -74,7 +74,10 @@ func ChainEvidence(ch Chain, now float64) Evidence {
 			continue
 		}
 		state := EvidenceMissed
-		if !truthy(row["backfilled"]) {
+		if str(row["ledger_miss"]) == gate.LedgerMissNoReader {
+			// No transcript of its harness was searched, so no decision was found missing.
+			state = EvidenceOverdue
+		} else if !truthy(row["backfilled"]) {
 			// The resolver has not closed this row. Only the grace window separates young
 			// from overdue.
 			state = EvidenceOverdue

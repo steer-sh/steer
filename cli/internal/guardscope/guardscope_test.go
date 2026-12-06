@@ -244,10 +244,10 @@ func TestCheckAcceptsARegisteredHarness(t *testing.T) {
 	}
 }
 
-// Copilot CLI runs a repository's Claude Code project hook, which records its work
-// as Claude Code's, so only Copilot's own global hook file guards Copilot's work,
-// whether or not Copilot is installed.
-func TestGuardedCountsCopilotByItsGlobalHookAlone(t *testing.T) {
+// Copilot CLI runs a repository's Claude Code project hook and records that work as
+// Copilot's, so where Copilot is installed the project hook guards it. Without
+// ~/.copilot only Copilot's own global hook file does, and the advice names it.
+func TestGuardedCountsCopilotByTheProjectHookWhereInstalled(t *testing.T) {
 	for _, installed := range []bool{false, true} {
 		home := isolate(t)
 		if installed {
@@ -265,13 +265,17 @@ func TestGuardedCountsCopilotByItsGlobalHookAlone(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := strings.Join(idStrings(guarded), ","); got != "claude-code" {
-			t.Fatalf("copilot installed %v, Claude Code project hook: guarded %s, want claude-code", installed, got)
+		want := map[bool]string{false: "claude-code", true: "claude-code,copilot"}[installed]
+		if got := strings.Join(idStrings(guarded), ","); got != want {
+			t.Fatalf("copilot installed %v, Claude Code project hook: guarded %s, want %s", installed, got, want)
 		}
 		err = Check("steer", false, []string{"copilot"}, false)
-		if err == nil || !strings.Contains(err.Error(), "--harness copilot --scope global`") ||
-			!strings.Contains(err.Error(), "registered in: claude-code") {
-			t.Fatalf("copilot installed %v: got %v", installed, err)
+		if installed && err != nil {
+			t.Fatalf("copilot installed: %v, want the project hook to count", err)
+		}
+		if !installed && (err == nil || !strings.Contains(err.Error(), "--harness copilot --scope global`") ||
+			!strings.Contains(err.Error(), "registered in: claude-code")) {
+			t.Fatalf("copilot absent: got %v", err)
 		}
 
 		if err := (copilot.Registrar{}).RegisterMaster(harness.GlobalScope); err != nil {

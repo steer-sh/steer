@@ -200,7 +200,18 @@ status gives Copilot no project rows where Claude Code is installed. Without
 Claude Code, Copilot keeps its project rules row, and its guard-runner row while
 the project registers no master, which offers the arming. A Claude Code project hook on an event
 Copilot emits runs under Copilot too, the commit gate's PreToolUse hook and the
-Stop check runner included, and records its work as Claude Code's. A second project hook under `.github/hooks`
+Stop check runner included, and records its work as Copilot's: Copilot sets
+`COPILOT_HOOK_DEPTH` in every hook it starts and not in the agent's shell, and a
+hook invoked as Claude Code under it records `copilot` (`harness.Recorded`, the
+runtime's `steer_harness`). The commit gate keeps Claude Code's payload and reply
+there and reads no author fields or ledger from Copilot's transcript; the ledger
+backstop names the missing reader at the Stop of the releasing turn, the resolver
+stamps such a row's miss `no-reader` (`gate.LedgerMissNoReader`), which
+`mine.ChainEvidence` grades as an outcome not read, and a firing or Stop block
+audit reads it unavailable. A Claude Code
+project row's observed reading in status counts Copilot's reviews and runs, and
+`guardscope.Guarded` counts that registration for Copilot where Copilot is
+installed. A second project hook under `.github/hooks`
 would run the master twice per call. Globally it reads neither `~/.claude` file,
 so Steer owns `~/.copilot/hooks/steer-guards.json` whole (its PreToolUse hook runs
 the master with `--harness copilot`) and writes rules to
@@ -505,9 +516,10 @@ agent loads.
 `internal/tier/` owns the current and legacy tier spellings.
 `internal/guardscope/` validates the harness scope of guard-tier records: evidence
 eligibility is distinct from installation reach, and a record must name harnesses
-with a registered master unless forced. Copilot CLI counts by its global hook file
-alone: the Claude Code project hook it runs records its work as Claude Code's
-(`harness.BorrowsProject`). A Codex master whose approval record is
+with a registered master unless forced. Copilot CLI counts by its global hook file,
+and by the Claude Code project hook it runs (`harness.BorrowsProject`) only where
+Copilot is installed: that hook records Copilot's work as Copilot's, but a machine
+without Copilot has no Copilot work for it to guard. A Codex master whose approval record is
 known to be absent counts as unregistered (`guardscope.RunnerUnapproved`): Codex
 runs no unapproved hook, while the guard's rule still reaches the agent as text. Instruction-tier registration binds a
 `rule_id` and requires `not_mechanizable`, explaining why a check or guard cannot

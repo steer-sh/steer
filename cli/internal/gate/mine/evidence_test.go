@@ -28,6 +28,11 @@ func TestChainEvidence(t *testing.T) {
 	missed := BuildChains([]gate.Row{row(2000, "deny"), closedMiss(2010)}, false)[0]
 	check(t, "a closed miss is missed however young", ChainEvidence(missed, 2001), EvidenceMissed)
 
+	unread := closedMiss(2010)
+	unread["ledger_miss"] = gate.LedgerMissNoReader
+	noReader := BuildChains([]gate.Row{row(2000, "deny"), unread}, false)[0]
+	check(t, "a miss with no transcript reader is an outcome not read", ChainEvidence(noReader, 9_000_000), EvidenceOverdue)
+
 	capRow := row(3010, "cap")
 	capRow["finding_slots"] = 0
 	empty := BuildChains([]gate.Row{row(3000, "deny"), capRow}, false)[0]

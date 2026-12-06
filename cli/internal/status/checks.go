@@ -208,8 +208,9 @@ func CheckRunOf(latest, refused *checks.OracleRun) *CheckRun {
 }
 
 // runnerArming reads the Stop runner's registration in each harness and scope.
-// Observed is the newest run that harness's own runner recorded here, so a
-// manual run and another harness's run leave it alone.
+// Observed is the newest run that registration recorded here, its own harness's
+// or, at project scope, a harness's that borrows it; a manual run and another
+// harness's run leave it alone.
 func runnerArming(root string, observed map[string]time.Time) []ScopeArming {
 	out := []ScopeArming{}
 	for _, target := range checkscope.Harnesses {
@@ -218,7 +219,13 @@ func runnerArming(root string, observed map[string]time.Time) []ScopeArming {
 			if err != nil {
 				a = checkscope.Arming{}
 			}
-			if harness.Unlisted(target) && !a.Registered && observed[string(target)].IsZero() {
+			var seen time.Time
+			for _, runner := range scopeRunners(target, scope) {
+				if t := observed[string(runner)]; t.After(seen) {
+					seen = t
+				}
+			}
+			if harness.Unlisted(target) && !a.Registered && seen.IsZero() {
 				continue
 			}
 			row := ScopeArming{
@@ -230,7 +237,7 @@ func runnerArming(root string, observed map[string]time.Time) []ScopeArming {
 				Trust:      runnerApprovalTrust(target, scope, root, a),
 				Command:    a.Command,
 			}
-			out = append(out, withEvidence(row, checkCorpus, checkTimeUnix(observed[string(target)])))
+			out = append(out, withEvidence(row, checkCorpus, checkTimeUnix(seen)))
 		}
 	}
 	return out

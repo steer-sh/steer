@@ -3,6 +3,7 @@ package harness
 import (
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 )
 
@@ -151,5 +152,32 @@ func TestHarnessCapabilities(t *testing.T) {
 	if !codex.Capabilities.TrustReview || !pi.Capabilities.TrustReview ||
 		claude.Capabilities.TrustReview {
 		t.Error("trust review is the posture of every harness but Claude Code")
+	}
+}
+
+// TestRecordedNamesCopilotForAClaudeHookItRuns pins the one rule every hook entry
+// point records a harness by: Copilot CLI's hook marker turns a Claude Code
+// invocation into Copilot's work and leaves every other harness alone.
+func TestRecordedNamesCopilotForAClaudeHookItRuns(t *testing.T) {
+	t.Setenv(CopilotHookEnv, "")
+	if got := Recorded(ClaudeCode); got != ClaudeCode {
+		t.Fatalf("Recorded(claude-code) without the marker = %q", got)
+	}
+	t.Setenv(CopilotHookEnv, "1")
+	for in, want := range map[ID]ID{ClaudeCode: Copilot, Codex: Codex, Pi: Pi, Copilot: Copilot} {
+		if got := Recorded(in); got != want {
+			t.Errorf("Recorded(%s) with the marker = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// TestProjectRunnersNameTheBorrowers pins that a Claude Code project registration
+// also records Copilot CLI's work, and that no other harness's does.
+func TestProjectRunnersNameTheBorrowers(t *testing.T) {
+	want := map[ID][]ID{ClaudeCode: {ClaudeCode, Copilot}, Codex: {Codex}, Pi: {Pi}, Copilot: {Copilot}}
+	for id, runners := range want {
+		if got := ProjectRunners(id); !slices.Equal(got, runners) {
+			t.Fatalf("ProjectRunners(%s) = %v, want %v", id, got, runners)
+		}
 	}
 }

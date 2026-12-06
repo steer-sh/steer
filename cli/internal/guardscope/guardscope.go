@@ -62,10 +62,10 @@ func HookRegistrars(onlyInstalled bool) ([]harness.Registrar, error) {
 func IsGuardTier(value string) bool { return tier.IsGuard(value) }
 
 // Guarded names every hook-registering harness whose configuration invokes the
-// master guard hook as that harness, at either scope. A guard registered at one
-// scope runs, so either answer counts. A harness that borrows another's project
-// registration counts by its global one alone: the borrowed hook records its work
-// under the other harness.
+// master guard hook, at either scope. A guard registered at one scope runs, so
+// either answer counts. A harness that borrows another's project registration
+// counts by it only where it is installed: the borrowed hook records its work under
+// its own name (harness.Recorded), but the registration is not its own evidence.
 func Guarded() ([]harness.ID, error) {
 	var out []harness.ID
 	for _, entry := range harness.All() {
@@ -77,7 +77,7 @@ func Guarded() ([]harness.ID, error) {
 			return nil, err
 		}
 		for _, scope := range []string{harness.ProjectScope, harness.GlobalScope} {
-			if scope == harness.ProjectScope && harness.BorrowsProject(entry.ID) {
+			if scope == harness.ProjectScope && harness.BorrowsProject(entry.ID) && !entry.Installed() {
 				continue
 			}
 			registered, err := registrar.MasterRegistered(scope)
@@ -164,8 +164,9 @@ func Check(tier string, scopeAll bool, scopeHarness []string, force bool) error 
 	}
 	if len(missing) > 0 {
 		register := "steer register --harness " + string(missing[0])
-		// Its project registration is another harness's, so only a global one helps.
-		if harness.BorrowsProject(harness.ID(missing[0])) {
+		// Its project registration is another harness's and counts only once the
+		// harness is installed, which a global registration makes it.
+		if entry, ok := harness.Get(harness.ID(missing[0])); ok && harness.BorrowsProject(entry.ID) && !entry.Installed() {
 			register += " --scope global"
 		}
 		return fmt.Errorf("--scope-harness names %s, where this guard does not run: "+

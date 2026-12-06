@@ -68,7 +68,7 @@ func TestCheckCaseReachNamesWhatIsMissing(t *testing.T) {
 	gone := readableCase(t, "codex", "turn_id")
 	gone.Run.Locators["transcript_path"] = filepath.Join(t.TempDir(), "absent.jsonl")
 	unknown := readableCase(t, "codex", "turn_id")
-	unknown.Run.Harness = "other"
+	unknown.Run.Harness = "copilot"
 	for name, tc := range map[string]struct {
 		c    CheckCase
 		want string

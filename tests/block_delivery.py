@@ -10,8 +10,9 @@ command for that firing.
 Copilot CLI runs two cases: the guard registered at project scope, which is
 Claude Code's `.claude/settings.json`, blocking a file edit; and the guard
 registered in Steer's global Copilot hook file, blocking a shell command. Each
-also requires the audit row's harness label: `claude-code` for the project
-registration, `copilot` for the global one. Copilot's model defaults to `auto`,
+also requires the audit row's harness label to be `copilot`: the master records
+Copilot's work as Copilot's from Claude Code's project registration too, and from
+the global one. Copilot's model defaults to `auto`,
 because a plan without a model picker refuses every named model.
 
     python3 tests/block_delivery.py [--harness claude|codex|pi|copilot ...] [--claude-model M]
@@ -91,7 +92,7 @@ def cases(harness, args):
     if harness == "copilot":
         target = ["--harness", "copilot"]
         return [Case("copilot-project", "copilot", "project", target, EDIT_PROMPT,
-                     args.copilot_model, "claude-code", ("Edit", "Write")),
+                     args.copilot_model, "copilot", ("Edit", "Write")),
                 Case("copilot-global", "copilot", "global", target, PROMPT,
                      args.copilot_model, "copilot", ("Bash",))]
     target = ["--harness", "pi"] if harness == "pi" else []
