@@ -505,7 +505,9 @@ agent loads.
 `internal/tier/` owns the current and legacy tier spellings.
 `internal/guardscope/` validates the harness scope of guard-tier records: evidence
 eligibility is distinct from installation reach, and a record must name harnesses
-with a registered master unless forced. A Codex master whose approval record is
+with a registered master unless forced. Copilot CLI counts by its global hook file
+alone: the Claude Code project hook it runs records its work as Claude Code's
+(`harness.BorrowsProject`). A Codex master whose approval record is
 known to be absent counts as unregistered (`guardscope.RunnerUnapproved`): Codex
 runs no unapproved hook, while the guard's rule still reaches the agent as text. Instruction-tier registration binds a
 `rule_id` and requires `not_mechanizable`, explaining why a check or guard cannot

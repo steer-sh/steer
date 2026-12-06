@@ -12,8 +12,10 @@ import (
 
 	"github.com/steer-sh/steer-cli/internal/claude"
 	"github.com/steer-sh/steer-cli/internal/codex"
+	"github.com/steer-sh/steer-cli/internal/copilot"
 	"github.com/steer-sh/steer-cli/internal/harness"
 	"github.com/steer-sh/steer-cli/internal/pi"
+	"github.com/steer-sh/steer-cli/internal/testhome"
 )
 
 // isolate points every harness at fresh directories and clears the session
@@ -22,13 +24,13 @@ import (
 func isolate(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testhome.Set(t, home)
 	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
 	t.Setenv("STEER_HARNESS", "")
 	t.Setenv("CLAUDECODE", "")
 	t.Setenv("CODEX_SESSION_ID", "")
 	t.Setenv("PI_CODING_AGENT", "")
+	t.Setenv("COPILOT_AGENT_SESSION_ID", "")
 	// Project scope resolves against the working directory, so a suite run from a
 	// repository carrying its own guard would read that registration.
 	t.Chdir(t.TempDir())
@@ -245,5 +247,47 @@ func TestCheckAcceptsARegisteredHarness(t *testing.T) {
 	}
 	if err := Check("steer", false, []string{"claude-code", "codex"}, false); err == nil {
 		t.Fatal("half-covered scope: want a refusal")
+	}
+}
+
+// Copilot CLI runs a repository's Claude Code project hook, which records its work
+// as Claude Code's, so only Copilot's own global hook file guards Copilot's work,
+// whether or not Copilot is installed.
+func TestGuardedCountsCopilotByItsGlobalHookAlone(t *testing.T) {
+	for _, installed := range []bool{false, true} {
+		home := isolate(t)
+		if installed {
+			if err := os.MkdirAll(filepath.Join(home, ".copilot"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.MkdirAll(".git", 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := (claude.Registrar{}).RegisterMaster(harness.ProjectScope); err != nil {
+			t.Fatalf("register project master: %v", err)
+		}
+		guarded, err := Guarded()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(idStrings(guarded), ","); got != "claude-code" {
+			t.Fatalf("copilot installed %v, Claude Code project hook: guarded %s, want claude-code", installed, got)
+		}
+		err = Check("steer", false, []string{"copilot"}, false)
+		if err == nil || !strings.Contains(err.Error(), "--harness copilot --scope global`") ||
+			!strings.Contains(err.Error(), "registered in: claude-code") {
+			t.Fatalf("copilot installed %v: got %v", installed, err)
+		}
+
+		if err := (copilot.Registrar{}).RegisterMaster(harness.GlobalScope); err != nil {
+			t.Fatalf("register copilot global master: %v", err)
+		}
+		if guarded, err = Guarded(); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(idStrings(guarded), ","); got != "claude-code,copilot" {
+			t.Fatalf("copilot installed %v, global hook: guarded %s", installed, got)
+		}
 	}
 }

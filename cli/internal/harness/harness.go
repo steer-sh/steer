@@ -214,6 +214,19 @@ func Optional(id ID) bool { return optional[id] }
 // evidence names it: an optional harness whose configuration directory is absent.
 func Unlisted(id ID) bool { return optional[id] && !registry[id].Installed() }
 
+// projectHost maps a harness whose project scope is another harness's project
+// registration to that harness. Copilot CLI runs a repository's Claude Code hooks,
+// which invoke the master as Claude Code, so that work records as Claude Code's.
+var projectHost = map[ID]ID{Copilot: ClaudeCode}
+
+// BorrowsProject reports a harness whose project registration is another
+// harness's, so a project-scope reading of it says nothing about where its own
+// work is guarded.
+func BorrowsProject(id ID) bool {
+	_, ok := projectHost[id]
+	return ok
+}
+
 // All returns every registered harness in a stable order.
 func All() []Harness {
 	out := make([]Harness, 0, len(order))
