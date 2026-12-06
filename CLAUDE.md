@@ -470,9 +470,10 @@ release's `--update-from <tag>` runs the README's `## Update` commands in it. It
 release; `--uninstall readme|plugin-first|steer-first` then arms the global gate, check runner and
 status line and removes them through the README's `## Uninstall` lines, after removing
 the plugin, or before removing it, which is the only test of what `claude plugin uninstall`,
-`codex plugin remove` and `pi remove` write. Guard and rules removal is covered in `cli/e2e/` alone.
+`codex plugin remove`, `pi remove` and `copilot plugin uninstall` write. Guard and rules removal is covered in `cli/e2e/` alone.
 Pi takes no `file://` source, so a `--local` Pi run serves the staged checkout from a
-`git daemon` in the container. `--readme <file>` reads the commands from another file,
+`git daemon` in the container; Copilot CLI loads a `--local` copy in place from the
+staged checkout and disables rather than removes it. `--readme <file>` reads the commands from another file,
 which tries a harness's block before the README carries it.
 
 For routing changes, `tests/routing_scenarios.py --model <model>` runs the
