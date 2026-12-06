@@ -495,6 +495,7 @@ func TestAGlobalHarnessWithNoSteerRegistrationIsNotDetached(t *testing.T) {
 // as well as each registered one, and none other while one holds nothing. An
 // unarmed Pi that reads detached holds nothing either.
 func TestARepairReachesEveryDriftedRulesSection(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	g := claude.GlobalScope
 	masters := []MasterRuntime{{Harness: "claude-code", Scope: g, State: MasterStale, Path: "/m", Installed: true},
 		{Harness: "codex", Scope: g, State: MasterNotRegistered, Installed: true},
