@@ -24,6 +24,7 @@ CLI a GitHub token (COPILOT_GITHUB_TOKEN, or `gh auth login`).
 
 import argparse
 import collections
+import contextlib
 import json
 import os
 import re
@@ -180,6 +181,14 @@ def audit_labels(store):
             for row in jsonl_rows(store, "steer-audit.jsonl") if row.get("hook_name") == HOOK]
 
 
+def copilot_command(prompt, model):
+    """A headless Copilot CLI run of prompt that may use every tool."""
+    # --trust-folder trusts the working directory for this run only; Copilot
+    # runs no repository hook in an untrusted folder.
+    return ["copilot", "-p", prompt, "--model", model, "--allow-all-tools",
+            "--trust-folder", "--no-ask-user", "--no-auto-update"]
+
+
 def agent_command(case, box):
     """The headless agent command for case and the reader of its recorded tool results."""
     if case.harness == "claude":
@@ -189,29 +198,40 @@ def agent_command(case, box):
         # --approve trusts the project for this run, as /trust would.
         return ["pi", "-p", "--approve", "--model", case.model, "--no-skills", case.prompt], pi_results
     if case.harness == "copilot":
-        # --trust-folder trusts the working directory for this run only; Copilot
-        # runs no repository hook in an untrusted folder.
-        return (["copilot", "-p", case.prompt, "--model", case.model, "--allow-all-tools",
-                 "--trust-folder", "--no-ask-user", "--no-auto-update"], copilot_results)
+        return copilot_command(case.prompt, case.model), copilot_results
     # The sandbox wrote its only hook itself, and codex exec runs no
     # project hook without persisted trust.
     return (["codex", "exec", "--model", case.model, "--sandbox", "workspace-write",
              "--dangerously-bypass-hook-trust", case.prompt], codex_results)
 
 
-def run(case, args):
-    name = case.name
-    root = Path(tempfile.mkdtemp(prefix="steer-delivery-"))
+@contextlib.contextmanager
+def steer_sandbox(name, harness, keep):
+    """A Sandbox for one harness with this checkout's steer first on PATH; yields the
+    box, its environment and its empty work directory, and removes the sandbox
+    afterwards unless keep."""
+    root = Path(tempfile.mkdtemp(prefix="steer-%s-" % name))
     try:
-        box = Sandbox(root, codex=case.harness == "codex", pi=case.harness == "pi",
-                      copilot=case.harness == "copilot")
+        box = Sandbox(root, codex=harness == "codex", pi=harness == "pi",
+                      copilot=harness == "copilot")
         bin_dir = box.root / "bin"
         bin_dir.mkdir()
         build_steer(bin_dir)
-        env = box.env(claude=case.harness == "claude")
+        env = box.env(claude=harness == "claude")
         env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
         work = box.root / "work"
         work.mkdir()
+        yield box, env, work
+    finally:
+        if keep:
+            print("kept %s: %s" % (name, root), file=sys.stderr)
+        else:
+            shutil.rmtree(root, ignore_errors=True)
+
+
+def run(case, args):
+    name = case.name
+    with steer_sandbox(name, case.harness, args.keep) as (box, env, work):
         store = install_guard(box, work, env, case)
 
         cmd, reader = agent_command(case, box)
@@ -246,11 +266,6 @@ def run(case, args):
         if case.prompt == EDIT_PROMPT and (work / PROBE_FILE).read_text() != "hello\n":
             failures.append("%s: %s changed despite the block" % (name, PROBE_FILE))
         return failures
-    finally:
-        if args.keep:
-            print("kept %s: %s" % (name, root), file=sys.stderr)
-        else:
-            shutil.rmtree(root, ignore_errors=True)
 
 
 def main():
