@@ -137,7 +137,6 @@ func TestACopilotOnlyProjectReadsOneRunner(t *testing.T) {
 	root := projectDir(t)
 	home := t.TempDir()
 	testhome.Set(t, home)
-	t.Setenv("COPILOT_AGENT_SESSION_ID", "")
 	t.Setenv("CODEX_HOME", filepath.Join(home, "no-codex"))
 	t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(home, "no-pi"))
 	if err := os.MkdirAll(filepath.Join(home, ".copilot"), 0o755); err != nil {

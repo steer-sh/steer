@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/steer-sh/steer-cli/internal/harness"
+	"github.com/steer-sh/steer-cli/internal/testhome"
 )
 
 // isolatedHome points every harness at a fresh directory and clears the session
@@ -13,13 +14,7 @@ import (
 func isolatedHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
-	t.Setenv("STEER_HARNESS", "")
-	t.Setenv("CLAUDECODE", "")
-	t.Setenv("CODEX_SESSION_ID", "")
-	t.Setenv("PI_CODING_AGENT", "")
+	testhome.Set(t, home)
 	harnessFlag, allHarnesses = "", false
 	t.Cleanup(func() { harnessFlag, allHarnesses = "", false })
 	return home

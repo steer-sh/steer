@@ -19,6 +19,7 @@ import (
 	"github.com/steer-sh/steer-cli/internal/gate/mine"
 	"github.com/steer-sh/steer-cli/internal/mods"
 	"github.com/steer-sh/steer-cli/internal/pi"
+	"github.com/steer-sh/steer-cli/internal/testhome"
 )
 
 // isolate points both homes at a temp dir so the audit-log count
@@ -26,10 +27,7 @@ import (
 func isolate(t *testing.T) {
 	t.Helper()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	// os.UserHomeDir reads USERPROFILE on Windows, which is a shipped binary target.
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
+	testhome.Set(t, home)
 	t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(home, ".pi", "agent"))
 	// Project harness files resolve at the working directory's repository root,
 	// which for a package test is this checkout and its real registrations.

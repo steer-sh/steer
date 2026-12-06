@@ -25,12 +25,6 @@ func isolate(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	testhome.Set(t, home)
-	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
-	t.Setenv("STEER_HARNESS", "")
-	t.Setenv("CLAUDECODE", "")
-	t.Setenv("CODEX_SESSION_ID", "")
-	t.Setenv("PI_CODING_AGENT", "")
-	t.Setenv("COPILOT_AGENT_SESSION_ID", "")
 	// Project scope resolves against the working directory, so a suite run from a
 	// repository carrying its own guard would read that registration.
 	t.Chdir(t.TempDir())

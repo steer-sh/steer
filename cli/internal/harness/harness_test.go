@@ -38,9 +38,9 @@ func TestParseAcceptsAliasAndRejectsUnknown(t *testing.T) {
 
 func TestDetectReadsTheSessionMarker(t *testing.T) {
 	t.Setenv("STEER_HARNESS", "")
-	t.Setenv("CLAUDECODE", "")
-	t.Setenv("CODEX_SESSION_ID", "")
-	t.Setenv("PI_CODING_AGENT", "")
+	for _, h := range All() {
+		t.Setenv(h.DetectEnv, "")
+	}
 	if got := Detect(); got != Unknown {
 		t.Errorf("Detect with no marker = %q; want Unknown", got)
 	}
