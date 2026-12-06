@@ -13,6 +13,7 @@ import (
 	"github.com/steer-sh/steer-cli/internal/checkscope"
 	"github.com/steer-sh/steer-cli/internal/claude"
 	codexhooks "github.com/steer-sh/steer-cli/internal/codex"
+	"github.com/steer-sh/steer-cli/internal/copilot"
 	"github.com/steer-sh/steer-cli/internal/harness"
 	pihooks "github.com/steer-sh/steer-cli/internal/pi"
 	"github.com/steer-sh/steer-cli/internal/steerbin"
@@ -60,7 +61,7 @@ func TestCheckInstallArmsRootStopInBothHarnesses(t *testing.T) {
 		if !a.Registered || a.Timeout != checks.RegisteredHookTimeout() {
 			t.Fatalf("%s arming = %+v, want registered with timeout %d", target, a, checks.RegisteredHookTimeout())
 		}
-		if !strings.HasSuffix(a.Command, "check hook --harness "+string(target)) ||
+		if !strings.HasSuffix(a.Command, " "+registeredRunnerArgs(target)) ||
 			steerbin.Resolve(a.Command) != steerbin.Resolvable {
 			t.Fatalf("%s command = %q, want a resolvable stable-path check hook", target, a.Command)
 		}
@@ -174,6 +175,9 @@ func TestBinInstallRelinksTheCheckRunner(t *testing.T) {
 	if _, err := pihooks.RegisterCheckRunner(claude.GlobalScope, "", "steer check hook --harness pi", 330); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := copilot.RegisterCheckRunner(claude.GlobalScope, "steer "+copilot.RunnerArgs, 330); err != nil {
+		t.Fatal(err)
+	}
 	path, err := steerbin.Ensure()
 	if err != nil {
 		t.Fatal(err)
@@ -191,7 +195,7 @@ func TestBinInstallRelinksTheCheckRunner(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := steerbin.Quote(path) + " check hook --harness " + string(target)
+		want := steerbin.Quote(path) + " " + registeredRunnerArgs(target)
 		if a.Command != want || a.Timeout != 330 {
 			t.Fatalf("%s runner = %q timeout %d, want %q timeout 330", target, a.Command, a.Timeout, want)
 		}

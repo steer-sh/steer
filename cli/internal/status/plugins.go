@@ -467,7 +467,7 @@ func globallyRegistered(id harness.ID) bool {
 		registered, err := (pi.Registrar{}).MasterRegistered(g)
 		return err == nil && registered
 	case harness.Copilot:
-		if copilot.CommitGateArming(g).Registered {
+		if copilot.CommitGateArming(g).Registered || copilot.CheckRunnerArming(g).Registered {
 			return true
 		}
 		registered, err := (copilot.Registrar{}).MasterRegistered(g)

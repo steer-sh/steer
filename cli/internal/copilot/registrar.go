@@ -35,7 +35,7 @@ func isProject(scope string) bool {
 func globalDir() (string, error) { return entry().ConfigDir(harness.GlobalScope, "") }
 
 // guardsFile is the global hook file that runs the guard master.
-var guardsFile = ownedFile{name: GuardsFileName, matcher: MasterMatcher, runs: runsMaster, owns: ownCommand}
+var guardsFile = ownedFile{name: GuardsFileName, event: preToolUse, matcher: MasterMatcher, runs: runsMaster, owns: ownCommand}
 
 // GuardsPath names the global hook file holding the master registration.
 func GuardsPath() (string, error) { return guardsFile.path() }

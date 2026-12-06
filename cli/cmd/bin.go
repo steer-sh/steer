@@ -331,28 +331,39 @@ func relinkCopilotMaster(r *installReport, scope string) (int, error) {
 		copilot.MasterCommand)
 }
 
-// relinkCopilotGate repoints the global gate file Steer owns for Copilot CLI,
-// keeping its timeout. Project scope is Claude Code's.
-func relinkCopilotGate(r *installReport, scope, path string) (int, error) {
+// relinkCopilot repoints the global gate and Stop runner files Steer owns for
+// Copilot CLI, keeping each timeout. Project scope is Claude Code's.
+func relinkCopilot(r *installReport, scope, path string) (int, error) {
 	if scope != claude.GlobalScope {
 		return 0, nil
 	}
-	gate := copilot.CommitGateArming(scope)
-	next, ok := relinked(gate.Registered, gate.Command, path)
-	if !ok {
-		return 0, nil
+	rewritten := 0
+	for _, channel := range []struct {
+		name     string
+		arming   copilot.Arming
+		register func(string, string, int) (string, error)
+	}{
+		{"commit gate", copilot.CommitGateArming(scope), copilot.RegisterCommitGate},
+		{"check runner", copilot.CheckRunnerArming(scope), copilot.RegisterCheckRunner},
+	} {
+		a := channel.arming
+		next, ok := relinked(a.Registered, a.Command, path)
+		if !ok {
+			continue
+		}
+		// A file holding a hook of the user's is never rewritten.
+		if !a.Owned {
+			r.action(fmt.Sprintf("copilot, %s scope: %s holds hooks Steer did not write, so its %s "+
+				"still runs %s; move the other hooks out and run: steer bin install", scope, a.Path, channel.name, a.Command))
+			continue
+		}
+		if _, err := channel.register(scope, next, a.Timeout); err != nil {
+			return rewritten, err
+		}
+		reportRelink(r, string(harness.Copilot), scope, channel.name, next)
+		rewritten++
 	}
-	// A file holding a hook of the user's is never rewritten.
-	if !gate.Owned {
-		r.action(fmt.Sprintf("copilot, %s scope: %s holds hooks Steer did not write, so its commit gate "+
-			"still runs %s; move the other hooks out and run: steer bin install", scope, gate.Path, gate.Command))
-		return 0, nil
-	}
-	if _, err := copilot.RegisterCommitGate(scope, next, gate.Timeout); err != nil {
-		return 0, err
-	}
-	reportRelink(r, string(harness.Copilot), scope, "commit gate", next)
-	return 1, nil
+	return rewritten, nil
 }
 
 // relinkMaster re-registers a harness's guard master whose registered command is
@@ -494,7 +505,7 @@ func repointRegistrations(r *installReport, path string) (int, error) {
 			return rewritten, err
 		}
 		rewritten += n
-		n, err = relinkCopilotGate(r, scope, path)
+		n, err = relinkCopilot(r, scope, path)
 		if err != nil {
 			return rewritten, err
 		}

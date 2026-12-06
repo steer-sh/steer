@@ -372,7 +372,8 @@ candidate's `undecided_chains`.
   whether THIS machine authorized its `check.sh` to run at the end of a turn.
   Registration, authorization and observed execution are three separate readings,
   and a clone carries none of the second. `runner[]` is the Stop runner's
-  registration in the same shape as a `posture` row, one per harness per scope;
+  registration in the same shape as a `posture` row, one per harness per scope
+  (Copilot CLI has a global row alone, its project runner being Claude Code's);
   its `observed` is the newest run that harness's runner recorded, and its
   `trust` reads as on the `commit_gate` rows. `checks[]` is one row per declaration:
   `id`, `kind` (`script` or the retired `go-test`), `binding`

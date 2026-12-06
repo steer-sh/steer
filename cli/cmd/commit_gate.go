@@ -178,11 +178,19 @@ Copilot also runs that project registration.`,
 // gate is registered.
 var commitGateUnlessProject bool
 
-// projectGateRuns reports whether Claude Code's project settings at the payload's
-// directory register the commit gate on Bash with a steer command that resolves here, so
-// it reviews this call itself. A committed registration can name another
-// machine's executable.
+// claudeGateArgs is the command line Claude Code's commit gate passes steer.
+const claudeGateArgs = "commit-gate review"
+
+// projectGateRuns reports whether the payload's directory registers Claude Code's
+// project commit gate, which Copilot CLI runs for this call too.
 func projectGateRuns(payload []byte) bool {
+	return projectChannelRuns(payload, "PreToolUse", claude.CommitGateMatcher, claudeGateArgs, 0)
+}
+
+// projectChannelRuns reports whether Claude Code's project settings at the
+// payload's directory register a channel that answers this payload itself
+// (claude.ProjectChannelRuns).
+func projectChannelRuns(payload []byte, event, matcher, args string, minTimeout int) bool {
 	var p struct {
 		CWD string `json:"cwd"`
 	}
@@ -191,9 +199,7 @@ func projectGateRuns(payload []byte) bool {
 			return false
 		}
 	}
-	arming := claude.CommitGateHookArmed(claude.ProjectScope)
-	return arming.Effective() && steerbin.IsSteerCommand(arming.Command) &&
-		steerbin.Resolve(arming.Command) == steerbin.Resolvable
+	return claude.ProjectChannelRuns(event, matcher, args, minTimeout)
 }
 
 // commitGatePreCommitCmd answers the git pre-commit hook an earlier Steer installed,
@@ -355,16 +361,13 @@ func truncateDetail(text string, n int) string {
 // gateHarnesses are the harnesses Steer can arm the commit gate in.
 var gateHarnesses = []harness.ID{harness.ClaudeCode, harness.Codex, harness.Pi, harness.Copilot}
 
-// gateHarness parses a --harness value for the commit gate at scope. Copilot CLI
-// runs a repository's Claude Code hooks, so its project gate is Claude Code's
-// registration, and a second one would review each commit twice.
+// gateHarness parses a --harness value for the commit gate at scope.
 func gateHarness(name, scope string) (harness.ID, error) {
 	target, err := harnessAmong(name, gateHarnesses, "the commit gate supports")
-	if err == nil && target == harness.Copilot && scope == harness.ProjectScope {
-		fmt.Println("Copilot CLI runs this repository's Claude Code hooks, so its project commit gate is Claude Code's registration.")
-		return harness.ClaudeCode, nil
+	if err != nil {
+		return target, err
 	}
-	return target, err
+	return projectRegistrant(target, scope, "commit gate"), nil
 }
 
 var commitGateInstallCmd = &cobra.Command{
@@ -533,7 +536,7 @@ func buildCommitGatePreCommitScript() string {
 }
 
 func commitGateCommand() string {
-	return steerHookCommand("commit-gate review")
+	return steerHookCommand(claudeGateArgs)
 }
 
 func commitGateCodexCommand() string {

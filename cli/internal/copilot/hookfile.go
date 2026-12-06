@@ -10,9 +10,12 @@ import (
 	"github.com/steer-sh/steer-cli/internal/atomicfile"
 )
 
-// preToolUse is the Claude Code event name. Under it Copilot CLI sends Claude
-// Code's payload and honours Claude Code's reply.
-const preToolUse = "PreToolUse"
+// preToolUse and stop are Claude Code event names. Under them Copilot CLI sends
+// Claude Code's payload and honours Claude Code's reply.
+const (
+	preToolUse = "PreToolUse"
+	stop       = "Stop"
+)
 
 // commandHook is a hook as Steer reads it back.
 type commandHook struct {
@@ -39,13 +42,15 @@ type writtenFile struct {
 	Hooks   map[string][]writtenHook `json:"hooks"`
 }
 
-// ownedFile is one global hook file Steer owns whole: a single PreToolUse hook
+// ownedFile is one global hook file Steer owns whole: a single hook on one event
 // running a command Steer writes, and nothing else. Steer replaces, rewrites or
 // deletes it only while it holds exactly that.
 type ownedFile struct {
 	// name is the file's name in Copilot CLI's global hooks directory.
 	name string
-	// matcher is the tool-name pattern the hook carries.
+	// event is the Claude Code event the hook answers.
+	event string
+	// matcher is the tool-name pattern the hook carries; "" writes none.
 	matcher string
 	// timed marks a hook that carries timeoutSec.
 	timed bool
@@ -87,7 +92,7 @@ func (f ownedFile) registered() (hook commandHook, timeout int, ok bool, err err
 	if err := json.Unmarshal(data, &file); err != nil {
 		return commandHook{}, 0, false, fmt.Errorf("%s: %w", path, err)
 	}
-	for i, h := range file.Hooks[preToolUse] {
+	for i, h := range file.Hooks[f.event] {
 		if f.runs(h.Bash) {
 			// A timeout of another type reads as none, as Copilot's default applies.
 			var timed struct {
@@ -95,8 +100,8 @@ func (f ownedFile) registered() (hook commandHook, timeout int, ok bool, err err
 					TimeoutSec int `json:"timeoutSec"`
 				} `json:"hooks"`
 			}
-			if json.Unmarshal(data, &timed) == nil && i < len(timed.Hooks[preToolUse]) {
-				timeout = timed.Hooks[preToolUse][i].TimeoutSec
+			if json.Unmarshal(data, &timed) == nil && i < len(timed.Hooks[f.event]) {
+				timeout = timed.Hooks[f.event][i].TimeoutSec
 			}
 			return h, timeout, true, nil
 		}
@@ -135,13 +140,17 @@ func (f ownedFile) sole() (bool, error) {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return false, nil
 	}
-	hooks := raw.Hooks[preToolUse]
+	hooks := raw.Hooks[f.event]
 	if len(raw.Hooks) != 1 || len(hooks) != 1 {
 		return false, nil
 	}
 	for key := range hooks[0] {
 		switch key {
-		case "type", "bash", "matcher":
+		case "type", "bash":
+		case "matcher":
+			if f.matcher == "" {
+				return false, nil
+			}
 		case "timeoutSec":
 			if !f.timed {
 				return false, nil
@@ -184,7 +193,7 @@ func (f ownedFile) content(command string, timeout int) ([]byte, error) {
 		timeout = 0
 	}
 	data, err := json.MarshalIndent(writtenFile{Version: 1, Hooks: map[string][]writtenHook{
-		preToolUse: {{Type: "command", Bash: command, Matcher: f.matcher, TimeoutSec: timeout}},
+		f.event: {{Type: "command", Bash: command, Matcher: f.matcher, TimeoutSec: timeout}},
 	}}, "", "  ")
 	if err != nil {
 		return nil, err
@@ -251,4 +260,62 @@ func (f ownedFile) stale(command string, timeout int) (bool, error) {
 		return false, err
 	}
 	return string(data) != string(content), nil
+}
+
+// Arming is what a global hook file Steer owns says about its channel.
+type Arming struct {
+	// Registered is true when the file holds a hook running the channel.
+	Registered bool
+	// Matcher is the tool-name pattern the hook carries.
+	Matcher string
+	// Timeout is the hook's timeoutSec; zero means Copilot CLI's default applies.
+	Timeout int
+	// Command is the registered command verbatim.
+	Command string
+	// Path is the hook file.
+	Path string
+	// Owned is true when the file holds only the hook Steer writes, so Steer may
+	// rewrite or delete it.
+	Owned bool
+
+	// matcher is the pattern Steer writes into the file.
+	matcher string
+}
+
+// Effective reports whether the hook carries the matcher Steer writes, so it runs
+// for the calls its channel answers.
+func (a Arming) Effective() bool {
+	return a.Registered && a.Matcher == a.matcher
+}
+
+// arming reads the file at scope. Project scope is Claude Code's registration, so
+// it reads as no Copilot registration there; an unreadable file reads as none too.
+func (f ownedFile) arming(scope string) Arming {
+	if isProject(scope) {
+		return Arming{}
+	}
+	path, _ := f.path()
+	hook, timeout, ok, err := f.registered()
+	if err != nil || !ok {
+		return Arming{Path: path, matcher: f.matcher}
+	}
+	owned, _ := f.sole()
+	return Arming{Registered: true, Matcher: hook.Matcher, Timeout: timeout, Command: hook.Bash,
+		Path: path, Owned: owned, matcher: f.matcher}
+}
+
+// register writes the file at scope, refusing project scope with projectErr.
+func (f ownedFile) register(scope, command string, timeout int, projectErr error) (string, error) {
+	if isProject(scope) {
+		return "", projectErr
+	}
+	return f.write(command, timeout)
+}
+
+// unregister deletes the file at scope, refusing project scope with projectErr.
+func (f ownedFile) unregister(scope string, projectErr error) (string, bool, error) {
+	if isProject(scope) {
+		return "", false, projectErr
+	}
+	return f.remove()
 }

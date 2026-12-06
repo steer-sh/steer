@@ -188,60 +188,83 @@ func TestProjectScopeIsClaudeCodes(t *testing.T) {
 }
 
 // The global commit gate is one PreToolUse hook running Claude Code's review
-// under Bash with the reviewer's wall clock, in a file Steer owns whole beside
-// the guards file. Project scope is Claude Code's registration and writes nothing.
-func TestGlobalGateLivesInItsOwnHookFile(t *testing.T) {
-	repo, copilotHome := isolate(t)
-	const command = "steer " + GateArgs
-	if _, err := RegisterCommitGate(harness.ProjectScope, command, 460); err != ErrProjectGate {
-		t.Fatalf("project registration = %v, want ErrProjectGate", err)
-	}
-	if _, err := os.Stat(filepath.Join(repo, ".github")); !os.IsNotExist(err) {
-		t.Fatalf("project registration wrote under .github: %v", err)
-	}
-	for _, other := range []string{"steer commit-gate review-codex", "steer commit-gate review"} {
-		if _, err := RegisterCommitGate(harness.GlobalScope, other, 460); err == nil {
-			t.Fatalf("registered %q, which is not the review that stands aside for a project gate", other)
-		}
-	}
-	path, err := RegisterCommitGate(harness.GlobalScope, command, 460)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := filepath.Join(copilotHome, "hooks", GateFileName); path != want {
-		t.Fatalf("gate file = %q, want %q", path, want)
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var file writtenFile
-	if err := json.Unmarshal(raw, &file); err != nil {
-		t.Fatal(err)
-	}
-	want := writtenHook{Type: "command", Bash: command, Matcher: "Bash", TimeoutSec: 460}
-	if hooks := file.Hooks["PreToolUse"]; file.Version != 1 || len(file.Hooks) != 1 || len(hooks) != 1 || hooks[0] != want {
-		t.Fatalf("gate file = %s, want version 1 and the one hook %+v", raw, want)
-	}
-	arming := CommitGateArming(harness.GlobalScope)
-	if !arming.Registered || !arming.Effective() || !arming.Owned || arming.Timeout != 460 || arming.Command != command {
-		t.Fatalf("arming = %+v, want the registered, owned gate", arming)
-	}
-	if CommitGateArming(harness.ProjectScope).Registered {
-		t.Fatal("the global file reads as a project registration")
-	}
-	if registered, err := (Registrar{}).MasterRegistered(harness.GlobalScope); err != nil || registered {
-		t.Fatalf("the gate file reads as a guard master registration: %v, %v", registered, err)
-	}
+// under Bash with the reviewer's wall clock, and the Stop runner one Stop hook
+// running Claude Code's runner with its timeout, each in a file Steer owns whole
+// beside the guards file. Project scope is Claude Code's registration and writes
+// nothing.
+func TestGlobalChannelsLiveInTheirOwnHookFiles(t *testing.T) {
+	for _, c := range []struct {
+		file       string
+		args       string
+		event      string
+		matcher    string
+		projectErr error
+		others     []string
+		register   func(scope, command string, timeout int) (string, error)
+		arming     func(scope string) Arming
+		remove     func(scope string) (string, bool, error)
+	}{
+		{GateFileName, GateArgs, "PreToolUse", "Bash", ErrProjectGate,
+			[]string{"steer commit-gate review-codex", "steer commit-gate review"},
+			RegisterCommitGate, CommitGateArming, RemoveCommitGate},
+		{RunnerFileName, RunnerArgs, "Stop", "", ErrProjectRunner,
+			[]string{"steer check hook --harness claude-code", "steer check hook --harness copilot --unless-project-runner"},
+			RegisterCheckRunner, CheckRunnerArming, RemoveCheckRunner},
+	} {
+		t.Run(c.file, func(t *testing.T) {
+			repo, copilotHome := isolate(t)
+			command := "steer " + c.args
+			if _, err := c.register(harness.ProjectScope, command, 460); err != c.projectErr {
+				t.Fatalf("project registration = %v, want %v", err, c.projectErr)
+			}
+			if _, err := os.Stat(filepath.Join(repo, ".github")); !os.IsNotExist(err) {
+				t.Fatalf("project registration wrote under .github: %v", err)
+			}
+			for _, other := range c.others {
+				if _, err := c.register(harness.GlobalScope, other, 460); err == nil {
+					t.Fatalf("registered %q, which is not the command that stands aside for a project registration", other)
+				}
+			}
+			path, err := c.register(harness.GlobalScope, command, 460)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := filepath.Join(copilotHome, "hooks", c.file); path != want {
+				t.Fatalf("hook file = %q, want %q", path, want)
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var file writtenFile
+			if err := json.Unmarshal(raw, &file); err != nil {
+				t.Fatal(err)
+			}
+			want := writtenHook{Type: "command", Bash: command, Matcher: c.matcher, TimeoutSec: 460}
+			if hooks := file.Hooks[c.event]; file.Version != 1 || len(file.Hooks) != 1 || len(hooks) != 1 || hooks[0] != want {
+				t.Fatalf("hook file = %s, want version 1 and the one %s hook %+v", raw, c.event, want)
+			}
+			arming := c.arming(harness.GlobalScope)
+			if !arming.Registered || !arming.Effective() || !arming.Owned || arming.Timeout != 460 || arming.Command != command {
+				t.Fatalf("arming = %+v, want the registered, owned hook", arming)
+			}
+			if c.arming(harness.ProjectScope).Registered {
+				t.Fatal("the global file reads as a project registration")
+			}
+			if registered, err := (Registrar{}).MasterRegistered(harness.GlobalScope); err != nil || registered {
+				t.Fatalf("the file reads as a guard master registration: %v, %v", registered, err)
+			}
 
-	if _, removed, err := RemoveCommitGate(harness.GlobalScope); err != nil || !removed {
-		t.Fatalf("removal = %v, %v", removed, err)
-	}
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatalf("gate file still present after removal: %v", err)
-	}
-	if _, removed, err := RemoveCommitGate(harness.GlobalScope); err != nil || removed {
-		t.Fatalf("a second removal = %v, %v; want nothing removed", removed, err)
+			if _, removed, err := c.remove(harness.GlobalScope); err != nil || !removed {
+				t.Fatalf("removal = %v, %v", removed, err)
+			}
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatalf("hook file still present after removal: %v", err)
+			}
+			if _, removed, err := c.remove(harness.GlobalScope); err != nil || removed {
+				t.Fatalf("a second removal = %v, %v; want nothing removed", removed, err)
+			}
+		})
 	}
 }
 
@@ -276,6 +299,19 @@ func TestAnUnownedHookFileIsLeftAlone(t *testing.T) {
 				return a.Registered && a.Owned, nil
 			},
 		},
+		{
+			file: runnerFile,
+			own:  func() (string, error) { return "steer " + RunnerArgs, nil },
+			register: func() error {
+				_, err := RegisterCheckRunner(harness.GlobalScope, "steer "+RunnerArgs, 630)
+				return err
+			},
+			remove: func() error { _, _, err := RemoveCheckRunner(harness.GlobalScope); return err },
+			rewrites: func() (bool, error) {
+				a := CheckRunnerArming(harness.GlobalScope)
+				return a.Registered && a.Owned, nil
+			},
+		},
 	}
 	for _, channel := range channels {
 		for _, command := range []string{"./lint.sh", "echo steer-hooks.py", "python3 /tmp/steer-hooks.py", "", "timeout", "matcher", "chained"} {
@@ -305,7 +341,7 @@ func TestAnUnownedHookFileIsLeftAlone(t *testing.T) {
 					}
 					hook = string(quoted[1:len(quoted)-1]) + added
 				}
-				mine := `{"version":1,"hooks":{"PreToolUse":[{"type":"command","bash":"` + hook + `"}]}}`
+				mine := `{"version":1,"hooks":{"` + channel.file.event + `":[{"type":"command","bash":"` + hook + `"}]}}`
 				if err := os.WriteFile(path, []byte(mine), 0o644); err != nil {
 					t.Fatal(err)
 				}

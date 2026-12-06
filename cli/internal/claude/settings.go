@@ -9,6 +9,7 @@ import (
 
 	"github.com/steer-sh/steer-cli/internal/hookstore"
 	"github.com/steer-sh/steer-cli/internal/shellword"
+	"github.com/steer-sh/steer-cli/internal/steerbin"
 	"github.com/steer-sh/steer-cli/internal/steerpath"
 )
 
@@ -949,4 +950,71 @@ func CommitGateHookArmed(scope string) CommitGateArming {
 		}
 	}
 	return CommitGateArming{}
+}
+
+// CheckHookArgs is the command line Claude Code's Stop runner passes steer.
+const CheckHookArgs = "check hook --harness claude-code"
+
+// eventHook is one hook a settings.json registers, with the matcher of its entry.
+type eventHook struct {
+	Matcher string
+	Hook    CommandHook
+}
+
+// ProjectChannelRuns reports whether the project settings at the working
+// directory register a hook that runs one of steer's channels itself: of type
+// command, not async, on event, under matcher when one is given, with a timeout
+// of at least minTimeout seconds when minTimeout is set, whose command runs a
+// steer executable that resolves here with exactly args.
+func ProjectChannelRuns(event, matcher, args string, minTimeout int) bool {
+	hooks, err := hooksOn(ProjectScope, event)
+	if err != nil {
+		return false
+	}
+	for _, h := range hooks {
+		if h.Hook.Type != "command" || (matcher != "" && h.Matcher != matcher) || isAsync(h.Hook) ||
+			h.Hook.Timeout < minTimeout {
+			continue
+		}
+		if steerbin.RunsExactly(h.Hook.Command, args) && steerbin.Resolve(h.Hook.Command) == steerbin.Resolvable {
+			return true
+		}
+	}
+	return false
+}
+
+// isAsync reports a hook that runs in the background, whose reply cannot block.
+func isAsync(hook CommandHook) bool {
+	var async bool
+	return json.Unmarshal(hook.extra["async"], &async) == nil && async
+}
+
+// hooksOn lists every hook a scope's settings.json registers on PreToolUse, and
+// every Stop hook in an entry that runs for every agent, which carries no matcher.
+func hooksOn(scope, event string) ([]eventHook, error) {
+	settings, err := LoadSettings(scope)
+	if err != nil {
+		return nil, err
+	}
+	var out []eventHook
+	switch event {
+	case "PreToolUse":
+		for _, entry := range settings.Hooks.PreToolUse {
+			for _, hook := range entry.Hooks {
+				out = append(out, eventHook{Matcher: entry.Matcher, Hook: hook})
+			}
+		}
+	case "Stop":
+		for _, entry := range settings.Hooks.Stop {
+			if !matchesEveryAgent(entry) {
+				continue
+			}
+			for _, hook := range entry.Hooks {
+				out = append(out, eventHook{Hook: hook})
+			}
+		}
+	default:
+		return nil, fmt.Errorf("no reader for %s hooks", event)
+	}
+	return out, nil
 }

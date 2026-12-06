@@ -402,7 +402,7 @@ this step describes, instead of steps 1 and 2.
 Three separate facts arm a repository, and none implies another:
 
 1. **The Stop runner is registered** in the harness:
-   `<STEER_BIN> check install --harness <claude-code|codex|pi> --scope <project|global>`.
+   `<STEER_BIN> check install --harness <claude-code|codex|pi|copilot> --scope <project|global>`.
    In Codex, the user must approve the new Stop hook in
    `/hooks`; Steer cannot read that trust record, so `check install` reports the
    step as unknown. In Pi, the runner starts after `/reload`, and in project scope

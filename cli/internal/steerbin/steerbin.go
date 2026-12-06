@@ -285,6 +285,13 @@ func IsSteerCommand(command string) bool {
 	return head != "" && isSteer(head)
 }
 
+// RunsExactly reports a command whose first word is a steer executable and whose
+// arguments are exactly args.
+func RunsExactly(command, args string) bool {
+	head, rest := split(command)
+	return head != "" && isSteer(head) && rest == args
+}
+
 // NamesExecutable reports whether a command's first word is the executable at path.
 func NamesExecutable(command, path string) bool {
 	head, _ := split(command)

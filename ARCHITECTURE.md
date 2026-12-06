@@ -192,8 +192,8 @@ notice, the dashboard's issue list and Fixes, and repair targeting leave it out,
 an installed Pi the operator never armed is offered for arming, never reported as
 broken, and never registered by a repair aimed at another harness.
 
-Copilot CLI is optional in the same way, and it registers guards and the commit
-gate. It runs a
+Copilot CLI is optional in the same way, and it registers guards, the commit
+gate and the Stop check runner. It runs a
 repository's `.claude/settings.json` hooks under Claude Code's event and field
 names and reads its `CLAUDE.md`, so its project scope is Claude Code's
 registration: `copilot.Registrar` hands project calls to `claude.Registrar`, and
@@ -224,10 +224,19 @@ one PreToolUse hook under the `Bash` matcher running Claude Code's review
 resolver, because the resolver reads no Copilot transcript. Its `--unless-project-gate`
 answers nothing where the payload's directory registers Claude Code's project gate on `Bash`
 with a steer command that resolves here,
-which Copilot runs for the same call. Both files go through one
+which Copilot runs for the same call. Its global Stop check runner is a third,
+`~/.copilot/hooks/steer-checks.json`: one Stop hook running Claude Code's runner
+(`copilot.RunnerArgs`) with the runner's registered timeout, whose
+`--unless-project-runner` answers nothing where Claude Code's project runner
+would run at the same Stop. Both stand-asides are `claude.ProjectChannelRuns`:
+a project hook counts only with type `command`, not async, under the channel's
+matcher (on Stop, an entry for every agent), a steer executable that resolves
+here and exactly the channel's arguments, and for the runner a timeout no shorter
+than a run's. `checkscope.Armed` credits Copilot with Claude Code's project runner
+by the same test. Every file goes through one
 `ownedFile` (`cli/internal/copilot/hookfile.go`), which replaces, rewrites or
 deletes a file only while it holds Steer's one hook and nothing else.
-`--harness copilot --scope project` arms Claude Code's project gate instead. Copilot CLI
+`--harness copilot --scope project` arms Claude Code's project gate or runner instead. Copilot CLI
 sends its apply_patch call as tool `Edit` with the patch string as `tool_input`,
 which the runtime parses like Codex's patch.
 

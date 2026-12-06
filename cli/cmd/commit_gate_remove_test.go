@@ -57,73 +57,105 @@ func TestRemoveFlagLeavesInstallDefault(t *testing.T) {
 	}
 }
 
-// The Stop runner refuses a harness it cannot arm, rather than writing another
-// harness's registration under its name.
-func TestChannelsRefuseAHarnessTheyCannotArm(t *testing.T) {
-	if _, err := blockingHarness("copilot"); err == nil || !strings.Contains(err.Error(), "not copilot") {
-		t.Errorf("check runner accepted copilot: %v", err)
-	}
-	if id, err := blockingHarness("codex"); err != nil || id != harness.Codex {
-		t.Errorf("check runner refused codex: %v, %v", id, err)
-	}
-}
-
-// The commit gate arms Copilot CLI in its own global file, and at project scope
-// arms the Claude Code registration Copilot runs, never a second one.
-func TestCommitGateHarnessForEachScope(t *testing.T) {
-	for _, c := range []struct {
-		name, scope string
-		want        harness.ID
-	}{
-		{"copilot", harness.GlobalScope, harness.Copilot},
-		{"copilot", harness.ProjectScope, harness.ClaudeCode},
-		{"codex", harness.ProjectScope, harness.Codex},
+// The commit gate and the Stop runner arm Copilot CLI in their own global files,
+// and at project scope arm the Claude Code registration Copilot runs, never a
+// second one.
+func TestChannelHarnessForEachScope(t *testing.T) {
+	for channel, parse := range map[string]func(string, string) (harness.ID, error){
+		"commit gate": gateHarness, "check runner": runnerHarness,
 	} {
-		if id, err := gateHarness(c.name, c.scope); err != nil || id != c.want {
-			t.Errorf("gateHarness(%s, %s) = %v, %v; want %v", c.name, c.scope, id, err, c.want)
+		for _, c := range []struct {
+			name, scope string
+			want        harness.ID
+		}{
+			{"copilot", harness.GlobalScope, harness.Copilot},
+			{"copilot", harness.ProjectScope, harness.ClaudeCode},
+			{"codex", harness.ProjectScope, harness.Codex},
+		} {
+			if id, err := parse(c.name, c.scope); err != nil || id != c.want {
+				t.Errorf("%s harness(%s, %s) = %v, %v; want %v", channel, c.name, c.scope, id, err, c.want)
+			}
 		}
 	}
 }
 
-// Copilot CLI's global gate answers nothing in a repository whose Claude Code
-// project gate is registered, which Copilot runs for the same call, and reviews
-// everywhere else.
-func TestCopilotGlobalGateStandsAsideForTheProjectGate(t *testing.T) {
+// Copilot CLI's global gate and Stop runner each answer nothing in a repository
+// whose Claude Code project registration of the same channel would run, and act
+// everywhere else: under another matcher, naming another machine's executable, of
+// another hook type, async, running another subcommand, only naming the channel's
+// words, or for the runner without a timeout as long as a run, the project hook
+// does not do the channel's work.
+func TestCopilotGlobalChannelsStandAsideForTheProjectChannel(t *testing.T) {
 	testhome.Set(t, t.TempDir())
-	armed, bare, inert, elsewhere, foreign := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
-	for _, repo := range []string{armed, bare, inert, elsewhere, foreign} {
-		if out, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {
-			t.Fatalf("git init: %v\n%s", err, out)
-		}
-	}
 	stable, err := steerbin.Ensure()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Chdir(armed)
-	if err := claude.RegisterCommitGateHook(claude.ProjectScope, steerbin.Quote(stable)+" commit-gate review", 460); err != nil {
-		t.Fatal(err)
-	}
-	// A gate under another matcher never runs on a commit, one naming another
-	// machine's executable cannot start, and a command that only names the review
-	// is not steer's, so none of them reviews it.
-	for repo, entry := range map[string]string{
-		inert:     `{"matcher":"Edit","hooks":[{"type":"command","command":"` + stable + ` commit-gate review"}]}`,
-		elsewhere: `{"matcher":"Bash","hooks":[{"type":"command","command":"/nonexistent/.steer/bin/steer commit-gate review"}]}`,
-		foreign:   `{"matcher":"Bash","hooks":[{"type":"command","command":"echo commit-gate review"}]}`,
+	quoted := steerbin.Quote(stable)
+	for _, c := range []struct {
+		channel, event, matcher, args, otherArgs string
+		register                                 func(command string) error
+		runs                                     func([]byte) bool
+	}{
+		{"commit gate", "PreToolUse", "Bash", "commit-gate review", "commit-gate review-codex",
+			func(command string) error { return claude.RegisterCommitGateHook(claude.ProjectScope, command, 460) },
+			projectGateRuns},
+		{"check runner", "Stop", "", "check hook --harness claude-code", "check hook --harness codex",
+			func(command string) error { return claude.RegisterCheckHook(claude.ProjectScope, command, 630) },
+			projectRunnerRuns},
 	} {
-		if err := os.MkdirAll(filepath.Join(repo, ".claude"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		settings := `{"hooks":{"PreToolUse":[` + entry + `]}}`
-		if err := os.WriteFile(filepath.Join(repo, ".claude", "settings.json"), []byte(settings), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for repo, want := range map[string]bool{armed: true, bare: false, inert: false, elsewhere: false, foreign: false} {
-		payload, _ := json.Marshal(map[string]string{"cwd": repo, "tool_name": "Bash"})
-		if got := projectGateRuns(payload); got != want {
-			t.Errorf("projectGateRuns in %s = %v, want %v", repo, got, want)
-		}
+		t.Run(c.channel, func(t *testing.T) {
+			entry := func(matcher, kind, command string, fields ...string) string {
+				hook := `"hooks":[{"type":"` + kind + `","command":"` + command + `"` + strings.Join(fields, "") + `}]`
+				if matcher == "" {
+					return `{` + hook + `}`
+				}
+				return `{"matcher":"` + matcher + `",` + hook + `}`
+			}
+			entries := map[string]string{
+				"another type":       entry(c.matcher, "prompt", stable+" "+c.args),
+				"another subcommand": entry(c.matcher, "command", stable+" "+c.otherArgs),
+				"elsewhere":          entry(c.matcher, "command", "/nonexistent/.steer/bin/steer "+c.args),
+				"foreign":            entry(c.matcher, "command", "echo "+c.args),
+				"another matcher":    entry("Edit", "command", stable+" "+c.args),
+				"async":              entry(c.matcher, "command", stable+" "+c.args, `,"async":true`),
+			}
+			if c.event == "Stop" {
+				entries["short timeout"] = entry(c.matcher, "command", stable+" "+c.args, `,"timeout":5`)
+				entries["no timeout"] = entry(c.matcher, "command", stable+" "+c.args)
+			}
+			want := map[string]bool{"armed": true, "bare": false}
+			repos := map[string]string{}
+			for name := range want {
+				repos[name] = t.TempDir()
+			}
+			for name := range entries {
+				repos[name], want[name] = t.TempDir(), false
+			}
+			for _, repo := range repos {
+				if out, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {
+					t.Fatalf("git init: %v\n%s", err, out)
+				}
+			}
+			t.Chdir(repos["armed"])
+			if err := c.register(quoted + " " + c.args); err != nil {
+				t.Fatal(err)
+			}
+			for name, e := range entries {
+				if err := os.MkdirAll(filepath.Join(repos[name], ".claude"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				settings := `{"hooks":{"` + c.event + `":[` + e + `]}}`
+				if err := os.WriteFile(filepath.Join(repos[name], ".claude", "settings.json"), []byte(settings), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for name, w := range want {
+				payload, _ := json.Marshal(map[string]string{"cwd": repos[name], "hook_event_name": c.event})
+				if got := c.runs(payload); got != w {
+					t.Errorf("%s: project %s runs = %v, want %v", name, c.channel, got, w)
+				}
+			}
+		})
 	}
 }

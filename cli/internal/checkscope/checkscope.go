@@ -14,6 +14,7 @@ import (
 	"github.com/steer-sh/steer-cli/internal/checks"
 	"github.com/steer-sh/steer-cli/internal/claude"
 	codexhooks "github.com/steer-sh/steer-cli/internal/codex"
+	"github.com/steer-sh/steer-cli/internal/copilot"
 	"github.com/steer-sh/steer-cli/internal/gate"
 	"github.com/steer-sh/steer-cli/internal/gate/mine"
 	"github.com/steer-sh/steer-cli/internal/harness"
@@ -22,9 +23,9 @@ import (
 )
 
 // Harnesses are the harnesses that can run an adopted repository's oracle when a
-// root session stops: Claude Code and Codex at their Stop hook, Pi at its settle
-// boundary through Steer's check extension.
-var Harnesses = []harness.ID{harness.ClaudeCode, harness.Codex, harness.Pi}
+// root session stops: Claude Code, Codex and Copilot CLI at their Stop hook, Pi at
+// its settle boundary through Steer's check extension.
+var Harnesses = []harness.ID{harness.ClaudeCode, harness.Codex, harness.Pi, harness.Copilot}
 
 // Scopes are the two registration scopes a runner can be armed at. A runner
 // registered at either scope runs, so either answer counts.
@@ -43,7 +44,12 @@ type Arming struct {
 
 // RunnerArming reads one harness's registration at one scope. projectDir is the
 // directory whose project configuration Codex reads; Claude Code resolves its own.
+// Copilot CLI's project registration is Claude Code's, so it reads as none there.
 func RunnerArming(target harness.ID, scope, projectDir string) (Arming, error) {
+	if target == harness.Copilot {
+		a := copilot.CheckRunnerArming(scope)
+		return Arming{Registered: a.Registered, Timeout: a.Timeout, Command: a.Command, Path: a.Path}, nil
+	}
 	if target == harness.Pi {
 		a := pihooks.CheckRunnerArming(scope, projectDir)
 		return Arming{Registered: a.Registered, Timeout: a.Timeout, Command: a.Command, Path: a.Path}, nil
@@ -60,7 +66,9 @@ func RunnerArming(target harness.ID, scope, projectDir string) (Arming, error) {
 	return Arming{Registered: a.Registered, Timeout: a.Timeout, Command: a.Command, Path: path}, nil
 }
 
-// Armed names every harness running the Stop runner at either scope.
+// Armed names every harness running the Stop runner at either scope, and Copilot
+// CLI where Claude Code's project runner really runs (claude.ProjectChannelRuns),
+// because Copilot runs that registration too.
 func Armed(projectDir string) ([]harness.ID, error) {
 	var out []harness.ID
 	for _, target := range Harnesses {
@@ -69,8 +77,20 @@ func Armed(projectDir string) ([]harness.ID, error) {
 			if err != nil || !a.Registered {
 				continue
 			}
-			out = append(out, target)
-			break
+			// A Copilot runner under a matcher Steer does not write may not run.
+			if target == harness.Copilot && !copilot.CheckRunnerArming(scope).Effective() {
+				continue
+			}
+			runners := []harness.ID{target}
+			if scope == harness.ProjectScope && target == harness.ClaudeCode &&
+				claude.ProjectChannelRuns("Stop", "", claude.CheckHookArgs, checks.RegisteredHookTimeout()) {
+				runners = harness.ProjectRunners(target)
+			}
+			for _, id := range runners {
+				if !contains(out, id) {
+					out = append(out, id)
+				}
+			}
 		}
 	}
 	return out, nil

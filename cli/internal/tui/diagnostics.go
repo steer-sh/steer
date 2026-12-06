@@ -249,7 +249,7 @@ func (m *Model) checkIssues() []diagnosticIssue {
 			headline: "No agent runs this repository's checks at the end of a turn",
 			detail: "The checks declared here run only when one is registered to run them. " +
 				"Open Arming and press enter on a check runner row, or run: " +
-				"steer check install --harness claude-code|codex|pi",
+				"steer check install --harness claude-code|codex|pi|copilot",
 		})
 	}
 	for _, a := range c.Runner {

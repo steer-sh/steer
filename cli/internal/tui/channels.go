@@ -298,6 +298,14 @@ func (m *Model) toggleCheckRunner(row channelRow, on bool) error {
 		}
 		_, err := pi.RegisterCheckRunner(row.scope, cwd, command, timeout)
 		return err
+	case harness.Copilot:
+		if on {
+			_, _, err := copilot.RemoveCheckRunner(row.scope)
+			return err
+		}
+		runner, _ := steerbin.HookCommand(copilot.RunnerArgs)
+		_, err := copilot.RegisterCheckRunner(row.scope, runner, timeout)
+		return err
 	default:
 		if on {
 			_, err := claude.RemoveCheckHook(row.scope)
