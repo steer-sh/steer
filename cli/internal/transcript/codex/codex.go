@@ -4,7 +4,6 @@ package codex
 import (
 	"bufio"
 	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -246,29 +245,10 @@ const failedMarker = "Script failed"
 // Stream normalizes one rollout file.
 func (a Adapter) Stream(s transcript.Session, f transcript.Filter, emit func(transcript.Event) error) (transcript.Counts, error) {
 	st := &streamState{filter: f, emit: emit}
-
-	file, err := os.Open(s.Path)
-	if err != nil {
+	if err := transcript.StreamLines(s.Path, &st.counts, st.normalize); err != nil {
 		return st.counts, err
 	}
-	defer file.Close()
-
-	reader := bufio.NewReaderSize(file, 256*1024)
-	for {
-		line, readErr := reader.ReadBytes('\n')
-		if len(line) > 0 {
-			st.counts.Bytes += int64(len(line))
-			if err := st.normalize(line); err != nil {
-				return st.counts, err
-			}
-		}
-		if readErr == io.EOF {
-			return st.counts, st.flush()
-		}
-		if readErr != nil {
-			return st.counts, readErr
-		}
-	}
+	return st.counts, st.flush()
 }
 
 // streamState carries what one rollout's normalization needs across lines: the

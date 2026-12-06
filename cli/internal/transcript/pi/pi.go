@@ -183,29 +183,9 @@ func (a Adapter) Stream(s transcript.Session, f transcript.Filter, emit func(tra
 		return counts, err
 	}
 
-	file, err := os.Open(s.Path)
-	if err != nil {
-		return counts, err
-	}
-	defer file.Close()
-
 	st := &streamState{filter: f, emit: emit, active: active, replayed: ReplayedIDs(s.Path)}
-	reader := bufio.NewReaderSize(file, 256*1024)
-	for {
-		line, readErr := reader.ReadBytes('\n')
-		if len(line) > 0 {
-			st.counts.Bytes += int64(len(line))
-			if err := st.normalize(line); err != nil {
-				return st.counts, err
-			}
-		}
-		if readErr == io.EOF {
-			return st.counts, nil
-		}
-		if readErr != nil {
-			return st.counts, readErr
-		}
-	}
+	err = transcript.StreamLines(s.Path, &st.counts, st.normalize)
+	return st.counts, err
 }
 
 // ActiveBranch returns the ids on the path from the leaf to the root. A nil set

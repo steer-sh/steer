@@ -102,24 +102,18 @@ func readStart(path string) (id, cwd string) {
 // its root's file under the subagent's agentId, which becomes the ThreadID.
 func (a Adapter) Stream(s transcript.Session, f transcript.Filter, emit func(transcript.Event) error) (transcript.Counts, error) {
 	st := &stream{filter: f, emit: emit, walks: map[string]*walk{}}
-	var emitErr error
-	err := transcript.EachLine(s.Path, func(raw []byte) bool {
-		st.counts.Bytes += int64(len(raw))
+	err := transcript.StreamLines(s.Path, &st.counts, func(raw []byte) error {
 		if len(strings.TrimSpace(string(raw))) == 0 {
-			return true
+			return nil
 		}
 		e, ok := decode(raw)
 		if !ok {
 			st.counts.Skipped++
-			return true
+			return nil
 		}
 		st.counts.Entries++
-		emitErr = st.normalize(e)
-		return emitErr == nil
+		return st.normalize(e)
 	})
-	if err == nil {
-		err = emitErr
-	}
 	return st.counts, err
 }
 
