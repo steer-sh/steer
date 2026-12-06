@@ -1,11 +1,8 @@
 package pi
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
-	"io"
-	"os"
 
 	"github.com/steer-sh/steer-cli/internal/harness"
 	"github.com/steer-sh/steer-cli/internal/transcript"
@@ -161,28 +158,18 @@ func latestBranch(entries []walkEntry, byID map[string]walkEntry, root string) m
 }
 
 func readWalkEntries(path string) ([]walkEntry, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read the transcript %s: %w", path, err)
-	}
-	defer file.Close()
 	var out []walkEntry
-	reader := bufio.NewReaderSize(file, 256*1024)
-	for {
-		raw, readErr := reader.ReadBytes('\n')
-		if len(raw) > 0 {
-			var e walkEntry
-			if json.Unmarshal(raw, &e) == nil && e.ID != "" && e.Type != typeSession {
-				out = append(out, e)
-			}
+	err := transcript.EachLine(path, func(raw []byte) bool {
+		var e walkEntry
+		if json.Unmarshal(raw, &e) == nil && e.ID != "" && e.Type != typeSession {
+			out = append(out, e)
 		}
-		if readErr == io.EOF {
-			return out, nil
-		}
-		if readErr != nil {
-			return nil, fmt.Errorf("failed to read the transcript %s: %w", path, readErr)
-		}
+		return true
+	})
+	if err != nil {
+		return nil, err
 	}
+	return out, nil
 }
 
 func isCheckBlock(e walkEntry, line string) bool {

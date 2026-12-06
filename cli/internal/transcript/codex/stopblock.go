@@ -1,11 +1,8 @@
 package codex
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
-	"io"
-	"os"
 
 	"github.com/steer-sh/steer-cli/internal/harness"
 	"github.com/steer-sh/steer-cli/internal/transcript"
@@ -27,24 +24,13 @@ func StopBlock(path, line, turnID string, budget transcript.ContinuationBudget) 
 		return out, nil
 	}
 
-	file, err := os.Open(path)
-	if err != nil {
-		return out, fmt.Errorf("failed to read the transcript %s: %w", path, err)
-	}
-	defer file.Close()
-	reader := bufio.NewReaderSize(file, 256*1024)
 	walk := stopWalk{line: line, turnID: turnID, budget: budget}
-	for {
-		raw, readErr := reader.ReadBytes('\n')
-		if len(raw) > 0 {
-			walk.consider(raw, &out)
-		}
-		if readErr == io.EOF {
-			break
-		}
-		if readErr != nil {
-			return out, fmt.Errorf("failed to read the transcript %s: %w", path, readErr)
-		}
+	err := transcript.EachLine(path, func(raw []byte) bool {
+		walk.consider(raw, &out)
+		return true
+	})
+	if err != nil {
+		return out, err
 	}
 	if !walk.found {
 		out.Reason = fmt.Sprintf("the transcript %s records no hook prompt carrying %q", path, line)

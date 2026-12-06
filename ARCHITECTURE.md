@@ -207,8 +207,9 @@ runtime's `steer_harness`). The commit gate keeps Claude Code's payload and repl
 there and reads no author fields or ledger from Copilot's transcript; the ledger
 backstop names the missing reader at the Stop of the releasing turn, the resolver
 stamps such a row's miss `no-reader` (`gate.LedgerMissNoReader`), which
-`mine.ChainEvidence` grades as an outcome not read, and a firing or Stop block
-audit reads it unavailable. A Claude Code
+`mine.ChainEvidence` grades as an outcome not read, and the session miner reads
+no Copilot transcript. The firing audit does read one (see
+[firing audits](#firing-audits)). A Claude Code
 project row's observed reading in status counts Copilot's reviews and runs, and
 `guardscope.Guarded` counts that registration for Copilot where Copilot is
 installed. A second project hook under `.github/hooks`
@@ -1433,7 +1434,14 @@ blocked Codex call writes no rollout item, so `codex.Continuation` reads the tur
 id, which its guard bridge sends as `tool_call_id`; `pi.Continuation` walks the
 descendants of that entry along the branch `pi.StopBlock` would follow and counts
 the others. A call nested inside another tool's call has no entry, and the reading
-says so.
+says so. Copilot CLI records a denied call's `tool.execution_complete` under the call's
+id, which its PreToolUse payload sends as `tool_use_id`. That payload names no
+transcript, so `Reach` finds `session-state/<session_id>/events.jsonl` under
+Copilot's home on the reading machine (`copilot.SessionTranscript`).
+`copilot.Continuation` reads the same agent's events after that completion in
+file order, until a person speaks to the main agent, and counts no branch points:
+`parentId` names a preceding event, and two events can share one, as a usage
+record and the assistant message after it do.
 
 `internal/adjudication/` holds one append-only receipt per judged block. A
 receipt records the join granularity, its transcript anchors and its extent
@@ -1458,10 +1466,14 @@ one. `check.sh`'s own failure is required reading only when no declared check
 accounts for it. `steer check blocks` stays the facts view of one repository.
 
 A check case is read at `JoinEntry`: no Stop payload names the entry its block
-creates, so `cc.StopBlock`, `codex.StopBlock` and `pi.StopBlock` find it by
+creates, so `cc.StopBlock`, `codex.StopBlock`, `pi.StopBlock` and
+`copilot.StopBlock` find it by
 `checks.RunIDLine`, the reason's last line, matched as a whole line and narrowed
 by the payload's turn key where the harness has one. Pi's block is its own
-`steer-check` entry, and its reader follows the session tree's active branch. Each returns the turn before the block, back to its
+`steer-check` entry, and its reader follows the session tree's active branch.
+Copilot's block is the `agentStop` `hook.end` whose output decided `block`; Copilot
+then hands the reason to the model as a user message, which its reader drops
+rather than read as a person's turn. Each returns the turn before the block, back to its
 prompt and bounded by `ContextSteps`, and the continuation after it; a later
 block in the same turn is a `hook_feedback` step, and `Matches` counts repeated
 entries. Both harnesses' readers, guard and Stop alike, end a reading

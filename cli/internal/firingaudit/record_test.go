@@ -37,13 +37,26 @@ func TestReachReportsWhatTheRowsLocatorsAllow(t *testing.T) {
 		t.Errorf("a row without locators = %q; want unavailable", got.Granularity)
 	}
 
-	// A Copilot CLI row carries Claude Code's locators and a Copilot transcript,
-	// which no Claude Code reader may parse.
-	copilotRow := ccRow(t, "d", "2026-09-20T01:00:00Z")
-	copilotRow.Harness = "copilot"
-	if got := copilotRow.Reach(); got.Granularity != transcript.JoinUnavailable ||
-		!strings.Contains(got.Reason, "no continuation lookup") {
-		t.Errorf("a Copilot row = %q (%s); want unavailable naming no lookup", got.Granularity, got.Reason)
+	// A Copilot CLI row names no transcript: its session id finds the file
+	// under Copilot's home, and a row without one reaches nothing.
+	copilotRow := copilotRowFor(t, "d")
+	if got := copilotRow.Reach(); got.Granularity != transcript.JoinCall || got.CallID != "call_d" ||
+		filepath.Base(filepath.Dir(got.TranscriptPath)) != "sess_d" {
+		t.Errorf("a Copilot row = %+v; want %q at call_d in session sess_d", got, transcript.JoinCall)
+	}
+	noSession := copilotRowFor(t, "i")
+	delete(noSession.Locators, "session_id")
+	if got := noSession.Reach(); got.Granularity != transcript.JoinUnavailable ||
+		!strings.Contains(got.Reason, "session id") {
+		t.Errorf("a Copilot row without its session = %q (%s); want unavailable naming it",
+			got.Granularity, got.Reason)
+	}
+	escape := copilotRowFor(t, "j")
+	escape.Locators["session_id"] = "../sess_j"
+	if got := escape.Reach(); got.Granularity != transcript.JoinUnavailable ||
+		!strings.Contains(got.Reason, "names no Copilot session directory") {
+		t.Errorf("a Copilot session id outside its directory = %q (%s); want unavailable",
+			got.Granularity, got.Reason)
 	}
 
 	// A Codex row reaches its turn. Its call identifier stays off the reach:
@@ -87,6 +100,33 @@ func TestReachReportsWhatTheRowsLocatorsAllow(t *testing.T) {
 		!strings.Contains(got.Reason, "call identifier") {
 		t.Errorf("a Pi row without tool_call_id = %q (%s); want unavailable naming it",
 			got.Granularity, got.Reason)
+	}
+}
+
+// copilotRowFor builds a Copilot row as a PreToolUse hook records it, with the
+// session's events.jsonl, holding the denied call and the reply after it, under
+// a Copilot home of its own.
+func copilotRowFor(t *testing.T, id string) Row {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("COPILOT_HOME", home)
+	call, session := "call_"+id, "sess_"+id
+	dir := filepath.Join(home, "session-state", session)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"type":"user.message","id":"u1","data":{"content":"run x"}}
+{"type":"assistant.message","id":"a1","data":{"content":"","toolRequests":[{"toolCallId":"` + call + `","name":"bash","arguments":{"command":"python x.py"}}]}}
+{"type":"tool.execution_complete","id":"r1","data":{"toolCallId":"` + call + `","success":false,"error":{"message":"Denied by preToolUse hook: blocked"}}}
+{"type":"assistant.message","id":"a2","data":{"content":"I will use python3."}}
+`
+	if err := os.WriteFile(filepath.Join(dir, "events.jsonl"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return Row{
+		FiringID: id, HookName: "guard", Harness: "copilot", Timestamp: "2026-09-20T01:00:00Z",
+		HookDigest: "hook1", RuleHash: "rule1",
+		Locators: map[string]string{"tool_use_id": call, "session_id": session, "cwd": "/r"},
 	}
 }
 
@@ -147,6 +187,15 @@ func TestContinuationDispatchesToTheHarnessThatRecordedTheRow(t *testing.T) {
 	if pi.Granularity != transcript.JoinCall || pi.Harness != harness.Pi ||
 		pi.Anchors.DenialEntry != "r1" || len(pi.Steps) != 2 {
 		t.Errorf("a Pi row read as %+v; want the denial r1 and the step after it", pi)
+	}
+
+	copilot, err := copilotRowFor(t, "d").Continuation(transcript.ContinuationBudget{})
+	if err != nil {
+		t.Fatalf("the Copilot reading failed: %v", err)
+	}
+	if copilot.Granularity != transcript.JoinCall || copilot.Harness != harness.Copilot ||
+		copilot.Anchors.DenialEntry != "r1" || len(copilot.Steps) != 2 {
+		t.Errorf("a Copilot row read as %+v; want the denial r1 and the step after it", copilot)
 	}
 }
 
