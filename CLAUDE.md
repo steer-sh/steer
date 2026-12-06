@@ -423,7 +423,7 @@ the full serial suite uses `tests/run_tests.py --model <model>` with that Python
 A run that starts a real agent (`claude -p`, `codex exec`) goes through
 `tests/sandbox.py`: under the operator's home the installed guards block for real
 and write firings into the live audit log. The runners use it; a manual run is
-`python3 tests/sandbox.py [--codex] -- <command>`. Claude Code needs
+`python3 tests/sandbox.py [--codex] [--copilot] -- <command>`. Claude Code needs
 `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` exported, because the sandbox home
 holds no login. A run fails if it changed a real Steer or harness file or wrote a
 firing to the real audit log or a review to the real ledger; nothing is restored.
