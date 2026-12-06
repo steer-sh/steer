@@ -408,19 +408,16 @@ func TestAStopWithoutItsTurnFieldNamesTheGap(t *testing.T) {
 }
 
 // A release recorded under a harness this package reads no transcript of, as
-// Copilot CLI's are, is never checked against the Claude Code reader: the Stop of
-// its turn passes with a notice naming the missing reader, and a later turn's Stop
-// says nothing.
-func TestACopilotReleaseNamesTheMissingReader(t *testing.T) {
+// Copilot CLI's are, is never checked against the Claude Code reader: its Stop
+// passes in silence.
+//
+// pins existing behaviour
+func TestACopilotReleaseIsNotChecked(t *testing.T) {
 	f := newFixture(t, "copilot")
 	f.release("ab12", 1, nil)
 	f.replies("Committed.")
-	res := f.stop(map[string]any{"prompt_id": "turn-1"})
-	if res.Block || res.SystemMessage != "Ledger backstop unavailable at this Stop: Steer has no transcript reader for Copilot CLI yet." {
-		t.Errorf("result = %+v, want the no-reader notice and no block", res)
-	}
-	if res := f.stop(map[string]any{"prompt_id": "turn-2"}); res.Block || res.SystemMessage != "" {
-		t.Errorf("a later turn's Stop = %+v, want silence", res)
+	if res := f.stop(map[string]any{"prompt_id": "turn-1"}); res.Block || res.SystemMessage != "" {
+		t.Errorf("result = %+v, want silence and no block", res)
 	}
 }
 

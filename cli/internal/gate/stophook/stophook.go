@@ -20,7 +20,6 @@ import (
 	"github.com/steer-sh/steer-cli/internal/gate/cc"
 	gatecodex "github.com/steer-sh/steer-cli/internal/gate/codex"
 	gatepi "github.com/steer-sh/steer-cli/internal/gate/pi"
-	steerharness "github.com/steer-sh/steer-cli/internal/harness"
 )
 
 // Payload is the part of a Claude Code or Codex Stop payload the backstop reads, or
@@ -115,18 +114,14 @@ func Check(logFile string, raw []byte) Result {
 	if p.StopHookActive == nil || *p.StopHookActive || p.SessionID == "" {
 		return res
 	}
-	owed, harness, unlocated, unread, ok := obligations(logFile, p)
+	owed, harness, unlocated, ok := obligations(logFile, p)
 	if !ok {
 		return res
 	}
 	if len(owed) == 0 {
-		switch {
-		case unlocated != "":
+		if unlocated != "" {
 			res.SystemMessage = "Ledger backstop unavailable at this Stop: the Stop payload " +
 				"supplied no usable " + turnKeys[unlocated] + "."
-		case unread != "":
-			res.SystemMessage = "Ledger backstop unavailable at this Stop: Steer has no " +
-				"transcript reader for " + unread + " yet."
 		}
 		return res
 	}
@@ -148,15 +143,14 @@ func Check(logFile string, raw []byte) Result {
 
 // obligations streams the log once and keeps the release rows this Stop owns, in log
 // order, one per repository and sequence. unlocated names a harness whose release
-// rows share this session while the Stop names no turn; unread names a harness, no
-// transcript of which a reader here reads, that released in this root turn. ok is false when the log could
+// rows share this session while the Stop names no turn. ok is false when the log could
 // not be read through, or a line that does not parse is the last one or names a release
 // or this session. An older torn line naming neither stays in the log for good and
 // cannot hide this turn's release.
-func obligations(logFile string, p Payload) (owed []obligation, harness, unlocated, unread string, ok bool) {
+func obligations(logFile string, p Payload) (owed []obligation, harness, unlocated string, ok bool) {
 	file, err := os.Open(logFile)
 	if err != nil {
-		return nil, "", "", "", false
+		return nil, "", "", false
 	}
 	defer file.Close()
 	index := map[string]int{}
@@ -165,13 +159,13 @@ func obligations(logFile string, p Payload) (owed []obligation, harness, unlocat
 	for {
 		line, readErr := reader.ReadBytes('\n')
 		if torn(line, p.SessionID) {
-			return nil, "", "", "", false
+			return nil, "", "", false
 		}
 		if trimmed := bytes.TrimSpace(line); len(trimmed) > 0 {
 			last = trimmed
 		}
 		if len(line) > 0 && strings.Contains(string(line), gate.PhaseChainEnd) {
-			if o, h, repo, owned := ownedRelease(line, p, &unlocated, &unread); owned {
+			if o, h, repo, owned := ownedRelease(line, p, &unlocated); owned {
 				key := repo + "\x00" + o.chainID
 				if i, seen := index[key]; seen {
 					owed[i] = o
@@ -184,12 +178,12 @@ func obligations(logFile string, p Payload) (owed []obligation, harness, unlocat
 		}
 		if readErr == io.EOF {
 			if len(last) > 0 && !json.Valid(last) {
-				return nil, "", "", "", false
+				return nil, "", "", false
 			}
-			return owed, harness, unlocated, unread, true
+			return owed, harness, unlocated, true
 		}
 		if readErr != nil {
-			return nil, "", "", "", false
+			return nil, "", "", false
 		}
 	}
 }
@@ -208,7 +202,7 @@ func torn(line []byte, session string) bool {
 // whose turn field the Stop names. A SubagentStop owns every release of its subagent's
 // thread in the session, whichever turn wrote it: a background subagent can release
 // after the root turn that started it has stopped.
-func ownedRelease(line []byte, p Payload, unlocated, unread *string) (o obligation, harness, repo string, owned bool) {
+func ownedRelease(line []byte, p Payload, unlocated *string) (o obligation, harness, repo string, owned bool) {
 	var row struct {
 		Phase       string `json:"phase"`
 		Harness     string `json:"harness"`
@@ -230,13 +224,6 @@ func ownedRelease(line []byte, p Payload, unlocated, unread *string) (o obligati
 		return obligation{}, "", "", false
 	}
 	if _, known := turnKeys[row.Harness]; !known {
-		// Only a root release of this very turn and transcript names the gap, so a
-		// later Stop of the session, or a subagent's, stays silent.
-		entry, registered := steerharness.Get(steerharness.ID(row.Harness))
-		if registered && !p.subagent() && row.TurnPresent && row.Turn == p.PromptID &&
-			row.Thread == "" && row.ThreadID == "" && row.Transcript != "" && row.Transcript == p.TranscriptPath {
-			*unread = entry.DisplayName
-		}
 		return obligation{}, "", "", false
 	}
 	if row.ChainID == "" || row.Header == "" || row.Blocks < 0 || (row.Blocks == 0 && row.Terminal < 1) {

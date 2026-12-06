@@ -205,7 +205,7 @@ Stop check runner included, and records its work as Copilot's: Copilot sets
 hook invoked as Claude Code under it records `copilot` (`harness.Recorded`, the
 runtime's `steer_harness`). The commit gate keeps Claude Code's payload and reply
 there and reads no author fields or ledger from Copilot's transcript; the ledger
-backstop names the missing reader at the Stop of the releasing turn, the resolver
+backstop checks no Copilot release, whose payload names no transcript, the resolver
 stamps such a row's miss `no-reader` (`gate.LedgerMissNoReader`), which
 `mine.ChainEvidence` grades as an outcome not read, and the session miner reads
 no Copilot transcript. The firing audit does read one (see
