@@ -49,10 +49,11 @@ func TestChainCheckActivityCountsTheBoundChecksWindowExecutions(t *testing.T) {
 }
 
 // A session record counts only executions whose Stop run carried an eligible
-// session on the same harness.
+// session, or one of its subagent threads, on the same harness.
 func TestSessionCheckActivityJoinsStopRunsToEligibleSessions(t *testing.T) {
 	units := append(window(1000, 1, "claude-code", "proj", "bare python here"),
 		window(3000, 2, "claude-code", "proj", "bare python here")...)
+	units[1].Sources = []SessionSource{{Path: "/t/s3000.jsonl", Threads: []string{"agent-7"}}}
 	r := sessionRecord(t, "bare python", "check", "", 2000)
 	for k, v := range boundFacts() {
 		r[k] = v
@@ -60,6 +61,8 @@ func TestSessionCheckActivityJoinsStopRunsToEligibleSessions(t *testing.T) {
 	runs := []CheckRun{
 		{Repo: boundRoot, CheckID: "no-count", Harness: "claude-code", SessionID: "s3000", Outcome: "failed", TS: 3000, Blocked: true},
 		{Repo: boundRoot, CheckID: "no-count", Harness: "claude-code", SessionID: "s3000", Outcome: "passed", TS: 3002},
+		// A subagent's Stop run that recorded its thread id counts toward the root.
+		{Repo: boundRoot, CheckID: "no-count", Harness: "claude-code", SessionID: "agent-7", Outcome: "passed", TS: 3002},
 		// A manual run carries no session; a codex session id that names a claude
 		// session; a session before the install.
 		{Repo: boundRoot, CheckID: "no-count", Outcome: "passed", TS: 3003},
@@ -74,7 +77,7 @@ func TestSessionCheckActivityJoinsStopRunsToEligibleSessions(t *testing.T) {
 	c := obs.Checks
 	check(t, "the join is class-scoped", c.ClassScoped, true)
 	check(t, "over the eligible units", c.Scope, FiringScopeEligibleUnits)
-	check(t, "two executions landed in eligible sessions", c.Executions, 2)
+	check(t, "three executions landed in eligible sessions", c.Executions, 3)
 	check(t, "in one session", c.Units, 1)
 	check(t, "one of them blocked a turn", c.Blocked, 1)
 }

@@ -98,13 +98,23 @@ func TestSessionFiringActivityRidesBesideTheCounts(t *testing.T) {
 	check(t, "the join counts rows", observed(t, joined).Firing.Rows, 1)
 	check(t, "the join counts sessions", observed(t, joined).Firing.Units, 1)
 
+	// A subagent hook that records its own thread id counts toward its root session.
+	threaded := append([]SessionUnit(nil), units...)
+	threaded[12].Sources = []SessionSource{{Path: "/t/s3000.jsonl", Threads: []string{"agent-7"}}}
+	firings = append(firings, Firing{HookID: "no-bare-python", Scope: "global", Harness: "claude-code", SessionID: "agent-7", TS: 3100})
+	viaThread := observed(t, scoreSession(t, r, EvidenceSet{Sessions: threaded, Firings: firings, AuditPresent: true}))
+	check(t, "a thread's firing joins its root", viaThread.Firing.Rows, 2)
+	check(t, "and counts the root session once", viaThread.Firing.Units, 1)
+	check(t, "the thread's firing is the newest", viaThread.Firing.NewestTS, 3100.0)
+
 	// No readable audit stream is unknown activity, not a silent guard.
 	blind := observed(t, scoreSession(t, r, EvidenceSet{Sessions: units, AuditPresent: false}))
 	check(t, "an absent log is not a zero", blind.Firing.Known(), false)
 }
 
-// The join is exact: a firing from another harness, another hook or another session is
-// not this window's evidence.
+// The join is exact: a firing from another harness, another hook or another session,
+// including a thread of a before-window session or a thread on another harness, is not
+// this window's evidence.
 func TestSessionFiringJoinIsExact(t *testing.T) {
 	units := append(window(1000, 12, "claude-code", "proj", "bare python here"),
 		window(3000, 12, "claude-code", "proj", "nothing here")...)
@@ -114,7 +124,11 @@ func TestSessionFiringJoinIsExact(t *testing.T) {
 		{HookID: "no-bare-python", Scope: "global", Harness: "codex", SessionID: "s3000"},
 		{HookID: "no-bare-python", Scope: "global", Harness: "claude-code", SessionID: "s1000"},
 		{HookID: "no-bare-python", Scope: "global", Harness: "claude-code", SessionID: "unknown"},
+		{HookID: "no-bare-python", Scope: "global", Harness: "codex", SessionID: "agent-7"},
+		{HookID: "no-bare-python", Scope: "global", Harness: "claude-code", SessionID: "agent-1"},
 	}
+	units[12].Sources = []SessionSource{{Path: "/t/s3000.jsonl", Threads: []string{"agent-7"}}}
+	units[0].Sources = []SessionSource{{Path: "/t/s1000.jsonl", Threads: []string{"agent-1"}}}
 	res := scoreSession(t, r, EvidenceSet{Sessions: units, Firings: wrong, AuditPresent: true})
 	check(t, "no row joins", observed(t, res).Firing.Rows, 0)
 	check(t, "and the zero is a known one", observed(t, res).Firing.Known(), true)

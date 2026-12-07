@@ -122,20 +122,18 @@ func sessionCheckActivity(record Record, units []SessionUnit, ev EvidenceSet) Ch
 	if !bound {
 		return act
 	}
-	index := map[string]string{}
-	for _, u := range units {
-		index[u.SessionID] = u.Harness
-	}
+	index := indexSessions(units)
 	hit := map[string]bool{}
 	for _, run := range ev.CheckRuns {
 		if run.CheckID != fix.ID || run.Repo != fix.Repo || run.SessionID == "" {
 			continue
 		}
-		if h, ok := index[run.SessionID]; !ok || h != run.Harness {
+		root, ok := index.root(run.SessionID, run.Harness)
+		if !ok {
 			continue
 		}
 		act.add(run, fix)
-		hit[run.SessionID] = true
+		hit[root] = true
 	}
 	act.Units = len(hit)
 	return act

@@ -73,6 +73,56 @@ type SessionSource struct {
 	EndTS      float64         `json:"end_ts"`
 	Signals    []SessionSignal `json:"signals"`
 	Instrument string          `json:"instrument,omitempty"`
+	// Threads are the subagent thread ids this file recorded under the session,
+	// sorted.
+	Threads []string `json:"threads,omitempty"`
+}
+
+// ThreadIDs lists the subagent thread ids every source recorded, sorted and unique.
+func (u SessionUnit) ThreadIDs() []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, src := range u.Sources {
+		for _, id := range src.Threads {
+			if id != "" && !seen[id] {
+				seen[id] = true
+				out = append(out, id)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// sessionIndex resolves the session id a hook recorded to the root session it
+// belongs to. A harness whose subagent hook sends the subagent's own id (Copilot
+// CLI's task subagent) reaches its root through the unit's thread ids.
+type sessionIndex map[string]sessionKey
+
+type sessionKey struct{ root, harness string }
+
+func indexSessions(units []SessionUnit) sessionIndex {
+	ix := sessionIndex{}
+	for _, u := range units {
+		ix[u.SessionID] = sessionKey{u.SessionID, u.Harness}
+	}
+	for _, u := range units {
+		for _, id := range u.ThreadIDs() {
+			if _, taken := ix[id]; !taken {
+				ix[id] = sessionKey{u.SessionID, u.Harness}
+			}
+		}
+	}
+	return ix
+}
+
+// root is the root session id that id names on harness, false when no unit holds it.
+func (ix sessionIndex) root(id, harness string) (string, bool) {
+	k, ok := ix[id]
+	if !ok || k.harness != harness {
+		return "", false
+	}
+	return k.root, true
 }
 
 // Subject reduces a session to the metadata a scope reads. A session changes no known
@@ -345,26 +395,24 @@ type Attribution struct {
 }
 
 // joinFirings counts this record's guard's firings that landed in the window's eligible
-// sessions. The join is exact on hook id, store scope, harness and root session id.
+// sessions. The join is exact on hook id, store scope, harness and session id, where
+// a subagent thread's id counts toward its root session.
 func joinFirings(units []SessionUnit, firings []Firing, fix GuardFix) (rows int, sessions int) {
 	if fix.ID == "" {
 		return 0, 0
 	}
-	index := map[string]string{} // session id -> harness
-	for _, u := range units {
-		index[u.SessionID] = u.Harness
-	}
+	index := indexSessions(units)
 	hit := map[string]bool{}
 	for _, f := range firings {
 		if !fix.fired(f) || f.SessionID == "" {
 			continue
 		}
-		harnessOf, ok := index[f.SessionID]
-		if !ok || harnessOf != f.Harness {
+		root, ok := index.root(f.SessionID, f.Harness)
+		if !ok {
 			continue
 		}
 		rows++
-		hit[f.SessionID] = true
+		hit[root] = true
 	}
 	return rows, len(hit)
 }

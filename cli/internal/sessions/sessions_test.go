@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -558,5 +559,24 @@ func TestTheLaunchDirectoryDecidesTheRootEvenWhenItResolvesToNone(t *testing.T) 
 	}
 	if got := collect("", repo).RepoRoot; got != "" {
 		t.Errorf("a session with no launch directory must stay unresolved: %q", got)
+	}
+}
+
+// A source records the subagent threads its file carried under each session, so a
+// hook that names a thread can be joined to the root.
+func TestCollectSessionRecordsTheSubagentThreads(t *testing.T) {
+	events := []transcript.Event{
+		{Kind: transcript.KindHumanTurn, SessionID: "s1", Timestamp: "2026-07-10T00:00:00Z"},
+		{Kind: transcript.KindToolCall, SessionID: "s1", ThreadID: "agent-b", Timestamp: "2026-07-10T00:00:01Z"},
+		{Kind: transcript.KindToolCall, SessionID: "s1", ThreadID: "agent-a", Timestamp: "2026-07-10T00:00:02Z"},
+		{Kind: transcript.KindToolCall, SessionID: "s1", ThreadID: "agent-b", Timestamp: "2026-07-10T00:00:03Z"},
+		{Kind: transcript.KindToolCall, SessionID: "s1", ThreadID: "s1", Timestamp: "2026-07-10T00:00:04Z"},
+	}
+	byID := map[string]*mine.SessionUnit{}
+	collectSession(stubAdapter{events: events}, transcript.Session{Path: "/t/s1.jsonl"},
+		"parser/1", report.RootResolver(), map[string]bool{}, byID)
+	got := byID["claude-code\x1fs1"].ThreadIDs()
+	if !reflect.DeepEqual(got, []string{"agent-a", "agent-b"}) {
+		t.Errorf("threads = %v, want [agent-a agent-b]", got)
 	}
 }
