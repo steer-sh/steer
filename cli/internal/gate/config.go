@@ -105,7 +105,7 @@ const InstrumentSuffix = "go-findings-v6-shell"
 const PhaseChainEnd = "chain-end"
 
 // LedgerMissNoReader is the ledger_miss the resolver stamps on a row whose harness
-// writes no transcript a harvest reads: nothing was searched, so a reader grades it
+// no ledger harvest reads (harness.Capabilities.LedgerHarvest): nothing was searched, so a reader grades it
 // as an outcome not read, never as a decision not found.
 const LedgerMissNoReader = "no-reader"
 

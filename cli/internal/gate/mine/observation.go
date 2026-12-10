@@ -351,16 +351,13 @@ func newestFiringIn(units []SessionUnit, firings []Firing, fix GuardFix) float64
 	if fix.ID == "" {
 		return 0
 	}
-	index := map[string]string{}
-	for _, u := range units {
-		index[u.SessionID] = u.Harness
-	}
+	index := indexSessions(units)
 	var newest float64
 	for _, f := range firings {
 		if !fix.fired(f) || f.SessionID == "" {
 			continue
 		}
-		if h, ok := index[f.SessionID]; !ok || h != f.Harness {
+		if _, ok := index.root(f.SessionID, f.Harness); !ok {
 			continue
 		}
 		if f.TS > newest {

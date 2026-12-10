@@ -30,3 +30,21 @@ func EachLine(path string, fn func(line []byte) bool) error {
 		}
 	}
 }
+
+// StreamLines hands each line of the transcript at path to step, in file order,
+// adding the line's bytes, newline included, to counts.Bytes before the step
+// reads it. It stops at the first error step returns and returns that error as
+// is; a read error is EachLine's. Every line reaches step, a blank one too, so
+// what an entry or a skip is stays the adapter's own decision.
+func StreamLines(path string, counts *Counts, step func(line []byte) error) error {
+	var stepErr error
+	err := EachLine(path, func(line []byte) bool {
+		counts.Bytes += int64(len(line))
+		stepErr = step(line)
+		return stepErr == nil
+	})
+	if err != nil {
+		return err
+	}
+	return stepErr
+}

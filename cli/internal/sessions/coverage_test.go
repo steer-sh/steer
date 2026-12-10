@@ -152,6 +152,7 @@ func TestCoverageCovers(t *testing.T) {
 	all := transcript.Filter{AllProjects: true}
 	repo := transcript.Filter{RepoRoot: "/r/a"}
 	proj := transcript.Filter{Projects: []string{"/w/p"}}
+	every := harnessIDs(report.Adapters(harness.Unknown))
 	cases := []struct {
 		name string
 		c    Coverage
@@ -159,15 +160,17 @@ func TestCoverageCovers(t *testing.T) {
 		days int
 		want bool
 	}{
-		{"all covers a repo", Coverage{ScannedAt: now, WindowDays: 30, AllProjects: true}, repo, 30, true},
-		{"shorter window", Coverage{ScannedAt: now, WindowDays: 7, AllProjects: true}, all, 30, false},
-		{"one harness", Coverage{ScannedAt: now, WindowDays: 30, AllProjects: true, Harness: "codex"}, all, 30, false},
-		{"older than the window", Coverage{ScannedAt: now.AddDate(0, 0, -8), WindowDays: 30, AllProjects: true}, all, 7, false},
-		{"same repo", Coverage{ScannedAt: now, WindowDays: 30, RepoRoot: "/r/a"}, repo, 30, true},
-		{"other repo", Coverage{ScannedAt: now, WindowDays: 30, RepoRoot: "/r/b"}, repo, 30, false},
-		{"repo does not cover all", Coverage{ScannedAt: now, WindowDays: 30, RepoRoot: "/r/a"}, all, 30, false},
-		{"same project", Coverage{ScannedAt: now, WindowDays: 30, Projects: []string{transcript.NormalizeProject("/w/p")}}, proj, 30, true},
-		{"project does not cover all", Coverage{ScannedAt: now, WindowDays: 30, Projects: []string{transcript.NormalizeProject("/w/p")}}, all, 30, false},
+		{"all covers a repo", Coverage{ScannedAt: now, Harnesses: every, WindowDays: 30, AllProjects: true}, repo, 30, true},
+		{"shorter window", Coverage{ScannedAt: now, Harnesses: every, WindowDays: 7, AllProjects: true}, all, 30, false},
+		{"one harness", Coverage{ScannedAt: now, WindowDays: 30, AllProjects: true, Harness: "codex", Harnesses: every}, all, 30, false},
+		{"lacks a minable harness", Coverage{ScannedAt: now, WindowDays: 30, AllProjects: true, Harnesses: every[1:]}, all, 30, false},
+		{"no harness list", Coverage{ScannedAt: now, WindowDays: 30, AllProjects: true}, all, 30, false},
+		{"older than the window", Coverage{ScannedAt: now.AddDate(0, 0, -8), Harnesses: every, WindowDays: 30, AllProjects: true}, all, 7, false},
+		{"same repo", Coverage{ScannedAt: now, Harnesses: every, WindowDays: 30, RepoRoot: "/r/a"}, repo, 30, true},
+		{"other repo", Coverage{ScannedAt: now, Harnesses: every, WindowDays: 30, RepoRoot: "/r/b"}, repo, 30, false},
+		{"repo does not cover all", Coverage{ScannedAt: now, Harnesses: every, WindowDays: 30, RepoRoot: "/r/a"}, all, 30, false},
+		{"same project", Coverage{ScannedAt: now, Harnesses: every, WindowDays: 30, Projects: []string{transcript.NormalizeProject("/w/p")}}, proj, 30, true},
+		{"project does not cover all", Coverage{ScannedAt: now, Harnesses: every, WindowDays: 30, Projects: []string{transcript.NormalizeProject("/w/p")}}, all, 30, false},
 	}
 	for _, tc := range cases {
 		if got := tc.c.Covers(tc.f, tc.days, now); got != tc.want {

@@ -36,6 +36,9 @@ type Capabilities struct {
 	HookRegistration bool
 	// Transcripts: the harness writes session transcripts Steer can mine.
 	Transcripts bool
+	// LedgerHarvest: a commit-gate ledger harvest (gate/harvests) reads this
+	// harness's transcripts for the ledgers its review sequences owe.
+	LedgerHarvest bool
 	// SubagentThreads: transcripts carry subagent threads under a root session.
 	SubagentThreads bool
 	// TrustReview: a hook stays inert until the operator trusts its current
@@ -82,6 +85,7 @@ var registry = map[ID]Harness{
 		Capabilities: Capabilities{
 			HookRegistration: true,
 			Transcripts:      true,
+			LedgerHarvest:    true,
 			SubagentThreads:  true,
 		},
 	},
@@ -95,6 +99,7 @@ var registry = map[ID]Harness{
 		Capabilities: Capabilities{
 			HookRegistration: true,
 			Transcripts:      true,
+			LedgerHarvest:    true,
 			SubagentThreads:  true,
 			TrustReview:      true,
 		},
@@ -110,6 +115,7 @@ var registry = map[ID]Harness{
 		Capabilities: Capabilities{
 			HookRegistration: true,
 			Transcripts:      true,
+			LedgerHarvest:    true,
 			// Pi runs a project-local extension only once the operator trusts
 			// it, so a registration will not prove enforcement here either.
 			TrustReview: true,
@@ -130,6 +136,8 @@ var registry = map[ID]Harness{
 		HookEnv:               CopilotHookEnv,
 		Capabilities: Capabilities{
 			HookRegistration: true,
+			Transcripts:      true,
+			SubagentThreads:  true,
 		},
 	},
 }

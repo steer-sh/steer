@@ -94,6 +94,12 @@ type Event struct {
 	Cwd string
 }
 
+// IsShellTool reports that a tool named name runs a shell command, in the
+// harnesses whose shell tool is bash, or powershell on Windows. The Shell flag is
+// what a classifier reads instead of a tool name, so it must be true for these
+// alone.
+func IsShellTool(name string) bool { return name == "bash" || name == "powershell" }
+
 // NormalizeProject collapses a path or a harness's munged form of one to a
 // canonical key: every non-alphanumeric byte becomes '-'. Harnesses name a
 // project on disk in undocumented ways, so both sides of a comparison are

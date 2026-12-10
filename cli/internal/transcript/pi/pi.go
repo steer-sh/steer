@@ -183,29 +183,9 @@ func (a Adapter) Stream(s transcript.Session, f transcript.Filter, emit func(tra
 		return counts, err
 	}
 
-	file, err := os.Open(s.Path)
-	if err != nil {
-		return counts, err
-	}
-	defer file.Close()
-
 	st := &streamState{filter: f, emit: emit, active: active, replayed: ReplayedIDs(s.Path)}
-	reader := bufio.NewReaderSize(file, 256*1024)
-	for {
-		line, readErr := reader.ReadBytes('\n')
-		if len(line) > 0 {
-			st.counts.Bytes += int64(len(line))
-			if err := st.normalize(line); err != nil {
-				return st.counts, err
-			}
-		}
-		if readErr == io.EOF {
-			return st.counts, nil
-		}
-		if readErr != nil {
-			return st.counts, readErr
-		}
-	}
+	err = transcript.StreamLines(s.Path, &st.counts, st.normalize)
+	return st.counts, err
 }
 
 // ActiveBranch returns the ids on the path from the leaf to the root. A nil set
@@ -395,7 +375,7 @@ func (st *streamState) toolCalls(content json.RawMessage, base transcript.Event)
 		}
 		e := base
 		e.Kind, e.Tool, e.ToolUseID = transcript.KindToolCall, b.Name, b.ID
-		e.Shell = isShell(b.Name)
+		e.Shell = transcript.IsShellTool(b.Name)
 		e.Target = callTarget(b.Name, b.Arguments)
 		if err := st.emit(e); err != nil {
 			return err
@@ -403,10 +383,6 @@ func (st *streamState) toolCalls(content json.RawMessage, base transcript.Event)
 	}
 	return nil
 }
-
-// isShell names the Pi tools that run a shell command. The Shell flag is what a
-// classifier reads instead of a tool name, so it must be true for these alone.
-func isShell(name string) bool { return name == "bash" || name == "powershell" }
 
 // callTarget extracts what a tool call acted on: the command for a shell call,
 // the pattern for a search, the path for a file call. A search takes both a
@@ -424,7 +400,7 @@ func callTarget(name string, raw json.RawMessage) string {
 	}
 	order := []string{args.Path, args.Pattern, args.Command}
 	switch {
-	case isShell(name):
+	case transcript.IsShellTool(name):
 		order = []string{args.Command}
 	case isSearch(name):
 		order = []string{args.Pattern, args.Path, args.Command}

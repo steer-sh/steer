@@ -84,7 +84,8 @@ func Build(opts Options) (Fresh, error) {
 	seeded := map[string]bool{}
 	read := map[string]bool{}
 	complete := true
-	for _, adapter := range report.Adapters(opts.Only) {
+	adapters := report.Adapters(opts.Only)
+	for _, adapter := range adapters {
 		root, err := adapter.Root()
 		if err != nil {
 			complete = complete && errors.Is(err, os.ErrNotExist)
@@ -117,7 +118,7 @@ func Build(opts Options) (Fresh, error) {
 		Units:    sorted(byID),
 		Read:     read,
 		Complete: complete,
-		Coverage: coverageOf(filter, now, opts.WindowDays, opts.Only),
+		Coverage: coverageOf(filter, now, opts.WindowDays, opts.Only, adapters),
 	}, nil
 }
 
@@ -126,13 +127,14 @@ func Build(opts Options) (Fresh, error) {
 // clean. The window selected the file and never trims its events: a resumed
 // session's early entries are as much its own as its late ones. A failed read adds
 // nothing. A subagent thread is provenance, so its signals land on the root's
-// snapshot.
+// snapshot, and the source records its id for a hook that names the thread.
 func collectSession(a transcript.Adapter, s transcript.Session, instrument string,
 	resolve func(string) string, seeded map[string]bool,
 	byID map[string]*mine.SessionUnit) bool {
 	c := report.NewClassifier()
 	path := sourcePath(s.Path)
 	staged := map[string]*mine.SessionSource{}
+	threads := map[string]map[string]bool{}
 
 	_, err := a.Stream(s, transcript.Filter{}, func(e transcript.Event) error {
 		if e.SessionID == "" {
@@ -142,6 +144,12 @@ func collectSession(a transcript.Adapter, s transcript.Session, instrument strin
 		if !ok {
 			src = &mine.SessionSource{Path: path, Instrument: instrument}
 			staged[e.SessionID] = src
+		}
+		if e.ThreadID != "" && e.ThreadID != e.SessionID {
+			if threads[e.SessionID] == nil {
+				threads[e.SessionID] = map[string]bool{}
+			}
+			threads[e.SessionID][e.ThreadID] = true
 		}
 		ts := parseTS(e.Timestamp)
 		if ts > 0 {
@@ -167,6 +175,10 @@ func collectSession(a transcript.Adapter, s transcript.Session, instrument strin
 	// where it started rather than to a directory an event recorded.
 	root := resolve(s.Cwd)
 	for id, src := range staged {
+		for thread := range threads[id] {
+			src.Threads = append(src.Threads, thread)
+		}
+		sort.Strings(src.Threads)
 		key := harnessID + "\x1f" + id
 		u, ok := byID[key]
 		if !ok {

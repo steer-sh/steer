@@ -5,7 +5,6 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -165,28 +164,10 @@ type toolUseInput struct {
 // a partially-written transcript must not sink the whole scan.
 func (a Adapter) Stream(s transcript.Session, f transcript.Filter, emit func(transcript.Event) error) (transcript.Counts, error) {
 	var counts transcript.Counts
-	file, err := os.Open(s.Path)
-	if err != nil {
-		return counts, err
-	}
-	defer file.Close()
-
-	reader := bufio.NewReaderSize(file, 256*1024)
-	for {
-		line, readErr := reader.ReadBytes('\n')
-		if len(line) > 0 {
-			counts.Bytes += int64(len(line))
-			if err := a.normalize(line, f, &counts, emit); err != nil {
-				return counts, err
-			}
-		}
-		if readErr == io.EOF {
-			return counts, nil
-		}
-		if readErr != nil {
-			return counts, readErr
-		}
-	}
+	err := transcript.StreamLines(s.Path, &counts, func(line []byte) error {
+		return a.normalize(line, f, &counts, emit)
+	})
+	return counts, err
 }
 
 func (a Adapter) normalize(line []byte, f transcript.Filter, counts *transcript.Counts, emit func(transcript.Event) error) error {

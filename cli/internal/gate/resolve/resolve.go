@@ -540,16 +540,16 @@ const (
 	MissEmptyRound       = "empty-round"       // a ledger names this round but has no verdict bullet under it
 )
 
-// MissNoReader is stamped instead of a join's miss on a row whose harness writes no
-// transcript a harvest reads (harness.Capabilities.Transcripts), so nothing was
+// MissNoReader is stamped instead of a join's miss on a row whose harness no ledger
+// harvest reads (harness.Capabilities.LedgerHarvest), so nothing was
 // searched; `--reresolve` re-examines it once a harvest reads that harness.
 const MissNoReader = gate.LedgerMissNoReader
 
-// unharvested reports a row whose recorded harness Steer reads no transcripts of. A
-// row with no harness, or one the registry does not name, keeps the joins.
+// unharvested reports a row whose recorded harness no ledger harvest reads. A row
+// with no harness, or one the registry does not name, keeps the joins.
 func unharvested(row resolverRow) bool {
 	entry, ok := harness.Get(harness.ID(pyStr(row["harness"])))
-	return ok && !entry.Capabilities.Transcripts
+	return ok && !entry.Capabilities.LedgerHarvest
 }
 
 var missRank = map[string]int{

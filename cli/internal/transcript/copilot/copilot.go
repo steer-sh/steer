@@ -1,7 +1,7 @@
-// Package copilot reads Copilot CLI session transcripts for the firing audit:
-// what a session did after a guard denied a call, and around a check.sh Stop
-// block. A session is one events.jsonl file of typed events in the order Copilot
-// emitted them.
+// Package copilot reads Copilot CLI session transcripts: into normalized events
+// for the report, and for the firing audit, what a session did after a guard
+// denied a call and around a check.sh Stop block. A session is one events.jsonl
+// file of typed events in the order Copilot emitted them.
 package copilot
 
 import (
@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/steer-sh/steer-cli/internal/harness"
 	"github.com/steer-sh/steer-cli/internal/transcript"
 )
 
@@ -34,12 +33,11 @@ func SessionTranscript(sessionID string) (string, error) {
 	if sessionID == "" || sessionID == "." || sessionID == ".." || filepath.Base(sessionID) != sessionID {
 		return "", fmt.Errorf("the row's session id %q names no Copilot session directory", sessionID)
 	}
-	h, _ := harness.Get(harness.Copilot)
-	home, err := h.ConfigDir(harness.GlobalScope, "")
+	root, err := Adapter{}.Root()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, "session-state", sessionID, "events.jsonl"), nil
+	return filepath.Join(root, sessionID, eventsFile), nil
 }
 
 // event is one line of events.jsonl. AgentID is set on a subagent's events and
@@ -82,15 +80,28 @@ type assistantMessage struct {
 }
 
 type toolExecution struct {
-	ToolCallID string `json:"toolCallId"`
-	ToolName   string `json:"toolName"`
-	Success    bool   `json:"success"`
+	ToolCallID string          `json:"toolCallId"`
+	ToolName   string          `json:"toolName"`
+	Arguments  json.RawMessage `json:"arguments"`
+	Success    bool            `json:"success"`
 	Result     *struct {
 		Content string `json:"content"`
 	} `json:"result"`
 	Error *struct {
 		Message string `json:"message"`
 	} `json:"error"`
+}
+
+// text is a completion's output: the error a failed call carries, else its
+// result.
+func (t toolExecution) text() string {
+	switch {
+	case t.Error != nil:
+		return t.Error.Message
+	case t.Result != nil:
+		return t.Result.Content
+	}
+	return ""
 }
 
 type hookEnd struct {
@@ -147,6 +158,18 @@ func (w *walk) note(e event) {
 	}
 }
 
+// typed reports whether m is a message a person typed. A message repeating the
+// last Stop block's reason is that hook's feedback, which Copilot delivers in the
+// user role; reading it clears the reason. Another message leaves the reason
+// pending, because no field records that the reason is the next message.
+func (w *walk) typed(m userMessage) bool {
+	if w.feedback != "" && m.Content == w.feedback {
+		w.feedback = ""
+		return false
+	}
+	return m.Source == "" && !m.AgentAuthored && !m.IsAutopilotContinuation
+}
+
 // steps renders e, and reports whether it is a message a person typed.
 func (w *walk) steps(e event) ([]transcript.ContinuationStep, bool) {
 	base := transcript.ContinuationStep{Timestamp: e.Timestamp, Entry: e.ID}
@@ -156,12 +179,8 @@ func (w *walk) steps(e event) ([]transcript.ContinuationStep, bool) {
 		if json.Unmarshal(e.Data, &m) != nil {
 			return nil, false
 		}
-		if w.feedback != "" && m.Content == w.feedback {
-			// The block's own step already carries this text.
-			w.feedback = ""
-			return nil, false
-		}
-		if m.Source != "" || m.AgentAuthored || m.IsAutopilotContinuation {
+		// A Stop block's feedback is the block's own step already.
+		if !w.typed(m) {
 			return nil, false
 		}
 		base.Kind, base.Text = transcript.StepHumanTurn, m.Content
@@ -195,13 +214,7 @@ func (w *walk) steps(e event) ([]transcript.ContinuationStep, bool) {
 			return nil, false
 		}
 		base.Kind, base.Tool, base.ToolUseID = transcript.StepToolResult, w.names[t.ToolCallID], t.ToolCallID
-		base.IsError = !t.Success
-		switch {
-		case t.Error != nil:
-			base.Text = t.Error.Message
-		case t.Result != nil:
-			base.Text = t.Result.Content
-		}
+		base.IsError, base.Text = !t.Success, t.text()
 		return []transcript.ContinuationStep{base}, false
 	case typeHookEnd:
 		reason, ok := stopBlockReason(e)
