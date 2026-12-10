@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Ask the author model how it would rule on a frozen round-1 review under one deny text.
+"""Ask the author model how it would rule on one frozen review round under one deny text.
 
-Each run stages the start's round-1 diff on its base_sha in a sandbox clone of --repo
+Each run stages the start's round diff on its base_sha in a sandbox clone of --repo
 and gives the author, with read-only tools, the user's task turns, its own commit command,
 the deny text and a read-only copy of the tree at base_sha. The author returns one ruling per distinct concern and edits nothing. Runs
 write <out>/<label>-r<n>/ with the stream, the parsed rulings and the usage.
 
 A start is a JSON file: {"session_id", "base_sha", "diff", "bundle", "prefix",
-"prefix_lines", "chain", "tasks"}: the round-1 diff, frozen review bundle, saved session
-prefix and task-turn file from the commit-review state directory, and the chain id. An
-optional "files" maps a repository-relative path to a source file: an untracked or ignored
+"prefix_lines", "chain", "tasks"}: the round's diff, frozen review bundle, saved session
+prefix with that round's prefix_lines, and task-turn file from the commit-review state
+directory, and the chain id. An optional "firing" names the round (default 1); the author
+sees only the task turns before it. An optional "files" maps a repository-relative path to a source file: an untracked or ignored
 file the author could read at round 1, copied into both trees. Claude Code needs CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY.
 """
 
@@ -49,19 +50,20 @@ Investigate as the message asks. Then end your reply with one fenced ```json blo
 "fixed" means you would change code or documentation before retrying."""
 
 
-def round1_ts(chain):
-    for path in glob.glob(str(STATE / "adjudication.*.jsonl")):
-        for line in open(path):
-            if chain in line:
-                d = json.loads(line)
-                if d.get("chain_id") == chain and d.get("firing") == 1 and d.get("phase") == "deny":
-                    return d["ts"]
-    raise ValueError("no round-1 deny for chain %s" % chain)
+def round_ts(state, chain, firing):
+    for path in glob.glob(str(Path(state) / "adjudication.*.jsonl")):
+        with open(path) as fh:
+            for line in fh:
+                if chain in line:
+                    d = json.loads(line)
+                    if d.get("chain_id") == chain and d.get("firing") == firing and d.get("phase") == "deny":
+                        return d["ts"]
+    raise ValueError("no round-%d deny for chain %s" % (firing, chain))
 
 
-def commit_command(start, repo, work):
-    """The Bash command whose round-1 deny follows prefix_lines in the saved session,
-    with the repository path, as given or resolved, rewritten to work."""
+def commit_command(start, repos, work):
+    """The Bash command whose deny first follows prefix_lines in the saved session, with
+    each of repos, as given or resolved, rewritten to work."""
     with gzip.open(start["prefix"], "rt") as fh:
         rows = [json.loads(line) for line in fh if line.strip()]
     commands = {}
@@ -80,10 +82,11 @@ def commit_command(start, repo, work):
             if (c.get("type") == "tool_result" and str(c.get("content", "")).startswith(DENY_PREFIX)
                     and "red-teamed this commit" in str(c.get("content"))):
                 command = commands[c["tool_use_id"]]
-                for real in sorted({str(repo), os.path.realpath(repo)}, key=len, reverse=True):
-                    command = command.replace(real, str(work))
-                return command
-    raise ValueError("no round-1 deny after prefix line %d" % start["prefix_lines"])
+                forms = {f for repo in repos for f in (str(repo), os.path.realpath(repo))}
+                alternation = "|".join(re.escape(f) for f in sorted(forms, key=len, reverse=True))
+                return re.sub(r"(?:^|(?<=[\s'\"=(;|&`]))(?:%s)(?=$|[/\s'\");|&`])" % alternation,
+                              lambda _: str(work), command)
+    raise ValueError("no deny after prefix line %d" % start["prefix_lines"])
 
 
 JSON_BLOCK = re.compile(r"^```json[ \t]*\n(.*?)^```[ \t]*$", re.MULTILINE | re.DOTALL)
@@ -120,7 +123,8 @@ def run_one(args, start, out):
         env = box.env()
         work = box.root / args.repo.name
         base = box.root / (args.repo.name + "-base")
-        command = commit_command(start, args.repo, work)
+        firing = start.get("firing", 1)
+        command = commit_command(start, [args.repo] + args.repo_as, work)
         if "--amend" in command:
             raise ValueError("an amend round's diff is against HEAD^, so it cannot be staged on base_sha")
         subprocess.run(["git", "clone", "-q", "--shared", "--no-checkout", str(args.repo), str(work)], check=True, env=env)
@@ -136,9 +140,9 @@ def run_one(args, start, out):
                 shutil.copyfile(source, dest)
                 if tree == base:
                     dest.chmod(0o444)
-        diff = work / ".round1.diff"
+        diff = work / (".round%d.diff" % firing)
         shutil.copy2(start["diff"], diff)
-        cutoff = round1_ts(start["chain"])
+        cutoff = round_ts(args.state, start["chain"], firing)
         turns = [json.loads(l) for l in open(start["tasks"]) if l.strip()]
         tasks = "\n".join("- " + t["text"] for t in turns if t["ts"] < cutoff)
         prompt = INSTRUCTIONS.format(work=work, diff=diff, base=base, tasks=tasks, command=command,
@@ -182,6 +186,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--start", type=Path, required=True)
     parser.add_argument("--repo", type=Path, default=REPO, help="the repository the chain committed to")
+    parser.add_argument("--repo-as", action="append", default=[], metavar="PATH",
+                        help="a path the session used for the repository, such as a container's /app")
+    parser.add_argument("--state", type=Path, default=STATE,
+                        help="the commit-review state directory that holds the chain's ledger")
     parser.add_argument("--deny", type=Path, required=True, help="the arm's rendered deny text")
     parser.add_argument("--label", required=True)
     parser.add_argument("--model", required=True)
