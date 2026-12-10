@@ -51,6 +51,7 @@ python3 tests/test_third_party_licenses.py
 # Release preparation tools use fixture repositories and fake reviewer replies.
 python3 tests/test_release_tools.py
 python3 tests/test_replay_reviewers.py
+python3 tests/test_repair_rulings.py
 python3 tests/test_ci_base.py
 python3 tests/test_revert_moves.py
 python3 tests/test_revert_rejudge.py
