@@ -261,9 +261,11 @@ func commitCalls(program *shellsyntax.Program) []commitCall {
 // hiddenCommit reports a call whose commit only the shell's expansion can show: a
 // static git with a dynamic word where an option or the subcommand goes (`git "$X"`),
 // or a dynamic command word before a static `commit` (`$G commit`). A dynamic option
-// value that stays one word (`-C "$D"`, `--work-tree="$W"`) is skipped; one that can
-// split (`$D`, "$@") is not. When unquoted option values are all that hide the commit,
-// splitValue is the first of them as written, since double quotes would keep it whole.
+// value that stays one word (`-C "$D"`, `--work-tree="$W"`) hides only a static `commit`
+// after it, since gitSubcommand reads no call with a dynamic word before its subcommand;
+// one that can split (`$D`, "$@") hides any subcommand. When unquoted option values are
+// all that hide the commit, splitValue is the first of them as written, since double
+// quotes would keep it whole.
 func hiddenCommit(call shellsyntax.Call) (hidden bool, splitValue string) {
 	args := call.Args
 	if len(args) > 0 && !args[0].Static {
@@ -275,7 +277,7 @@ func hiddenCommit(call shellsyntax.Call) (hidden bool, splitValue string) {
 	if !ok {
 		return false, ""
 	}
-	split := ""
+	split, dynamic := "", false
 	// splitting records a splitting option value and reports whether the scan goes on:
 	// one that quotes cannot keep whole hides the commit by another cause.
 	splitting := func(word shellsyntax.Word) bool {
@@ -285,10 +287,19 @@ func hiddenCommit(call shellsyntax.Call) (hidden bool, splitValue string) {
 		}
 		return value != ""
 	}
+	// at reports the call hidden by the options before sub; quoting cannot reveal a
+	// commit behind a dynamic value, so that refusal names no split value.
+	at := func(sub string) (bool, string) {
+		if dynamic && sub == "commit" {
+			return true, ""
+		}
+		return split != "", split
+	}
 	for i := gitArg + 1; i < len(args); i++ {
 		if !args[i].Static {
 			if attachedLongOption.MatchString(args[i].Raw) {
 				if !args[i].Splits || splitting(args[i]) {
+					dynamic = true
 					continue
 				}
 			}
@@ -299,13 +310,17 @@ func hiddenCommit(call shellsyntax.Call) (hidden bool, splitValue string) {
 			if i+1 < len(args) && !args[i+1].Static {
 				return true, ""
 			}
-			break
+			if i+1 < len(args) {
+				token = args[i+1].Value
+			}
+			return at(token)
 		}
 		if !strings.HasPrefix(token, "-") {
-			break
+			return at(token)
 		}
 		if name, _, attached := strings.Cut(token, "="); takesGitValue(name) && !attached {
 			i++
+			dynamic = dynamic || i < len(args) && !args[i].Static
 			if i < len(args) && args[i].Splits && !splitting(args[i]) {
 				return true, ""
 			}

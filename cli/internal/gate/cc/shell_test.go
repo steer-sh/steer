@@ -211,6 +211,10 @@ func TestDetectClassifiesLooseMatches(t *testing.T) {
 		{`git -c "$K" log`, NoCommit, "...for -c too"},
 		{`git -C $D status`, PossibleCommit, "an unquoted option value can split into a subcommand"},
 		{`git -C $(pwd)/r status`, PossibleCommit, "...as can a command substitution"},
+		{`git -c "$K" ` + c + ` -m x`, PossibleCommit, "the parser reads no commit behind a dynamic option value"},
+		{`git -C "$(pwd || echo .)" ` + c + ` -m x`, PossibleCommit, "...whose text also ends the loose scan"},
+		{`git --work-tree="$(a; b)" ` + c + ` -m x`, PossibleCommit, "...as an attached long option"},
+		{"git -c x=\"$(a\nb)\" -- " + c + " -m x", PossibleCommit, "...or before --"},
 		{`git -C "$@"`, PossibleCommit, `"$@" gives one word per parameter`},
 		{`git -C "${D[@]}" status`, PossibleCommit, "...as does a quoted array expansion"},
 		{`git -C "${D[0]}" status`, NoCommit, "one quoted array element is one word"},
@@ -278,6 +282,7 @@ func TestUnquotedOptionValueRefusalTeachesQuoting(t *testing.T) {
 		`git -C $D "$X"`,
 		`git -C $D -C "$@" status`,
 		`git -C $D -- "$X"`,
+		`git -C $D -c "$(a || b)" ` + c + ` -m x`,
 	}
 	for _, cmd := range generic {
 		if reason, _ := DetectionDeny(cmd); reason != possibleCommitReason {
