@@ -52,7 +52,8 @@ func TestReviewerArgvPerProvider(t *testing.T) {
 					usage = c.Argv[i+1]
 				}
 				want = []string{"-p", c.Prompt, "--output-format", "json", "--no-custom-instructions",
-					"--disable-builtin-mcps", "--no-ask-user", "--sync-session=off", "--usage-output-file", usage,
+					"--disable-builtin-mcps", "--no-ask-user", "--sync-session=off",
+					"--available-tools=view,glob,grep", "--usage-output-file", usage,
 					"--deny-tool=shell", "--deny-tool=write", "--deny-tool=memory", "--deny-tool=url",
 					"--model", "model-copilot", "--reasoning-effort", "high"}
 			}

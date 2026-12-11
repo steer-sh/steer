@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/steer-sh/steer-cli/internal/gate"
 )
@@ -24,7 +25,11 @@ type Copilot struct {
 	Binary string
 }
 
-// copilotDeniedTools are the permission kinds a review is denied: every kind but
+// copilotReadTools are the only tools a review's model sees. Copilot's other built-in
+// tools include subagents, skills, workflows and SQL, which no permission kind covers.
+const copilotReadTools = "view,glob,grep"
+
+// copilotDeniedTools are the permission kinds a review is also denied: every kind but
 // read. A deny rule outranks any allow rule.
 var copilotDeniedTools = []string{"shell", "write", "memory", "url"}
 
@@ -56,7 +61,8 @@ func (c *Copilot) Review(ctx context.Context, prompt, cwd string) gate.RawRun {
 	defer os.RemoveAll(home)
 	usageFile := filepath.Join(home, "usage.json")
 	argv := []string{c.binary(), "-p", prompt, "--output-format", "json", "--no-custom-instructions",
-		"--disable-builtin-mcps", "--no-ask-user", "--sync-session=off", "--usage-output-file", usageFile}
+		"--disable-builtin-mcps", "--no-ask-user", "--sync-session=off", "--available-tools=" + copilotReadTools,
+		"--usage-output-file", usageFile}
 	for _, kind := range copilotDeniedTools {
 		argv = append(argv, "--deny-tool="+kind)
 	}
@@ -71,11 +77,10 @@ func (c *Copilot) Review(ctx context.Context, prompt, cwd string) gate.RawRun {
 	usage := readCopilotUsage(usageFile)
 	if failed {
 		if raw.Outcome == gate.OutcomeExit {
-			note := stream.failure
-			if note == "" && !strings.Contains(raw.Detail, firstLine(stderr)) {
-				note = firstLine(stderr)
+			if cause := joinCauses(stream.failure, stderrCause(stderr)); cause != "" {
+				code, _, _ := strings.Cut(raw.Detail, " ")
+				raw.Detail = code + " " + cause
 			}
-			raw.Detail = withReplyText(raw.Detail, note)
 		}
 		raw.Usage = usage
 		return raw
@@ -86,14 +91,11 @@ func (c *Copilot) Review(ctx context.Context, prompt, cwd string) gate.RawRun {
 	status, detail := "SUCCESS", ""
 	switch {
 	case stream.failure != "":
-		status, detail = "ERROR", stream.failure
+		status, detail = "ERROR", joinCauses(stream.failure, stderrCause(stderr))
 	case stream.exitCode == nil:
-		status, detail = "ERROR", "the stream ended without a result"
+		status, detail = "ERROR", joinCauses("the stream ended without a result", stderrCause(stderr))
 	case *stream.exitCode != 0:
-		status, detail = "ERROR", "the result reports a failed session"
-	}
-	if status == "ERROR" && detail == "" {
-		detail = stderrTail(stderr)
+		status, detail = "ERROR", joinCauses("the result reports a failed session", stderrCause(stderr))
 	}
 	return gate.RawRun{
 		Response:      strings.TrimSpace(stream.reply),
@@ -127,22 +129,58 @@ func copilotEnv(home string) []string {
 	return append(env, "COPILOT_HOME="+home)
 }
 
-// firstLine is the first non-empty line of text. Copilot opens its stderr with the
-// cause of a failed start and follows it with advice, which a tail would keep instead.
-func firstLine(text string) string {
-	for _, line := range strings.Split(text, "\n") {
-		if line = strings.TrimSpace(line); line != "" {
+// stderrCause is the line of Copilot's stderr that names why it failed: the first
+// line that opens with "Error:", else the first non-empty line that is no warning.
+// A run in an untrusted checkout opens its stderr with a warning that the checkout's
+// hooks were skipped, and Copilot follows an error with advice a tail would keep.
+func stderrCause(stderr string) string {
+	var other string
+	for _, line := range strings.Split(stderr, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "Error:"):
 			return line
+		case other == "" && line != "" && !strings.HasPrefix(line, "Warning:"):
+			other = line
 		}
 	}
-	return ""
+	return other
+}
+
+// joinCauses joins the non-empty causes, each cut by headCut, once each.
+func joinCauses(causes ...string) string {
+	var kept []string
+	for _, cause := range causes {
+		if cause != "" && !slices.Contains(kept, headCut(cause)) {
+			kept = append(kept, headCut(cause))
+		}
+	}
+	return strings.Join(kept, "; ")
+}
+
+// copilotCauseChars bounds, in bytes, each cause a failure detail joins, so two causes
+// and the exit code fit inside the ledger's limit on a detail.
+const copilotCauseChars = 140
+
+// headCut keeps the start of a line, where its cause is, within copilotCauseChars bytes.
+func headCut(line string) string {
+	if len(line) <= copilotCauseChars {
+		return line
+	}
+	end := copilotCauseChars
+	for end > 0 && !utf8.RuneStart(line[end]) {
+		end--
+	}
+	return line[:end] + "…"
 }
 
 // copilotEvent is one line of `copilot --output-format json`, with only the fields
 // the reviewer reads.
 type copilotEvent struct {
 	Type string `json:"type"`
-	Data *struct {
+	// AgentID is set on a subagent's events.
+	AgentID string `json:"agentId"`
+	Data    *struct {
 		Content string `json:"content"`
 		Model   string `json:"model"`
 		Message string `json:"message"`
@@ -161,12 +199,13 @@ type copilotStream struct {
 
 // parseCopilotStream reads the JSON Lines of a Copilot run, skipping event types it
 // does not know. parsed is false when no line is an event. An assistant message that
-// only requests tools has no content, so the reply is the last one that has some.
+// only requests tools has no content, so the reply is the last one that has some,
+// from the main agent rather than a subagent.
 func parseCopilotStream(stdout string) (stream copilotStream, parsed bool) {
 	parsed = scanEvents(stdout, func(e *copilotEvent) string { return e.Type }, func(event *copilotEvent) {
 		switch event.Type {
 		case "assistant.message":
-			if event.Data != nil && strings.TrimSpace(event.Data.Content) != "" {
+			if event.AgentID == "" && event.Data != nil && strings.TrimSpace(event.Data.Content) != "" {
 				stream.reply = event.Data.Content
 				stream.responseModel = event.Data.Model
 			}

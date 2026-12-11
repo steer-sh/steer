@@ -345,6 +345,7 @@ class LiveReviewerRunner(unittest.TestCase):
             {"type": "user.message", "data": {"content": "average.py: the divisor is len(values)"}},
             {"type": "assistant.message", "data": {"content": "Reading average.py for its divisor."}},
             {"type": "assistant.message", "data": {"content": "[1] FILE: other.py CLAIM: style"}},
+            {"type": "assistant.message", "agentId": "sub-1", "data": {"content": "average.py divisor note"}},
             {"type": "assistant.message", "data": {"content": ""}}))
         self.assertNotIn("average.py", live_reviewers.reply_text("copilot", stdout))
         self.assertIn("other.py", live_reviewers.reply_text("copilot", stdout))

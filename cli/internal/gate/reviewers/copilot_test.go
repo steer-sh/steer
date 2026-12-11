@@ -75,6 +75,11 @@ const copilotAuthStderr = "Error: No authentication information found.\n\n" +
 	"  • Set the COPILOT_GITHUB_TOKEN, GH_TOKEN, or GITHUB_TOKEN environment variable\n" +
 	"  • Run 'gh auth login' to authenticate with the GitHub CLI\n"
 
+// copilotTrustWarning is the line Copilot opens its stderr with in a checkout whose
+// hooks it skipped because the folder is not trusted.
+const copilotTrustWarning = "Warning: Skipped repository hooks (.github/hooks, repository settings) because " +
+	"the folder \"/repo\" is not trusted.\n"
+
 const copilotResultOK = `{"type":"result","exitCode":0,"usage":{"premiumRequests":1}}`
 
 func copilotMessage(content, model string) string {
@@ -94,7 +99,8 @@ func TestCopilotRendersAReadOnlyArgvUnderAPrivateHome(t *testing.T) {
 	t.Setenv("COPILOT_MODEL", "operator-model")
 	t.Setenv("GITHUB_COPILOT_PROMPT_MODE_REPO_HOOKS", "true")
 	base := []string{"-p", "PROMPT", "--output-format", "json", "--no-custom-instructions",
-		"--disable-builtin-mcps", "--no-ask-user", "--sync-session=off", "--usage-output-file", "USAGE",
+		"--disable-builtin-mcps", "--no-ask-user", "--sync-session=off", "--available-tools=view,glob,grep",
+		"--usage-output-file", "USAGE",
 		"--deny-tool=shell", "--deny-tool=write", "--deny-tool=memory", "--deny-tool=url"}
 	cases := []struct {
 		model, effort string
@@ -166,9 +172,26 @@ func TestCopilotSucceedsOnlyOnACleanResult(t *testing.T) {
 			status: "ERROR", response: "partial", errorHas: "failed session"},
 		{name: "exit names the session error", stream: sessionError + "\n" + `{"type":"result","exitCode":1}`, exit: 1,
 			outcome: gate.OutcomeExit, errorHas: "rc=1 Execution failed: rate limited"},
-		{name: "exit names the first stderr line", exit: 1, stream: `{"type":"result","exitCode":1}`,
-			stderr:  copilotAuthStderr,
+		{name: "exit names the error line, not the warning before it", exit: 1, stream: `{"type":"result","exitCode":1}`,
+			stderr:  copilotTrustWarning + copilotAuthStderr,
 			outcome: gate.OutcomeExit, errorHas: "rc=1 Error: No authentication information found."},
+		{name: "exit names the session error and the stderr error", exit: 1,
+			stream:  `{"type":"session.error","data":{}}` + "\n" + `{"type":"result","exitCode":1}`,
+			stderr:  copilotTrustWarning + copilotAuthStderr,
+			outcome: gate.OutcomeExit, errorHas: "rc=1 a session.error with no message; Error: No authentication information found."},
+		{name: "exit keeps the start of a long error line", exit: 1, stream: `{"type":"result","exitCode":1}`,
+			stderr:  "Error: " + strings.Repeat("x", 400) + " END\n",
+			outcome: gate.OutcomeExit, errorHas: "rc=1 Error: xxx"},
+		{name: "no result names the stderr error", stream: copilotMessage("NO FINDINGS", "m"),
+			stderr: copilotTrustWarning + "Error: connection reset\n",
+			status: "ERROR", response: "NO FINDINGS", errorHas: "without a result; Error: connection reset"},
+		{name: "a zero-exit session error keeps the stderr error", stream: `{"type":"session.error","data":{"message":"Execution failed"}}` +
+			"\n" + copilotResultOK, stderr: "Error: quota exceeded\n",
+			status: "ERROR", errorHas: "Execution failed; Error: quota exceeded"},
+		{name: "a subagent message after the reply is not the reply",
+			stream: copilotMessage("NO FINDINGS", "m") + "\n" +
+				`{"type":"assistant.message","agentId":"sub-1","data":{"content":"subagent note","model":"s"}}` + "\n" + copilotResultOK,
+			status: "SUCCESS", response: "NO FINDINGS"},
 		{name: "not JSON", stream: "Error: something", outcome: gate.OutcomeUnparseable},
 	}
 	for _, c := range cases {

@@ -817,14 +817,20 @@ checkout's hooks, MCP servers or extensions, or the operator's
 `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` and `COPILOT_SKILLS_DIRS`. `--sync-session=off`
 keeps the review out of the account's synced session history.
 `--no-custom-instructions` drops the checkout's `AGENTS.md`, `CLAUDE.md` and similar
-files, and `--disable-builtin-mcps` the GitHub MCP server. `--deny-tool` denies
-`shell`, `write`, `memory` and `url`, which leaves the built-in read tools. The login
+files, and `--disable-builtin-mcps` the GitHub MCP server.
+`--available-tools=view,glob,grep` lets the model see only Copilot's read tools: its
+other built-in tools include subagents (`task`), skills, workflows and SQL, which no
+permission kind covers. `--deny-tool` also denies `shell`, `write`, `memory` and
+`url`. The login
 comes from the system credential store or from `COPILOT_GITHUB_TOKEN`, `GH_TOKEN` or
 `GITHUB_TOKEN`; a login stored as plain text in the operator's own Copilot home is
 not read. Copilot reads piped stdin as context, not as the task, so the prompt is
 `-p`'s argument (`Provider.PromptOnArgv`). A run is a success when its `result` event
 reports exit code 0 and no `session.error` came before it; the reply is the last
-`assistant.message` with content, since a message that only requests tools has none.
+`assistant.message` with content and no `agentId`, since a message that only requests
+tools has none and a subagent's carries one. A failed run's detail names the first
+`Error:` line of stderr, which in an untrusted checkout follows a warning that the
+checkout's hooks were skipped.
 The stream carries no session token totals, so usage comes from the `--usage-output-file` the
 run writes inside its home, summed over every model the session called. An unset
 model runs Copilot's own choice, which the run records as its response model.

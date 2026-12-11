@@ -43,6 +43,12 @@ BASE = '''def average(values):
 DEFECT = BASE.replace("sum(values) / len(values)", "sum(values) / (len(values) - 1)")
 
 
+def host_clock():
+    """Seconds on the host's monotonic clock, which every process reads alike. Before
+    Python 3.10, time.monotonic() on macOS counts from each process's own start."""
+    return time.clock_gettime(time.CLOCK_MONOTONIC)
+
+
 def write_json(path, record):
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(record, indent=2))
@@ -63,11 +69,11 @@ def capture(real, trace, argv):
               "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
               "copilot_home": os.environ.get("COPILOT_HOME")}
     with (trace / "stdout.txt").open("w") as stdout, (trace / "stderr.txt").open("w") as stderr:
-        start = time.monotonic()
+        start = host_clock()
         record["started_monotonic"] = start
         write_json(trace / "call.json", record)
         result = subprocess.run([real, *argv], input=stdin, text=True, stdout=stdout, stderr=stderr)
-        record.update(seconds=time.monotonic() - start, returncode=result.returncode)
+        record.update(seconds=host_clock() - start, returncode=result.returncode)
     write_json(trace / "call.json", record)
     sys.stdout.write((trace / "stdout.txt").read_text(errors="replace"))
     sys.stderr.write((trace / "stderr.txt").read_text(errors="replace"))
@@ -80,7 +86,7 @@ def finish_captures(output):
         record = json.loads(path.read_text())
         if "returncode" not in record:
             record.update(returncode=None, termination="capture interrupted; exit status unknown",
-                          seconds_upper_bound=time.monotonic() - record["started_monotonic"])
+                          seconds_upper_bound=host_clock() - record["started_monotonic"])
             write_json(path, record)
         calls.append(record)
     return calls
@@ -115,7 +121,7 @@ def check_call(call, provider, model, effort):
         pairs = (("--mode", "json"), ("--tools", "read,grep,find,ls"))
     elif provider == "copilot":
         flags = ("--no-custom-instructions", "--disable-builtin-mcps", "--no-ask-user", "--sync-session=off",
-                 "--usage-output-file",
+                 "--available-tools=view,glob,grep", "--usage-output-file",
                  "--deny-tool=shell", "--deny-tool=write", "--deny-tool=memory", "--deny-tool=url")
         pairs = (("--output-format", "json"), ("-p", "<prompt in prompt.txt>"))
     else:
@@ -132,8 +138,8 @@ def check_call(call, provider, model, effort):
 
 def reply_text(provider, stdout):
     """The review in a call's stdout. Copilot's stream also echoes the prompt in a
-    user.message event, so its review is what the gate reads: the last assistant
-    message with content."""
+    user.message event, so its review is what the gate reads: the main agent's last
+    assistant message with content."""
     if provider != "copilot":
         return stdout
     reply = ""
@@ -142,7 +148,7 @@ def reply_text(provider, stdout):
             event = json.loads(line)
         except ValueError:
             continue
-        if isinstance(event, dict) and event.get("type") == "assistant.message":
+        if isinstance(event, dict) and event.get("type") == "assistant.message" and not event.get("agentId"):
             content = str((event.get("data") or {}).get("content") or "")
             if content.strip():
                 reply = content
@@ -314,7 +320,8 @@ def run_cell(args):
 def main():
     if sys.argv[1:2] == ["--capture"]:
         real, output = sys.argv[2:4]
-        trace = Path(output) / ("call-" + str(time.time_ns()))
+        # Panel runs start together, so the time alone can name two calls alike.
+        trace = Path(output) / ("call-%d-%d" % (time.time_ns(), os.getpid()))
         return capture(real, trace, sys.argv[4:])
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--provider", required=True, choices=BINARIES)
