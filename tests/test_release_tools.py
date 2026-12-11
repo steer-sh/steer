@@ -340,6 +340,15 @@ class LiveReviewerRunner(unittest.TestCase):
         self.assertEqual(result["ledger"][0]["reviewers"], 2)
         self.assertGreater(result["live_overlap_seconds"], 0)
 
+    def test_copilot_reply_is_the_last_assistant_message(self):
+        stdout = "\n".join(json.dumps(e) for e in (
+            {"type": "user.message", "data": {"content": "average.py: the divisor is len(values)"}},
+            {"type": "assistant.message", "data": {"content": "Reading average.py for its divisor."}},
+            {"type": "assistant.message", "data": {"content": "[1] FILE: other.py CLAIM: style"}},
+            {"type": "assistant.message", "data": {"content": ""}}))
+        self.assertNotIn("average.py", live_reviewers.reply_text("copilot", stdout))
+        self.assertIn("other.py", live_reviewers.reply_text("copilot", stdout))
+
     def test_copilot_calls_must_not_share_a_home(self):
         shared = {"copilot_home": "/private/shared-home"}
         failures = live_reviewers.check_copilot_homes([shared, dict(shared)], Path("/sandbox"))

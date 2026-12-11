@@ -130,6 +130,25 @@ def check_call(call, provider, model, effort):
     return failures
 
 
+def reply_text(provider, stdout):
+    """The review in a call's stdout. Copilot's stream also echoes the prompt in a
+    user.message event, so its review is what the gate reads: the last assistant
+    message with content."""
+    if provider != "copilot":
+        return stdout
+    reply = ""
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "assistant.message":
+            content = str((event.get("data") or {}).get("content") or "")
+            if content.strip():
+                reply = content
+    return reply
+
+
 def check_copilot_homes(calls, home):
     """Every Copilot call ran in its own private home, which the reviewer removed."""
     homes = [call.get("copilot_home") for call in calls]
@@ -265,7 +284,7 @@ def run_cell(args):
         if any("sum(values) / (len(values) - 1)" not in (d / "prompt.txt").read_text() for d in live):
             report["failures"].append("a live prompt did not carry the planted defect")
         if live and not any("average.py" in r and re.search(r"zero|singleton|divis|denominator|off.by.one", r, re.I)
-                            for r in ((d / "stdout.txt").read_text() for d in live)):
+                            for r in (reply_text(args.provider, (d / "stdout.txt").read_text()) for d in live)):
             report["failures"].append("no live reply identified the planted arithmetic defect")
         if args.runs > 1 and len(calls) > 2:
             report["live_overlap_seconds"] = overlap(calls[1:])
