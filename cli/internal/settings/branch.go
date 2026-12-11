@@ -182,20 +182,20 @@ func envDropsFile(file config.Config) bool {
 }
 
 // BranchProviderRefusal is the reason provider cannot review a branch, or nil when
-// it can or no provider spells it. agy takes the prompt on its command line, which
-// a branch diff overruns, and cannot search the repository.
+// it can or no provider spells it. A provider that takes the prompt on its command
+// line cannot, because a branch diff overruns that limit.
 func BranchProviderRefusal(provider string) error {
 	p, ok := reviewers.FindProvider(provider)
 	if !ok || branchCapable(p) {
 		return nil
 	}
 	return fmt.Errorf("the %s reviewer cannot review a branch: it takes the prompt on its command line, "+
-		"which a branch diff overruns, and it cannot search the repository; set branch_reviewer.provider "+
-		"to one of %s", p.ID, strings.Join(branchProviderNames(), ", "))
+		"which a branch diff overruns; set branch_reviewer.provider to one of %s",
+		p.ID, strings.Join(branchProviderNames(), ", "))
 }
 
 // branchCapable reports whether p can review a branch.
-func branchCapable(p reviewers.Provider) bool { return p.ID != "agy" }
+func branchCapable(p reviewers.Provider) bool { return !p.PromptOnArgv }
 
 // branchProviderNames lists the IDs of the providers that can review a branch.
 func branchProviderNames() []string {

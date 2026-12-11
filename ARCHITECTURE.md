@@ -805,6 +805,36 @@ non-zero exit the reviewer runs `pi auth check --model … --json --no-refresh` 
 a not-ready result in the run's detail, because Pi's own message opens a stderr
 whose tail is document paths. An unset model runs Pi's own default.
 
+The Copilot CLI reviewer (`reviewers/copilot.go`) runs `copilot -p <prompt>
+--output-format json` under a private `COPILOT_HOME` that it removes after the run.
+Copilot reads user hooks, plugins, MCP servers, personal instructions, trusted folders
+and saved sessions from that home, so a review loads none of the operator's, saves no
+session to their history, and treats the checkout as untrusted, which skips the
+repository's `.github/hooks/` and the hooks in its `.claude/settings.json`. The run
+does not inherit `COPILOT_ALLOW_ALL`, which would trust the checkout, a
+`GITHUB_COPILOT_PROMPT_MODE_*` variable, which opts a prompt-mode session into the
+checkout's hooks, MCP servers or extensions, or the operator's
+`COPILOT_CUSTOM_INSTRUCTIONS_DIRS` and `COPILOT_SKILLS_DIRS`. `--sync-session=off`
+keeps the review out of the account's synced session history.
+`--no-custom-instructions` drops the checkout's `AGENTS.md`, `CLAUDE.md` and similar
+files, and `--disable-builtin-mcps` the GitHub MCP server.
+`--available-tools=view,glob,grep` lets the model see only Copilot's read tools: its
+other built-in tools include subagents (`task`), skills, workflows and SQL, which no
+permission kind covers. `--deny-tool` also denies `shell`, `write`, `memory` and
+`url`. The login
+comes from the system credential store or from `COPILOT_GITHUB_TOKEN`, `GH_TOKEN` or
+`GITHUB_TOKEN`; a login stored as plain text in the operator's own Copilot home is
+not read. Copilot reads piped stdin as context, not as the task, so the prompt is
+`-p`'s argument (`Provider.PromptOnArgv`). A run is a success when its `result` event
+reports exit code 0 and no `session.error` came before it; the reply is the last
+`assistant.message` with content and no `agentId`, since a message that only requests
+tools has none and a subagent's carries one. A failed run's detail names the first
+`Error:` line of stderr, which in an untrusted checkout follows a warning that the
+checkout's hooks were skipped.
+The stream carries no session token totals, so usage comes from the `--usage-output-file` the
+run writes inside its home, summed over every model the session called. An unset
+model runs Copilot's own choice, which the run records as its response model.
+
 The `openai-compatible` provider (`reviewers/chatapi.go`) runs no process. With
 `reviewer.api.tools` off (the default) it sends the rendered prompt in one
 `POST {base_url}/chat/completions` and reads no file, so the prompt is its whole
@@ -1115,8 +1145,8 @@ rows carry `gate.BranchInstrumentSuffix`; it attaches no `BuildContext` callers,
 because a CLI reviewer, or an API reviewer with `reviewer.api.tools` on, can read the
 repository at HEAD with its own tools. An API reviewer with tools off reads only the
 diff, and the command warns that it does; one in `auto` falls back to the diff alone
-when the endpoint refuses tools, as for a commit. agy, which cannot search and takes its
-prompt on argv, is refused. The panel is the commit
+when the endpoint refuses tools, as for a commit. A provider that takes its prompt on
+argv (`Provider.PromptOnArgv`: agy and Copilot CLI) is refused. The panel is the commit
 gate's `Panel`, configured by `settings.BranchConfig`: the `branch_reviewer.*` keys
 inherit `reviewer.*` (a different provider drops the inherited model and effort),
 with their own runs, timeout and API tool-loop caps. A CLI reviewer's effort defaults

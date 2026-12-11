@@ -44,6 +44,9 @@ type Provider struct {
 	// API marks a provider that sends to an endpoint with a key, which a probe reads
 	// from the configuration rather than PATH.
 	API bool
+	// PromptOnArgv marks a CLI that takes the prompt as a command-line argument, whose
+	// size limit a branch diff overruns.
+	PromptOnArgv bool
 	// validate refuses options the reviewer cannot run with. It is nil when every
 	// option has a default.
 	validate func(Options) error
@@ -57,7 +60,7 @@ const APIProviderID = "openai-compatible"
 // providers is the supported set, in the order an editor lists it.
 var providers = []Provider{
 	{
-		ID: "agy", Label: "Antigravity", Executable: "agy",
+		ID: "agy", Label: "Antigravity", Executable: "agy", PromptOnArgv: true,
 		Efforts: []string{"low", "medium", "high"},
 		build:   func(o Options) gate.Reviewer { return NewAgy(o.Model, o.Effort) },
 	},
@@ -75,6 +78,11 @@ var providers = []Provider{
 		ID: "pi", Label: "Pi", Executable: "pi",
 		Efforts: []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"},
 		build:   func(o Options) gate.Reviewer { return NewPi(o.Model, o.Effort) },
+	},
+	{
+		ID: "copilot", Label: "Copilot CLI", Executable: "copilot", PromptOnArgv: true,
+		Efforts: []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"},
+		build:   func(o Options) gate.Reviewer { return NewCopilot(o.Model, o.Effort) },
 	},
 	{
 		ID: APIProviderID, Label: "OpenAI-compatible API", API: true,

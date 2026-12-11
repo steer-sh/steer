@@ -2,7 +2,7 @@
 name: steer-setup
 description: Set up steer after installing the plugin — pick a reviewer (a CLI or an OpenAI-compatible API) and model, arm the commit gate for this agent, and place the stable executable. Use for first-time steer setup, when adding a second harness (Claude Code, Codex, Pi or Copilot CLI) to an existing steer install, or when the user asks to configure, arm or repair the commit gate. Also arms repository checks at turn end and moves a personal check gate into Steer.
 user-invocable: true
-compatibility: Runs the bundled launcher at the plugin root (CLAUDE_PLUGIN_ROOT on Claude Code, two directories above this skill on Codex, Pi and Copilot CLI), or the steer CLI from PATH. Writes ~/.steer/config.json and the invoking harness's hook registration. Needs an installed, authenticated reviewer CLI — claude, codex, agy or pi — or an OpenAI-compatible endpoint and an API key the user stores in their own terminal.
+compatibility: Runs the bundled launcher at the plugin root (CLAUDE_PLUGIN_ROOT on Claude Code, two directories above this skill on Codex, Pi and Copilot CLI), or the steer CLI from PATH. Writes ~/.steer/config.json and the invoking harness's hook registration. Needs an installed, authenticated reviewer CLI — claude, codex, agy, pi or copilot — or an OpenAI-compatible endpoint and an API key the user stores in their own terminal.
 allowed-tools: Bash(steer *), Read
 ---
 
@@ -106,6 +106,19 @@ When the user chooses `pi`, tell them three things before you write the choice:
   for example because a diff asks it to, goes to their model provider.
 - Pi has no reviewer default in Steer. Ask for the model as `provider/id`, as
   `pi --list-models` prints it, and write it in the model step below.
+
+When the user chooses `copilot`, tell them three things before you write the choice:
+
+- A review uses their Copilot login from the system credential store, or a
+  `COPILOT_GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN` variable. A login that
+  Copilot stored as plain text, which happens on a machine with no credential
+  store, does not reach a review; there, export one of those variables for the
+  harness.
+- A review loads none of their Copilot hooks, plugins, MCP servers or
+  instructions, saves no session, and has no shell, edit, memory or web tool.
+- Each reviewer run is one Copilot session and counts against their Copilot
+  plan; a commit costs as many sessions as the panel has runs. Copilot has no
+  reviewer default in Steer: an empty model lets Copilot choose.
 
 When the user chooses `openai-compatible`, follow **The API reviewer** below
 instead of the rest of this step.
@@ -231,8 +244,8 @@ installs self-protection, which blocks an agent from changing this setting. Skip
 when Step 1's `config show` already reads `branch_reviewer.before_pr` as `on`, on
 the adding-a-harness path, when Step 3 armed one project only (the gate is a
 global guard and would hold pull requests in every repository), and when the
-reviewer is `agy` with no `branch_reviewer.provider` set, since branch review
-refuses `agy`. Ask in one
+reviewer is `agy` or `copilot` with no `branch_reviewer.provider` set, since
+branch review refuses both. Ask in one
 question: with it on, an agent's `gh pr create` on a branch of two or more commits
 (`branch_reviewer.before_pr_min_commits`) is denied until `/steer-review` has
 reviewed HEAD and recorded its rulings on any findings. It is off by default;

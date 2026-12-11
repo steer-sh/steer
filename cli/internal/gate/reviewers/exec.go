@@ -1,6 +1,6 @@
 // Package reviewers holds the reviewer providers the commit gate can drive: agy,
-// Codex, `claude -p` (default), Pi, and an OpenAI-compatible endpoint. Each turns one
-// prompt into one raw run; the engine classifies and pools them.
+// Codex, `claude -p` (default), Pi, Copilot CLI, and an OpenAI-compatible endpoint.
+// Each turns one prompt into one raw run; the engine classifies and pools them.
 package reviewers
 
 import (
@@ -23,8 +23,14 @@ import (
 // child: the stdlib default kills only the immediate child PID, and a reviewer CLI spawns
 // children that would outlive it holding a model call open.
 func runProcess(ctx context.Context, cwd string, argv []string, stdin string) (stdout, stderr string, raw gate.RawRun, failed bool) {
+	return runProcessEnv(ctx, cwd, argv, stdin, nil)
+}
+
+// runProcessEnv is runProcess with the process's environment; nil inherits this one.
+func runProcessEnv(ctx context.Context, cwd string, argv []string, stdin string, env []string) (stdout, stderr string, raw gate.RawRun, failed bool) {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = cwd
+	cmd.Env = env
 	procgroup.Set(cmd)
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)

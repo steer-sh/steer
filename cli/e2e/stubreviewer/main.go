@@ -1,5 +1,5 @@
 // Command stubreviewer stands in for a reviewer CLI in the end-to-end suite. Linked
-// on PATH as agy, claude or codex, it takes that name as its provider, accepts only
+// on PATH as agy, claude, codex or copilot, it takes that name as its provider, accepts only
 // the argv the gate's adapter for that provider builds, and answers in that
 // provider's reply format with the mode its script names for the call.
 package main
@@ -154,8 +154,67 @@ func parseArgv(call *Call) error {
 			return fmt.Errorf("want --json --skip-git-repo-check --ephemeral --ignore-user-config --sandbox read-only --disable hooks --disable apps, got %q", args)
 		}
 		call.Prompt = call.Stdin
+	case "copilot":
+		return parseCopilotArgv(call, value)
 	default:
 		return fmt.Errorf("unknown provider name %q", call.Provider)
+	}
+	return nil
+}
+
+// copilotUsageFile is where a copilot call writes its usage, as --usage-output-file
+// names it.
+var copilotUsageFile string
+
+// parseCopilotArgv accepts the copilot adapter's argv: the prompt as -p's argument,
+// only the read tools, every permission kind but read denied, session sync off, and
+// a usage file inside a private COPILOT_HOME that is not the operator's.
+func parseCopilotArgv(call *Call, value func(int) (string, error)) error {
+	args := call.Argv
+	seen := map[string]bool{}
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--no-custom-instructions", "--disable-builtin-mcps", "--no-ask-user", "--sync-session=off",
+			"--available-tools=view,glob,grep",
+			"--deny-tool=shell", "--deny-tool=write", "--deny-tool=memory", "--deny-tool=url":
+			seen[args[i]] = true
+		case "-p", "--output-format", "--usage-output-file", "--model", "--reasoning-effort":
+			v, err := value(i)
+			if err != nil {
+				return err
+			}
+			switch args[i] {
+			case "-p":
+				call.Prompt = v
+			case "--output-format":
+				seen["json"] = v == "json"
+			case "--usage-output-file":
+				copilotUsageFile = v
+			case "--model":
+				call.Model = v
+			case "--reasoning-effort":
+				call.Effort = v
+			}
+			i++
+		default:
+			return fmt.Errorf("unknown flag %q", args[i])
+		}
+	}
+	for _, flag := range []string{"json", "--no-custom-instructions", "--disable-builtin-mcps", "--no-ask-user",
+		"--sync-session=off", "--available-tools=view,glob,grep", "--deny-tool=shell", "--deny-tool=write", "--deny-tool=memory", "--deny-tool=url"} {
+		if !seen[flag] {
+			return fmt.Errorf("want %s, got %q", flag, args)
+		}
+	}
+	if call.Prompt == "" || call.Stdin != "" {
+		return fmt.Errorf("want the prompt as -p's argument and nothing on stdin, got %q", args)
+	}
+	home := os.Getenv("COPILOT_HOME")
+	if info, err := os.Stat(home); err != nil || !info.IsDir() {
+		return fmt.Errorf("COPILOT_HOME %q is not a directory", home)
+	}
+	if filepath.Dir(copilotUsageFile) != home {
+		return fmt.Errorf("usage file %q is outside COPILOT_HOME %q", copilotUsageFile, home)
 	}
 	return nil
 }
@@ -273,10 +332,32 @@ func reply(call Call) int {
 			"total_cost_usd": 0.01, "usage": map[string]any{"input_tokens": 2, "cache_creation_input_tokens": 600,
 				"cache_read_input_tokens": 600, "output_tokens": 30, "output_tokens_details": map[string]int{"thinking_tokens": 0}}})
 		fmt.Println(string(out))
+	case "copilot":
+		copilotReply(text)
 	default:
 		codexReply(text)
 	}
 	return 0
+}
+
+// copilotReply prints text as `copilot --output-format json` does: a tool turn with no
+// content, then the answer, then the result. The usage goes to the usage file.
+func copilotReply(text string) {
+	for _, event := range []any{
+		map[string]any{"type": "session.start", "data": map[string]any{"copilotVersion": "stub"}},
+		map[string]any{"type": "assistant.message", "data": map[string]any{"content": "", "model": "stub-model",
+			"toolRequests": []any{map[string]any{"name": "view"}}}},
+		map[string]any{"type": "assistant.message", "data": map[string]any{"content": text, "model": "stub-model",
+			"phase": "final_answer", "toolRequests": []any{}}},
+		map[string]any{"type": "result", "exitCode": 0, "usage": map[string]any{"premiumRequests": 1}},
+	} {
+		line, _ := json.Marshal(event)
+		fmt.Println(string(line))
+	}
+	usage, _ := json.Marshal(map[string]any{"modelMetrics": map[string]any{"stub-model": map[string]any{
+		"usage": map[string]int{"inputTokens": 1200, "outputTokens": 30, "cacheReadTokens": 600,
+			"cacheWriteTokens": 0, "reasoningTokens": 0}}}})
+	os.WriteFile(copilotUsageFile, usage, 0o600)
 }
 
 // codexReply prints text as `codex exec --json` does: the agent message between the
