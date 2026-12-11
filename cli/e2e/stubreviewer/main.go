@@ -167,14 +167,14 @@ func parseArgv(call *Call) error {
 var copilotUsageFile string
 
 // parseCopilotArgv accepts the copilot adapter's argv: the prompt as -p's argument,
-// every permission kind but read denied, and a usage file inside a private
-// COPILOT_HOME that is not the operator's.
+// every permission kind but read denied, session sync off, and a usage file inside
+// a private COPILOT_HOME that is not the operator's.
 func parseCopilotArgv(call *Call, value func(int) (string, error)) error {
 	args := call.Argv
 	seen := map[string]bool{}
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
-		case "--no-custom-instructions", "--disable-builtin-mcps", "--no-ask-user",
+		case "--no-custom-instructions", "--disable-builtin-mcps", "--no-ask-user", "--sync-session=off",
 			"--deny-tool=shell", "--deny-tool=write", "--deny-tool=memory", "--deny-tool=url":
 			seen[args[i]] = true
 		case "-p", "--output-format", "--usage-output-file", "--model", "--reasoning-effort":
@@ -200,7 +200,7 @@ func parseCopilotArgv(call *Call, value func(int) (string, error)) error {
 		}
 	}
 	for _, flag := range []string{"json", "--no-custom-instructions", "--disable-builtin-mcps", "--no-ask-user",
-		"--deny-tool=shell", "--deny-tool=write", "--deny-tool=memory", "--deny-tool=url"} {
+		"--sync-session=off", "--deny-tool=shell", "--deny-tool=write", "--deny-tool=memory", "--deny-tool=url"} {
 		if !seen[flag] {
 			return fmt.Errorf("want %s, got %q", flag, args)
 		}

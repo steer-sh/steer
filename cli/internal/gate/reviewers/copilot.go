@@ -11,9 +11,10 @@ import (
 )
 
 // Copilot reviews through `copilot -p <prompt> --output-format json` under a private
-// COPILOT_HOME that the review removes. That home holds no user hook, plugin, MCP
-// server, custom instruction or trusted folder, so the checkout's own hooks stay
-// untrusted and do not load, and the session it saves goes with it. The login comes
+// COPILOT_HOME that the review removes, with session sync off. That home holds no
+// user hook, plugin, MCP server, custom instruction or trusted folder, so the
+// checkout's own hooks stay untrusted and do not load, and the session it saves goes
+// with it. The login comes
 // from the system credential store or a token variable. Copilot takes its prompt
 // only on the command line: piped stdin is context to it, not the task.
 type Copilot struct {
@@ -55,7 +56,7 @@ func (c *Copilot) Review(ctx context.Context, prompt, cwd string) gate.RawRun {
 	defer os.RemoveAll(home)
 	usageFile := filepath.Join(home, "usage.json")
 	argv := []string{c.binary(), "-p", prompt, "--output-format", "json", "--no-custom-instructions",
-		"--disable-builtin-mcps", "--no-ask-user", "--usage-output-file", usageFile}
+		"--disable-builtin-mcps", "--no-ask-user", "--sync-session=off", "--usage-output-file", usageFile}
 	for _, kind := range copilotDeniedTools {
 		argv = append(argv, "--deny-tool="+kind)
 	}
@@ -109,13 +110,17 @@ func (c *Copilot) Review(ctx context.Context, prompt, cwd string) gate.RawRun {
 var copilotDroppedEnv = []string{"COPILOT_HOME", "COPILOT_ALLOW_ALL", "COPILOT_CUSTOM_INSTRUCTIONS_DIRS",
 	"COPILOT_SKILLS_DIRS"}
 
-// copilotEnv is this process's environment without copilotDroppedEnv, with
-// COPILOT_HOME set to home.
+// copilotPromptModePrefix starts the variables that opt a prompt-mode session into
+// the checkout's hooks, MCP servers and extensions; a review inherits none of them.
+const copilotPromptModePrefix = "GITHUB_COPILOT_PROMPT_MODE_"
+
+// copilotEnv is this process's environment without copilotDroppedEnv or a prompt-mode
+// opt-in, with COPILOT_HOME set to home.
 func copilotEnv(home string) []string {
 	env := make([]string, 0, len(os.Environ())+1)
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
-		if !slices.Contains(copilotDroppedEnv, name) {
+		if !slices.Contains(copilotDroppedEnv, name) && !strings.HasPrefix(name, copilotPromptModePrefix) {
 			env = append(env, kv)
 		}
 	}

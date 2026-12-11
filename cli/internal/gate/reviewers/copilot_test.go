@@ -38,7 +38,7 @@ func newCopilotStub(t *testing.T, stream, usage, errText string, exit int) copil
 D='` + dir + `'
 printf '%s\n' "$@" > "$D/argv"
 printf '%s' "$COPILOT_HOME" > "$D/home"
-env | grep '^COPILOT_' | sort > "$D/env"
+env | sed 's/=.*//' | sort > "$D/env"
 prev=
 for a in "$@"; do
   if [ "$prev" = --usage-output-file ] && [ -s "$D/usage" ]; then cp "$D/usage" "$a"; fi
@@ -82,17 +82,19 @@ func copilotMessage(content, model string) string {
 }
 
 // The review runs under a private COPILOT_HOME that replaces the operator's and is
-// removed afterwards, without the operator's trust, instruction or skill variables,
-// with the prompt as -p's argument and every permission kind but read denied. The
-// model and effort reach Copilot as --model and --reasoning-effort.
+// removed afterwards, without the operator's trust, instruction, skill or prompt-mode
+// opt-in variables, with session sync off, the prompt as -p's argument and every
+// permission kind but read denied. The model and effort reach Copilot as --model and
+// --reasoning-effort. The stub records variable names only, so no value is printed.
 func TestCopilotRendersAReadOnlyArgvUnderAPrivateHome(t *testing.T) {
 	t.Setenv("COPILOT_HOME", "/operator/copilot")
 	t.Setenv("COPILOT_ALLOW_ALL", "true")
 	t.Setenv("COPILOT_CUSTOM_INSTRUCTIONS_DIRS", "/operator/instructions")
 	t.Setenv("COPILOT_SKILLS_DIRS", "/operator/skills")
 	t.Setenv("COPILOT_MODEL", "operator-model")
+	t.Setenv("GITHUB_COPILOT_PROMPT_MODE_REPO_HOOKS", "true")
 	base := []string{"-p", "PROMPT", "--output-format", "json", "--no-custom-instructions",
-		"--disable-builtin-mcps", "--no-ask-user", "--usage-output-file", "USAGE",
+		"--disable-builtin-mcps", "--no-ask-user", "--sync-session=off", "--usage-output-file", "USAGE",
 		"--deny-tool=shell", "--deny-tool=write", "--deny-tool=memory", "--deny-tool=url"}
 	cases := []struct {
 		model, effort string
@@ -116,9 +118,15 @@ func TestCopilotRendersAReadOnlyArgvUnderAPrivateHome(t *testing.T) {
 		if _, err := os.Stat(string(home)); !os.IsNotExist(err) {
 			t.Fatalf("COPILOT_HOME %s outlived the review: %v", home, err)
 		}
-		if env := strings.Fields(stub.read(t, "env")); !slices.Equal(env,
-			[]string{"COPILOT_HOME=" + string(home), "COPILOT_MODEL=operator-model"}) {
-			t.Fatalf("Copilot environment = %q; want only the private home and the operator's model", env)
+		env := strings.Fields(stub.read(t, "env"))
+		for _, name := range []string{"COPILOT_ALLOW_ALL", "COPILOT_CUSTOM_INSTRUCTIONS_DIRS", "COPILOT_SKILLS_DIRS",
+			"GITHUB_COPILOT_PROMPT_MODE_REPO_HOOKS"} {
+			if slices.Contains(env, name) {
+				t.Fatalf("Copilot inherited %s", name)
+			}
+		}
+		if !slices.Contains(env, "COPILOT_MODEL") {
+			t.Fatal("Copilot lost the operator's COPILOT_MODEL")
 		}
 		argv := recordedArgv(t, filepath.Join(stub.dir, "argv"))
 		for i := range argv {

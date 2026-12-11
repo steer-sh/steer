@@ -811,8 +811,11 @@ Copilot reads user hooks, plugins, MCP servers, personal instructions, trusted f
 and saved sessions from that home, so a review loads none of the operator's, saves no
 session to their history, and treats the checkout as untrusted, which skips the
 repository's `.github/hooks/` and the hooks in its `.claude/settings.json`. The run
-does not inherit `COPILOT_ALLOW_ALL`, which would trust the checkout, or the
-operator's `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` and `COPILOT_SKILLS_DIRS`.
+does not inherit `COPILOT_ALLOW_ALL`, which would trust the checkout, a
+`GITHUB_COPILOT_PROMPT_MODE_*` variable, which opts a prompt-mode session into the
+checkout's hooks, MCP servers or extensions, or the operator's
+`COPILOT_CUSTOM_INSTRUCTIONS_DIRS` and `COPILOT_SKILLS_DIRS`. `--sync-session=off`
+keeps the review out of the account's synced session history.
 `--no-custom-instructions` drops the checkout's `AGENTS.md`, `CLAUDE.md` and similar
 files, and `--disable-builtin-mcps` the GitHub MCP server. `--deny-tool` denies
 `shell`, `write`, `memory` and `url`, which leaves the built-in read tools. The login
@@ -822,7 +825,7 @@ not read. Copilot reads piped stdin as context, not as the task, so the prompt i
 `-p`'s argument (`Provider.PromptOnArgv`). A run is a success when its `result` event
 reports exit code 0 and no `session.error` came before it; the reply is the last
 `assistant.message` with content, since a message that only requests tools has none.
-The stream carries no token counts, so usage comes from the `--usage-output-file` the
+The stream carries no session token totals, so usage comes from the `--usage-output-file` the
 run writes inside its home, summed over every model the session called. An unset
 model runs Copilot's own choice, which the run records as its response model.
 

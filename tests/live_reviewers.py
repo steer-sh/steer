@@ -114,7 +114,8 @@ def check_call(call, provider, model, effort):
                  "--system-prompt", "--append-system-prompt")
         pairs = (("--mode", "json"), ("--tools", "read,grep,find,ls"))
     elif provider == "copilot":
-        flags = ("--no-custom-instructions", "--disable-builtin-mcps", "--no-ask-user", "--usage-output-file",
+        flags = ("--no-custom-instructions", "--disable-builtin-mcps", "--no-ask-user", "--sync-session=off",
+                 "--usage-output-file",
                  "--deny-tool=shell", "--deny-tool=write", "--deny-tool=memory", "--deny-tool=url")
         pairs = (("--output-format", "json"), ("-p", "<prompt in prompt.txt>"))
     else:
