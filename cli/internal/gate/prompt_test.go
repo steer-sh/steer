@@ -24,7 +24,7 @@ var promptDigests = map[string]struct {
 	"round-note": {roundNote, "f40acabd50e95481f309c08ccacf4cac025835d79e8e265601170f7c4a4d34c3"},
 	"rerun-note": {rerunNoteText, "27d14c6916336301abd551b90d82d5fc799e027ae7d95b0520ef501c0efa9f1b"},
 	// The author-side policy the deny, cap and nitpick templates and a branch review share.
-	"adjudication": {adjudicationPolicy, "e480864f058a929749b0575d2aaac5c8cb68097bc2709797e8bae5a170bc1e4e"},
+	"adjudication": {adjudicationPolicy, "f3cd54c55b510bdc33054c708c1c49f966f4f2c85be7fdc1901f2e74936e4bec"},
 	// The branch review's instrument prompt half, as review.md is the commit review's.
 	"branch-review": {branchPrompt, "0ab9b80dd35857afffd8d228b5ac1be0702649f98988a862c945c04fae71033d"},
 }
