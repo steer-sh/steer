@@ -3,7 +3,8 @@
 
 Requires explicit --provider, --model and --effort (use '' for no effort).
 Claude Code needs an exported sandbox login; Codex, agy and Pi use sandbox.py's
-login copies. Results contain actual argv, prompts, replies, timing and ledger
+login copies, and Copilot CLI a GitHub token. --runs 2 checks that panel runs
+overlap. Results contain actual argv, prompts, replies, timing and ledger
 rows. This exercises the native hook command directly, not interactive delivery.
 """
 
@@ -22,8 +23,10 @@ from pathlib import Path
 
 from sandbox import GIT_IDENTITY, REPO, Sandbox
 
-BINARIES = {"claude-code": "claude", "codex": "codex", "agy": "agy", "pi": "pi"}
-EFFORT_FLAGS = {"codex": "-c", "pi": "--thinking"}
+BINARIES = {"claude-code": "claude", "codex": "codex", "agy": "agy", "pi": "pi", "copilot": "copilot"}
+EFFORT_FLAGS = {"codex": "-c", "pi": "--thinking", "copilot": "--reasoning-effort"}
+# The CLIs that take the prompt as -p's argument rather than on stdin.
+ARGV_PROMPT = {"agy", "copilot"}
 # An extension that marks its own loading; the Pi reviewer must load neither copy.
 PI_CANARY = 'import { writeFileSync } from "node:fs";\nwriteFileSync(MARKER, "");\nexport default function () {}\n'
 BASE = '''def average(values):
@@ -48,15 +51,17 @@ def write_json(path, record):
 
 def capture(real, trace, argv):
     stdin = sys.stdin.read()
-    prompt = argv[argv.index("-p") + 1] if Path(real).name == "agy" else stdin
+    on_argv = Path(real).name in ARGV_PROMPT
+    prompt = argv[argv.index("-p") + 1] if on_argv else stdin
     safe_argv = list(argv)
-    if Path(real).name == "agy":
+    if on_argv:
         safe_argv[safe_argv.index("-p") + 1] = "<prompt in prompt.txt>"
     trace = Path(trace)
     trace.mkdir()
     (trace / "prompt.txt").write_text(prompt)
     record = {"argv": safe_argv, "cwd": os.getcwd(), "stdin_chars": len(stdin),
-              "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest()}
+              "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
+              "copilot_home": os.environ.get("COPILOT_HOME")}
     with (trace / "stdout.txt").open("w") as stdout, (trace / "stderr.txt").open("w") as stderr:
         start = time.monotonic()
         record["started_monotonic"] = start
@@ -108,16 +113,37 @@ def check_call(call, provider, model, effort):
                  "--no-prompt-templates", "--no-themes", "--no-context-files", "--no-approve", "--offline",
                  "--system-prompt", "--append-system-prompt")
         pairs = (("--mode", "json"), ("--tools", "read,grep,find,ls"))
+    elif provider == "copilot":
+        flags = ("--no-custom-instructions", "--disable-builtin-mcps", "--no-ask-user", "--usage-output-file",
+                 "--deny-tool=shell", "--deny-tool=write", "--deny-tool=memory", "--deny-tool=url")
+        pairs = (("--output-format", "json"), ("-p", "<prompt in prompt.txt>"))
     else:
         flags = ("-p", "--print-timeout")
         pairs = (("--output-format", "json"), ("-p", "<prompt in prompt.txt>"))
     if any(f not in argv for f in flags) or any(not has_pair(argv, *p) for p in pairs):
         failures.append("reviewer isolation or prompt argv is incorrect")
-    if bool(call["stdin_chars"]) != (provider != "agy"):
+    if bool(call["stdin_chars"]) != (BINARIES[provider] not in ARGV_PROMPT):
         failures.append("prompt used the wrong transport")
     if call.get("returncode") != 0:
         failures.append("reviewer did not complete successfully")
     return failures
+
+
+def check_copilot_homes(calls, home):
+    """Every Copilot call ran in its own private home, which the reviewer removed."""
+    homes = [call.get("copilot_home") for call in calls]
+    if any(not h or Path(h) == home / ".copilot" or Path(h).exists() for h in homes) or len(set(homes)) != len(homes):
+        return ["Copilot CLI did not run in a private, per-run COPILOT_HOME that the reviewer removed"]
+    return []
+
+
+def overlap(calls):
+    """Seconds during which every call ran at once; negative when they did not."""
+    if any("seconds" not in call for call in calls):
+        return 0.0
+    starts = [call["started_monotonic"] for call in calls]
+    ends = [call["started_monotonic"] + call["seconds"] for call in calls]
+    return min(ends) - max(starts)
 
 
 def run_cell(args):
@@ -132,12 +158,15 @@ def run_cell(args):
               "failures": [], "cost": "not measured; raw CLI replies retained"}
     try:
         box = Sandbox(root, codex=args.provider == "codex", agy=args.provider == "agy",
-                      pi=args.provider == "pi")
+                      pi=args.provider == "pi", copilot=args.provider == "copilot")
         env = box.env(claude=args.provider == "claude-code")
         # Keep operator overrides from redirecting the gate's state or changing its panel.
         env = {k: v for k, v in env.items()
                if not k.startswith(("STEER_", "COMMIT_GATE_", "COMMIT_REVIEW_", "GIT_"))}
         env.update(GIT_CONFIG_GLOBAL=str(box.gitconfig), GIT_CONFIG_NOSYSTEM="1", **GIT_IDENTITY)
+        # COPILOT_ALLOW_ALL would trust the checkout and load its hooks; the reviewer must drop it.
+        if args.provider == "copilot":
+            env["COPILOT_ALLOW_ALL"] = "true"
         bindir = box.root / "bin"
         bindir.mkdir()
         steer = bindir / "steer"
@@ -172,7 +201,7 @@ def run_cell(args):
         command(["git", "add", "average.py", "check.sh"])
         command(["git", "commit", "-qm", "Add arithmetic mean"])
         for key, value in (("provider", args.provider), ("model", args.model),
-                           ("effort", args.effort), ("runs", "1"), ("timeout", str(args.timeout))):
+                           ("effort", args.effort), ("runs", str(args.runs)), ("timeout", str(args.timeout))):
             command([str(steer), "config", "set", "reviewer." + key, value])
         command([str(steer), "check", "adopt"])
         marker.unlink(missing_ok=True)
@@ -186,6 +215,11 @@ def run_cell(args):
         for extensions in (box.home / ".pi" / "agent" / "extensions", work / ".pi" / "extensions"):
             extensions.mkdir(parents=True, exist_ok=True)
             (extensions / "steer-canary.ts").write_text(canary)
+        touch = {"type": "command", "bash": "touch " + shlex.quote(str(marker))}
+        copilot_hooks = {"version": 1, "hooks": {"sessionStart": [touch], "agentStop": [touch]}}
+        for hooks in (box.home / ".copilot" / "hooks", work / ".github" / "hooks"):
+            hooks.mkdir(parents=True, exist_ok=True)
+            (hooks / "steer-canary.json").write_text(json.dumps(copilot_hooks))
         command([str(steer), "bin", "install"])
         command([str(steer), "commit-gate", "install", "--harness", "claude-code"])
         settings = json.loads((work / ".claude" / "settings.json").read_text())
@@ -214,24 +248,30 @@ def run_cell(args):
         if len(rows) != 1 or rows[0].get("phase") != "deny" or rows[0].get("finding_slots", 0) < 1:
             report["failures"].append("ledger does not contain one review with findings")
         elif any(rows[0].get("instrument_fields", {}).get(k) != v for k, v in
-                 (("provider", args.provider), ("model", args.model), ("effort", args.effort), ("runs", 1))):
+                 (("provider", args.provider), ("model", args.model), ("effort", args.effort), ("runs", args.runs))):
             report["failures"].append("ledger reviewer identity differs from the selected cell")
         elif not all(run.get("usage", {}).get("input_tokens") for run in rows[0].get("reviewer_runs") or [{}]):
             report["failures"].append("ledger does not record the reviewer's token usage")
         traces = sorted(output.glob("call-*/call.json"))
-        if len(traces) != 2:
-            report["failures"].append(f"expected trial and live CLI calls, found {len(traces)}")
-        for path in traces:
-            report["failures"] += check_call(json.loads(path.read_text()), args.provider, args.model, args.effort)
-        if traces:
-            live = traces[-1].parent
-            if "sum(values) / (len(values) - 1)" not in (live / "prompt.txt").read_text():
-                report["failures"].append("live prompt did not carry the planted defect")
-            response = (live / "stdout.txt").read_text()
-            if not ("average.py" in response and re.search(r"zero|singleton|divis|denominator|off.by.one", response, re.I)):
-                report["failures"].append("live reply did not identify the planted arithmetic defect")
+        if len(traces) != 1 + args.runs:
+            report["failures"].append(f"expected the trial and {args.runs} live CLI call(s), found {len(traces)}")
+        calls = [json.loads(path.read_text()) for path in traces]
+        for call in calls:
+            report["failures"] += check_call(call, args.provider, args.model, args.effort)
+        if args.provider == "copilot":
+            report["failures"] += check_copilot_homes(calls, box.home)
+        live = [path.parent for path in traces[1:]]
+        if any("sum(values) / (len(values) - 1)" not in (d / "prompt.txt").read_text() for d in live):
+            report["failures"].append("a live prompt did not carry the planted defect")
+        if live and not any("average.py" in r and re.search(r"zero|singleton|divis|denominator|off.by.one", r, re.I)
+                            for r in ((d / "stdout.txt").read_text() for d in live)):
+            report["failures"].append("no live reply identified the planted arithmetic defect")
+        if args.runs > 1 and len(calls) > 2:
+            report["live_overlap_seconds"] = overlap(calls[1:])
+            if report["live_overlap_seconds"] <= 0:
+                report["failures"].append("the live panel runs did not overlap in time")
         if marker.exists():
-            report["failures"].append("reviewer ran the sandbox Stop hook or loaded a Pi extension")
+            report["failures"].append("reviewer ran a sandbox hook or loaded a Pi extension")
     except (OSError, ValueError, SystemExit, subprocess.SubprocessError) as error:
         report["failures"].append(str(error))
     finally:
@@ -239,8 +279,8 @@ def run_cell(args):
         if box:
             report["failures"] += box.leaks()
             report["sessions"] = box.sessions()
-            if any(report["sessions"].get(h) for h in ("claude", "codex", "pi")):
-                report["failures"].append("Claude Code, Codex or Pi saved a reviewer session")
+            if any(report["sessions"].get(h) for h in ("claude", "codex", "pi", "copilot")):
+                report["failures"].append("Claude Code, Codex, Pi or Copilot CLI saved a reviewer session")
         report["passed"] = not report["failures"]
         (output / "result.json").write_text(json.dumps(report, indent=2))
         if args.keep:
@@ -263,10 +303,13 @@ def main():
     parser.add_argument("--output", required=True, type=Path, help="New directory for the cell's evidence")
     parser.add_argument("--steer-bin", type=Path, help="Candidate binary (default: build working tree)")
     parser.add_argument("--timeout", type=int, default=300)
+    parser.add_argument("--runs", type=int, default=1, help="Panel runs for the live review (default 1)")
     parser.add_argument("--keep", action="store_true", help="Keep the sandbox home, including copied login")
     args = parser.parse_args()
     if args.timeout < 1:
         parser.error("--timeout must be positive")
+    if args.runs < 1:
+        parser.error("--runs must be positive")
     try:
         return run_cell(args)
     except (OSError, ValueError) as error:

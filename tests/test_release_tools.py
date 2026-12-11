@@ -29,7 +29,7 @@ import json, sys, time
 from pathlib import Path
 argv = sys.argv[1:]
 provider = Path(sys.argv[0]).name
-prompt = argv[argv.index('-p') + 1] if provider == 'agy' else sys.stdin.read()
+prompt = argv[argv.index('-p') + 1] if provider in ('agy', 'copilot') else sys.stdin.read()
 finding = "[1] SEVERITY: BLOCKING\\n    FILE: average.py\\n    CLAIM: Wrong divisor.\\n    FAILS WHEN: A singleton raises division by zero."
 text = finding if 'average.py' in prompt else 'NO FINDINGS'
 if SLOW and 'average.py' in prompt:
@@ -46,6 +46,14 @@ elif provider == 'agy':
     print(json.dumps({'response': text, 'status': 'SUCCESS',
                       'usage': {'input_tokens': 900, 'output_tokens': 40, 'thinking_tokens': 0,
                                 'cache_read_tokens': 0, 'total_tokens': 940}}))
+elif provider == 'copilot':
+    if 'average.py' in prompt:
+        time.sleep(0.5)
+    print(json.dumps({'type': 'assistant.message', 'data': {'content': text, 'model': 'fixture-model'}}))
+    print(json.dumps({'type': 'result', 'exitCode': 0}))
+    usage = {'modelMetrics': {'fixture-model': {'usage': {'inputTokens': 900, 'outputTokens': 40,
+                                                          'cacheReadTokens': 0, 'reasoningTokens': 0}}}}
+    Path(argv[argv.index('--usage-output-file') + 1]).write_text(json.dumps(usage))
 elif provider == 'pi':
     usage = {'input': 900, 'output': 40, 'cacheRead': 0, 'cacheWrite': 0}
     print(json.dumps({'type': 'message_end', 'message': {'role': 'assistant', 'stopReason': 'stop',
@@ -249,7 +257,7 @@ class LiveReviewerRunner(unittest.TestCase):
     def tearDownClass(cls):
         cls.build.cleanup()
 
-    def cell(self, provider, clean=False, slow=False, state_override=None, git_override=None):
+    def cell(self, provider, clean=False, slow=False, state_override=None, git_override=None, runs=1):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)
             fakehome = root / "operator"
@@ -267,7 +275,8 @@ class LiveReviewerRunner(unittest.TestCase):
                 stub.write_text(STUB.replace("CLEAN", repr(clean)).replace("SLOW", repr(slow)))
                 stub.chmod(0o755)
             args = argparse.Namespace(provider=provider, model="fixture-model", effort="low",
-                                      output=root / "result", steer_bin=self.steer, timeout=2 if slow else 15, keep=False)
+                                      output=root / "result", steer_bin=self.steer, timeout=2 if slow else 15, keep=False,
+                                      runs=runs)
             extra = {}
             external = root / "operator-state"
             if state_override:
@@ -299,7 +308,8 @@ class LiveReviewerRunner(unittest.TestCase):
                 extra.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.hooksPath", GIT_CONFIG_VALUE_0=str(hooks))
             with patch.object(sandbox, "REAL_HOME", fakehome), patch.dict(os.environ, {
                     "PATH": str(bindir) + os.pathsep + os.environ["PATH"],
-                    "CLAUDE_CODE_OAUTH_TOKEN": "fixture-not-a-real-token", **extra}), \
+                    "CLAUDE_CODE_OAUTH_TOKEN": "fixture-not-a-real-token",
+                    "COPILOT_GITHUB_TOKEN": "fixture-not-a-real-token", **extra}), \
                     contextlib.redirect_stdout(io.StringIO()):
                 code = live_reviewers.run_cell(args)
             result = json.loads((args.output / "result.json").read_text())
@@ -323,6 +333,17 @@ class LiveReviewerRunner(unittest.TestCase):
                 code, result = self.cell(provider)
                 self.assertEqual(code, 0, result["failures"])
                 self.assertEqual(result["ledger"][0]["reviewers"], 1)
+
+    def test_copilot_panel_runs_overlap_in_private_homes(self):
+        code, result = self.cell("copilot", runs=2)
+        self.assertEqual(code, 0, result["failures"])
+        self.assertEqual(result["ledger"][0]["reviewers"], 2)
+        self.assertGreater(result["live_overlap_seconds"], 0)
+
+    def test_copilot_calls_must_not_share_a_home(self):
+        shared = {"copilot_home": "/private/shared-home"}
+        failures = live_reviewers.check_copilot_homes([shared, dict(shared)], Path("/sandbox"))
+        self.assertTrue(any("per-run COPILOT_HOME" in f for f in failures))
 
     def test_clean_reply_cannot_pass_planted_defect_cell(self):
         code, result = self.cell("codex", clean=True)
