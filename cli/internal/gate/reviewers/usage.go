@@ -2,6 +2,7 @@ package reviewers
 
 import (
 	"encoding/json"
+	"os"
 
 	"github.com/steer-sh/steer-cli/internal/gate"
 )
@@ -255,4 +256,53 @@ func (s *piUsageSum) tokenUsage() *gate.TokenUsage {
 		Output:      every(s.output, s.withOut),
 		Reasoning:   every(s.reasoning, s.withRsn),
 	}).Reported()
+}
+
+// copilotUsageFile is the file `copilot --usage-output-file` writes when a session
+// ends. Each model's inputTokens already includes cacheReadTokens. Its outputTokens
+// is read as the whole output and its reasoningTokens as the reasoning part.
+type copilotUsageFile struct {
+	ModelMetrics map[string]struct {
+		Usage struct {
+			InputTokens     *int `json:"inputTokens"`
+			OutputTokens    *int `json:"outputTokens"`
+			CacheReadTokens *int `json:"cacheReadTokens"`
+			ReasoningTokens *int `json:"reasoningTokens"`
+		} `json:"usage"`
+	} `json:"modelMetrics"`
+}
+
+// readCopilotUsage sums the usage of every model a Copilot session called. It is nil
+// when the file is missing or unreadable, as after a session that never started. A
+// field enters the sum only when every model reported it.
+func readCopilotUsage(path string) *gate.TokenUsage {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var file copilotUsageFile
+	if json.Unmarshal(data, &file) != nil || len(file.ModelMetrics) == 0 {
+		return nil
+	}
+	var inputs, cached, outputs, reasoning []*int
+	for _, m := range file.ModelMetrics {
+		inputs = append(inputs, m.Usage.InputTokens)
+		cached = append(cached, m.Usage.CacheReadTokens)
+		outputs = append(outputs, m.Usage.OutputTokens)
+		reasoning = append(reasoning, m.Usage.ReasoningTokens)
+	}
+	return (&gate.TokenUsage{Input: sumAll(inputs), CachedInput: sumAll(cached),
+		Output: sumAll(outputs), Reasoning: sumAll(reasoning)}).Reported()
+}
+
+// sumAll is the sum of values, or nil when any value is nil.
+func sumAll(values []*int) *int {
+	total := 0
+	for _, v := range values {
+		if v == nil {
+			return nil
+		}
+		total += *v
+	}
+	return &total
 }

@@ -222,17 +222,12 @@ type piStream struct {
 func parsePiStream(stdout string) (stream piStream, parsed bool) {
 	var usage piUsageSum
 	var retryError string
-	for _, line := range strings.Split(stdout, "\n") {
-		var event piEvent
-		if json.Unmarshal([]byte(strings.TrimSpace(line)), &event) != nil || event.Type == "" {
-			continue
-		}
-		parsed = true
+	parsed = scanEvents(stdout, func(e *piEvent) string { return e.Type }, func(event *piEvent) {
 		switch event.Type {
 		case "message_end":
 			m := event.Message
 			if m == nil || m.Role != "assistant" {
-				continue
+				return
 			}
 			usage.add(m.Usage)
 			stream.reply = m.text()
@@ -247,7 +242,7 @@ func parsePiStream(stdout string) (stream piStream, parsed bool) {
 			stream.settled = true
 			stream.aborted = event.Aborted
 		}
-	}
+	})
 	if retryError != "" {
 		stream.failure = retryError
 	}

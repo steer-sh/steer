@@ -16,7 +16,7 @@ import (
 func TestReviewerArgvPerProvider(t *testing.T) {
 	t.Parallel()
 	s := NewSandbox(t)
-	for _, provider := range []string{"agy", "claude-code", "codex"} {
+	for _, provider := range []string{"agy", "claude-code", "codex", "copilot"} {
 		t.Run(provider, func(t *testing.T) {
 			s.t = t
 			s.Reviewer(provider, "model-"+provider, "high", 3, 20)
@@ -46,6 +46,15 @@ func TestReviewerArgvPerProvider(t *testing.T) {
 				want = []string{"exec", "--json", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config", "--sandbox", "read-only",
 					"--disable", "hooks", "--disable", "apps", "--model", "model-codex",
 					"-c", "model_reasoning_effort=high", "-"}
+			case "copilot":
+				usage := ""
+				if i := slices.Index(c.Argv, "--usage-output-file"); i >= 0 && i+1 < len(c.Argv) {
+					usage = c.Argv[i+1]
+				}
+				want = []string{"-p", c.Prompt, "--output-format", "json", "--no-custom-instructions",
+					"--disable-builtin-mcps", "--no-ask-user", "--usage-output-file", usage,
+					"--deny-tool=shell", "--deny-tool=write", "--deny-tool=memory", "--deny-tool=url",
+					"--model", "model-copilot", "--reasoning-effort", "high"}
 			}
 			if !slices.Equal(c.Argv, want) {
 				t.Errorf("argv = %q\nwant   %q", c.Argv, want)
@@ -69,11 +78,14 @@ func TestTestReviewerFailsOnEachFailureMode(t *testing.T) {
 		{"unknown-model", `stub: unknown model "model-`},
 		{"sleep", "no response before the deadline"},
 	}
-	for _, provider := range []string{"agy", "claude-code", "codex"} {
+	for _, provider := range []string{"agy", "claude-code", "codex", "copilot"} {
 		malformed := "unparseable: {not json"
 		empty := "unparseable"
 		if provider == "codex" {
 			malformed = "lost: I read the change"
+			empty = "empty"
+		}
+		if provider == "copilot" {
 			empty = "empty"
 		}
 		all := append(cases[:len(cases):len(cases)], struct{ mode, want string }{"malformed", malformed},
@@ -105,7 +117,7 @@ func TestTestReviewerFailsOnEachFailureMode(t *testing.T) {
 func TestTestReviewerWithNoReviewerOnPath(t *testing.T) {
 	t.Parallel()
 	s := NewSandbox(t, WithoutStubs())
-	for _, provider := range []string{"agy", "claude-code", "codex"} {
+	for _, provider := range []string{"agy", "claude-code", "codex", "copilot"} {
 		t.Run(provider, func(t *testing.T) {
 			s.t = t
 			s.Reviewer(provider, "", "", 3, 5)
@@ -132,6 +144,7 @@ func TestReviewRowsRecordEachCLIRunsUsage(t *testing.T) {
 		"agy":         {"input_tokens": float64(1200), "cached_input_tokens": float64(0), "output_tokens": float64(30)},
 		"claude-code": {"input_tokens": float64(1202), "cached_input_tokens": float64(600), "output_tokens": float64(30), "cost_usd": 0.01},
 		"codex":       {"input_tokens": float64(1200), "cached_input_tokens": float64(600), "output_tokens": float64(30)},
+		"copilot":     {"input_tokens": float64(1200), "cached_input_tokens": float64(600), "output_tokens": float64(30)},
 	}
 	for provider, fields := range want {
 		t.Run(provider, func(t *testing.T) {

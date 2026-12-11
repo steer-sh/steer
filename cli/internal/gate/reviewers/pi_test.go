@@ -54,7 +54,13 @@ exit ` + string(rune('0'+exit)) + "\n"
 
 func (s piStub) read(t *testing.T, name string) string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(s.dir, name))
+	return readStubFile(t, s.dir, name)
+}
+
+// readStubFile reads a file a stub CLI wrote into its directory.
+func readStubFile(t *testing.T, dir, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, name))
 	if err != nil {
 		t.Fatalf("ReadFile(%s): %v", name, err)
 	}

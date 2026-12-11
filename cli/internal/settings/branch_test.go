@@ -130,33 +130,45 @@ func TestBeforePRMinCommitsTakesAPositiveCount(t *testing.T) {
 	}
 }
 
-// TestBranchProviderSettingRefusesAgy checks that branch_reviewer.provider refuses
-// agy with the reason a branch review gives, and that its choices and usage omit it.
-func TestBranchProviderSettingRefusesAgy(t *testing.T) {
+// TestBranchProviderSettingRefusesPromptOnArgvProviders checks that
+// branch_reviewer.provider refuses agy and copilot, which take the prompt on the
+// command line, with the reason a branch review gives, and that its choices and
+// usage omit them.
+func TestBranchProviderSettingRefusesPromptOnArgvProviders(t *testing.T) {
 	f, err := settings.Find("branch_reviewer.provider")
 	if err != nil {
 		t.Fatal(err)
 	}
+	refused := []string{"agy", "copilot"}
 	var c config.Config
-	if err := f.Set(&c, " AGY "); err == nil || err.Error() != settings.BranchProviderRefusal("agy").Error() {
-		t.Errorf("Set agy: %v; want the branch refusal", err)
+	unknown := f.Set(&c, "nonesuch")
+	if unknown == nil {
+		t.Fatal("Set nonesuch: nil; want a refusal")
+	}
+	for _, id := range refused {
+		if strings.Contains(unknown.Error(), id) {
+			t.Errorf("Set nonesuch: %v; want a refusal that does not offer %s", unknown, id)
+		}
+		if err := f.Set(&c, " "+strings.ToUpper(id)+" "); err == nil || err.Error() != settings.BranchProviderRefusal(id).Error() {
+			t.Errorf("Set %s: %v; want the branch refusal", id, err)
+		}
+		for _, choice := range f.Choices() {
+			if choice.Value == id {
+				t.Errorf("choices offer %s: %v", id, f.Choices())
+			}
+		}
+		if strings.Contains(f.Usage, id) {
+			t.Errorf("usage %q offers %s", f.Usage, id)
+		}
 	}
 	if err := f.Set(&c, "codex"); err != nil || c.BranchReviewer.Provider != "codex" {
 		t.Errorf("Set codex: %v, stored %q", err, c.BranchReviewer.Provider)
 	}
-	for _, choice := range f.Choices() {
-		if choice.Value == "agy" {
-			t.Errorf("choices offer agy: %v", f.Choices())
-		}
+	if len(f.Choices()) != len(reviewers.Providers())-len(refused) {
+		t.Errorf("choices %v; want every provider but %v", f.Choices(), refused)
 	}
-	if len(f.Choices()) != len(reviewers.Providers())-1 {
-		t.Errorf("choices %v; want every provider but agy", f.Choices())
-	}
-	if err := f.Set(&c, "nonesuch"); err == nil || strings.Contains(err.Error(), "agy") {
-		t.Errorf("Set nonesuch: %v; want a refusal that does not offer agy", err)
-	}
-	if strings.Contains(f.Usage, "agy") || !strings.Contains(f.Usage, "codex") {
-		t.Errorf("usage %q; want codex and no agy", f.Usage)
+	if !strings.Contains(f.Usage, "codex") {
+		t.Errorf("usage %q; want codex", f.Usage)
 	}
 }
 

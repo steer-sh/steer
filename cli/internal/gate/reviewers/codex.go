@@ -2,7 +2,6 @@ package reviewers
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 
 	"github.com/steer-sh/steer-cli/internal/gate"
@@ -122,12 +121,7 @@ type codexStream struct {
 // an error event's.
 func parseCodexStream(stdout string) (stream codexStream, parsed bool) {
 	var errorEvent string
-	for _, line := range strings.Split(stdout, "\n") {
-		var event codexEvent
-		if json.Unmarshal([]byte(strings.TrimSpace(line)), &event) != nil || event.Type == "" {
-			continue
-		}
-		parsed = true
+	parsed = scanEvents(stdout, func(e *codexEvent) string { return e.Type }, func(event *codexEvent) {
 		switch event.Type {
 		case "item.completed":
 			if event.Item != nil && event.Item.Type == "agent_message" {
@@ -146,7 +140,7 @@ func parseCodexStream(stdout string) (stream codexStream, parsed bool) {
 				errorEvent = event.Message
 			}
 		}
-	}
+	})
 	if stream.failure == "" {
 		stream.failure = errorEvent
 	}

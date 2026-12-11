@@ -29,7 +29,7 @@ var (
 )
 
 // providerBinary maps a reviewer provider to the executable name its adapter runs.
-var providerBinary = map[string]string{"agy": "agy", "claude-code": "claude", "codex": "codex"}
+var providerBinary = map[string]string{"agy": "agy", "claude-code": "claude", "codex": "codex", "copilot": "copilot"}
 
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "steer-e2e-bin-")
