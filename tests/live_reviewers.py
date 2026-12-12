@@ -26,7 +26,9 @@ from sandbox import GIT_IDENTITY, REPO, Sandbox
 BINARIES = {"claude-code": "claude", "codex": "codex", "agy": "agy", "pi": "pi", "copilot": "copilot"}
 EFFORT_FLAGS = {"codex": "-c", "pi": "--thinking", "copilot": "--reasoning-effort"}
 # The CLIs that take the prompt as -p's argument rather than on stdin.
-ARGV_PROMPT = {"agy", "copilot"}
+ARGV_PROMPT = {"copilot"}
+# The variable naming the private home each such reviewer runs under.
+PRIVATE_HOME = {"copilot": "COPILOT_HOME", "agy": "HOME"}
 # An extension that marks its own loading; the Pi reviewer must load neither copy.
 PI_CANARY = 'import { writeFileSync } from "node:fs";\nwriteFileSync(MARKER, "");\nexport default function () {}\n'
 BASE = '''def average(values):
@@ -59,6 +61,8 @@ def capture(real, trace, argv):
     stdin = sys.stdin.read()
     on_argv = Path(real).name in ARGV_PROMPT
     prompt = argv[argv.index("-p") + 1] if on_argv else stdin
+    if Path(real).name == "agy":
+        prompt = json.loads(stdin)["message"]["content"]
     safe_argv = list(argv)
     if on_argv:
         safe_argv[safe_argv.index("-p") + 1] = "<prompt in prompt.txt>"
@@ -67,7 +71,7 @@ def capture(real, trace, argv):
     (trace / "prompt.txt").write_text(prompt)
     record = {"argv": safe_argv, "cwd": os.getcwd(), "stdin_chars": len(stdin),
               "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
-              "copilot_home": os.environ.get("COPILOT_HOME")}
+              "private_home": os.environ.get(PRIVATE_HOME.get(Path(real).name, ""))}
     with (trace / "stdout.txt").open("w") as stdout, (trace / "stderr.txt").open("w") as stderr:
         start = host_clock()
         record["started_monotonic"] = start
@@ -125,8 +129,9 @@ def check_call(call, provider, model, effort):
                  "--deny-tool=shell", "--deny-tool=write", "--deny-tool=memory", "--deny-tool=url")
         pairs = (("--output-format", "json"), ("-p", "<prompt in prompt.txt>"))
     else:
-        flags = ("-p", "--print-timeout")
-        pairs = (("--output-format", "json"), ("-p", "<prompt in prompt.txt>"))
+        flags = ("--sandbox", "--disable-slash-commands", "--print-timeout")
+        pairs = (("--agent", "steer-reviewer"), ("--mode", "accept-edits"),
+                 ("--input-format", "stream-json"), ("--output-format", "stream-json"))
     if any(f not in argv for f in flags) or any(not has_pair(argv, *p) for p in pairs):
         failures.append("reviewer isolation or prompt argv is incorrect")
     if bool(call["stdin_chars"]) != (BINARIES[provider] not in ARGV_PROMPT):
@@ -139,8 +144,8 @@ def check_call(call, provider, model, effort):
 def reply_text(provider, stdout):
     """The review in a call's stdout. Copilot's stream also echoes the prompt in a
     user.message event, so its review is what the gate reads: the main agent's last
-    assistant message with content."""
-    if provider != "copilot":
+    assistant message with content. agy's is its result event's response."""
+    if provider not in ("copilot", "agy"):
         return stdout
     reply = ""
     for line in stdout.splitlines():
@@ -148,18 +153,25 @@ def reply_text(provider, stdout):
             event = json.loads(line)
         except ValueError:
             continue
-        if isinstance(event, dict) and event.get("type") == "assistant.message" and not event.get("agentId"):
+        if not isinstance(event, dict):
+            continue
+        if provider == "agy":
+            if event.get("event") == "result":
+                reply = str((event.get("result") or {}).get("response") or "")
+            continue
+        if event.get("type") == "assistant.message" and not event.get("agentId"):
             content = str((event.get("data") or {}).get("content") or "")
             if content.strip():
                 reply = content
     return reply
 
 
-def check_copilot_homes(calls, home):
-    """Every Copilot call ran in its own private home, which the reviewer removed."""
-    homes = [call.get("copilot_home") for call in calls]
-    if any(not h or Path(h) == home / ".copilot" or Path(h).exists() for h in homes) or len(set(homes)) != len(homes):
-        return ["Copilot CLI did not run in a private, per-run COPILOT_HOME that the reviewer removed"]
+def check_private_homes(calls, provider, home):
+    """Every call ran in its own private home, which the reviewer removed."""
+    homes = [call.get("private_home") for call in calls]
+    shared = (home, home / ".copilot")
+    if any(not h or Path(h) in shared or Path(h).exists() for h in homes) or len(set(homes)) != len(homes):
+        return [f"{provider} did not run in a private, per-run {PRIVATE_HOME[provider]} that the reviewer removed"]
     return []
 
 
@@ -284,8 +296,8 @@ def run_cell(args):
         calls = [json.loads(path.read_text()) for path in traces]
         for call in calls:
             report["failures"] += check_call(call, args.provider, args.model, args.effort)
-        if args.provider == "copilot":
-            report["failures"] += check_copilot_homes(calls, box.home)
+        if args.provider in PRIVATE_HOME:
+            report["failures"] += check_private_homes(calls, args.provider, box.home)
         live = [path.parent for path in traces[1:]]
         if any("sum(values) / (len(values) - 1)" not in (d / "prompt.txt").read_text() for d in live):
             report["failures"].append("a live prompt did not carry the planted defect")
@@ -305,8 +317,8 @@ def run_cell(args):
         if box:
             report["failures"] += box.leaks()
             report["sessions"] = box.sessions()
-            if any(report["sessions"].get(h) for h in ("claude", "codex", "pi", "copilot")):
-                report["failures"].append("Claude Code, Codex, Pi or Copilot CLI saved a reviewer session")
+            if any(report["sessions"].values()):
+                report["failures"].append("a reviewer saved a session in the sandbox home")
         report["passed"] = not report["failures"]
         (output / "result.json").write_text(json.dumps(report, indent=2))
         if args.keep:

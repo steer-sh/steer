@@ -91,10 +91,12 @@ may prefer the Claude Code reviewer. Ask; do not infer from the harness.
 
 When the user chooses `agy`, tell them two things before you write the choice:
 
-- Their own `agy` permission rules apply to every review. Steer passes no flag that
-  limits what an `agy` reviewer may read or run, so those rules are its boundary.
-- Every review stays in their `agy` history: each gated commit adds one
-  conversation per reviewer run.
+- A review runs under Steer's own `agy` settings in a private home, with a copy of
+  their `agy` login. Their own permission rules, hooks and plugins do not apply, and
+  a review adds nothing to their `agy` history.
+- The reviewer can read files and run read-only commands (`grep`, `ls`, `cat`,
+  `git log`/`show`/`diff`). `agy` cannot keep those reads inside
+  the repository, so a file outside it that a review reads reaches the model provider.
 
 When the user chooses `pi`, tell them three things before you write the choice:
 
@@ -244,8 +246,8 @@ installs self-protection, which blocks an agent from changing this setting. Skip
 when Step 1's `config show` already reads `branch_reviewer.before_pr` as `on`, on
 the adding-a-harness path, when Step 3 armed one project only (the gate is a
 global guard and would hold pull requests in every repository), and when the
-reviewer is `agy` or `copilot` with no `branch_reviewer.provider` set, since
-branch review refuses both. Ask in one
+reviewer is `copilot` with no `branch_reviewer.provider` set, since
+branch review refuses it. Ask in one
 question: with it on, an agent's `gh pr create` on a branch of two or more commits
 (`branch_reviewer.before_pr_min_commits`) is denied until `/steer-review` has
 reviewed HEAD and recorded its rulings on any findings. It is off by default;

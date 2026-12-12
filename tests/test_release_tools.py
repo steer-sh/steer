@@ -29,7 +29,9 @@ import json, sys, time
 from pathlib import Path
 argv = sys.argv[1:]
 provider = Path(sys.argv[0]).name
-prompt = argv[argv.index('-p') + 1] if provider in ('agy', 'copilot') else sys.stdin.read()
+prompt = argv[argv.index('-p') + 1] if provider == 'copilot' else sys.stdin.read()
+if provider == 'agy':
+    prompt = json.loads(prompt)['message']['content']
 finding = "[1] SEVERITY: BLOCKING\\n    FILE: average.py\\n    CLAIM: Wrong divisor.\\n    FAILS WHEN: A singleton raises division by zero."
 text = finding if 'average.py' in prompt else 'NO FINDINGS'
 if SLOW and 'average.py' in prompt:
@@ -43,9 +45,10 @@ if provider == 'claude':
                       'usage': {'input_tokens': 2, 'cache_creation_input_tokens': 0,
                                 'cache_read_input_tokens': 900, 'output_tokens': 40}}))
 elif provider == 'agy':
-    print(json.dumps({'response': text, 'status': 'SUCCESS',
+    print(json.dumps({'event': 'init', 'init': {'model': 'fixture-model'}}))
+    print(json.dumps({'event': 'result', 'result': {'response': text, 'status': 'SUCCESS',
                       'usage': {'input_tokens': 900, 'output_tokens': 40, 'thinking_tokens': 0,
-                                'cache_read_tokens': 0, 'total_tokens': 940}}))
+                                'cache_read_tokens': 0, 'total_tokens': 940}}}))
 elif provider == 'copilot':
     if 'average.py' in prompt:
         time.sleep(0.5)
@@ -350,10 +353,13 @@ class LiveReviewerRunner(unittest.TestCase):
         self.assertNotIn("average.py", live_reviewers.reply_text("copilot", stdout))
         self.assertIn("other.py", live_reviewers.reply_text("copilot", stdout))
 
-    def test_copilot_calls_must_not_share_a_home(self):
-        shared = {"copilot_home": "/private/shared-home"}
-        failures = live_reviewers.check_copilot_homes([shared, dict(shared)], Path("/sandbox"))
-        self.assertTrue(any("per-run COPILOT_HOME" in f for f in failures))
+    def test_private_home_calls_must_not_share_a_home(self):
+        shared = {"private_home": "/private/shared-home"}
+        for provider, var in live_reviewers.PRIVATE_HOME.items():
+            failures = live_reviewers.check_private_homes([shared, dict(shared)], provider, Path("/sandbox"))
+            self.assertTrue(any(f"per-run {var}" in f for f in failures), provider)
+        failures = live_reviewers.check_private_homes([{"private_home": "/sandbox"}], "agy", Path("/sandbox"))
+        self.assertTrue(failures)
 
     def test_clean_reply_cannot_pass_planted_defect_cell(self):
         code, result = self.cell("codex", clean=True)

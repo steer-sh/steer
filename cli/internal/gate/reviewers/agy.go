@@ -3,27 +3,64 @@ package reviewers
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/steer-sh/steer-cli/internal/gate"
 )
 
-// Agy reviews through `agy --model <m> --output-format json -p <prompt>`.
-//
-// agy calls tools on its own, and the gate grants it no permission to: the operator's
-// agy settings are the only boundary. A denial does not stop the run. It leaves either
-// status on a body that may be a full review or only the refusal, so the status names
-// the branch Classify takes and never decides on its own that a review happened.
+// Agy reviews through `agy --agent steer-reviewer --sandbox` with the prompt on stdin as
+// stream-json, under a private HOME that the review removes. That home holds only a
+// copy of the agy login, agySettings and the agent, which keeps read_file and the
+// run_command rules agySettings allows. Those reads are not confined to the repository.
 type Agy struct {
 	Model  string
 	Effort string
 	// Binary defaults to "agy". Overridable so a test can point at a stub.
 	Binary string
+	// LoginHome is the home the agy login is copied from; empty means the user's.
+	LoginHome string
 }
 
 // agyTimeoutMargin keeps agy's own wall clock above the panel's.
 const agyTimeoutMargin = 60 * time.Second
+
+// agyAgent is the agent a review runs as, defined in the private home.
+const agyAgent = "steer-reviewer"
+
+// agyLogin is the agy login file, relative to a home.
+var agyLogin = filepath.Join(".gemini", "antigravity-cli", "antigravity-oauth-token")
+
+// agyShellMeta are the characters that redirect, substitute or join commands.
+const agyShellMeta = "[;&|`$><\\r\\n]"
+
+// agyAllowedCommands are the commands a review may run, with arguments that carry no
+// agyShellMeta; agy matches each simple command of a pipe or list whole. agy checks a
+// word before the shell unquotes, globs or brace-expands it, so a flag rule holds only
+// where those cannot occur: the first commands write and run nothing whatever their
+// arguments, and git's arguments carry no quote, backslash, glob or brace.
+var agyAllowedCommands = []string{
+	`^(grep|ls|cat|wc|head|tail|cut|tr|nl|diff|stat|pwd|realpath|basename|dirname)(\s+` + agyArgs + `)?$`,
+	`^git(\s+(-C\s+` + agyGitWord + `|--no-pager))*\s+(status|log|show|diff|ls-files|rev-parse|blame)(\s+` + agyGitWord + `)*$`,
+}
+
+// agyArgs is a run of arguments with no agyShellMeta, and agyGitWord one git argument
+// that the shell cannot change.
+const (
+	agyArgs    = "[^;&|`$><\\r\\n]+"
+	agyGitWord = "[^;&|`$><\\r\\n\\s'\"\\\\*?\\[\\]{}]+"
+)
+
+// agyDeniedCommands outrank agyAllowedCommands: shell metacharacters, git's flags that
+// write a file or hand one to another program, and tail's follow, which never
+// returns: GNU tail takes --f for --follow.
+var agyDeniedCommands = []string{
+	`.*` + agyShellMeta + `.*`,
+	`^git\s.*--(ext-diff|textconv|output).*`,
+	`^tail(\s.*)?\s(-[a-zA-Z]*[fF]|--f).*`,
+}
 
 func NewAgy(model, effort string) *Agy { return &Agy{Model: model, Effort: effort} }
 
@@ -44,14 +81,15 @@ func (a *Agy) binary() string {
 	return "agy"
 }
 
-type agyReply struct {
-	Response string    `json:"response"`
-	Status   string    `json:"status"`
-	Error    any       `json:"error"`
-	Usage    *agyUsage `json:"usage"`
-}
-
 func (a *Agy) Review(ctx context.Context, prompt, cwd string) gate.RawRun {
+	home, err := os.MkdirTemp("", "steer-review-agy-*")
+	if err != nil {
+		return gate.RawRun{Outcome: gate.OutcomeSpawn, Detail: "make the agy home: " + err.Error()}
+	}
+	defer os.RemoveAll(home)
+	if err := a.writeHome(home, cwd); err != nil {
+		return gate.RawRun{Outcome: gate.OutcomeSpawn, Detail: "write the agy home: " + err.Error()}
+	}
 	argv := []string{a.binary()}
 	if a.Model != "" {
 		argv = append(argv, "--model", a.Model)
@@ -59,36 +97,164 @@ func (a *Agy) Review(ctx context.Context, prompt, cwd string) gate.RawRun {
 	if a.Effort != "" {
 		argv = append(argv, "--effort", a.Effort)
 	}
-	// agy's own print-timeout defaults to 5m and becomes the shorter clock the moment
-	// the panel's deadline passes it. The panel's deadline stays the authoritative one,
-	// so agy is given a wall clock above the context it runs under.
+	// agy's own print-timeout must not be the shorter clock: the panel's deadline is
+	// the authoritative one.
 	if deadline, ok := ctx.Deadline(); ok {
 		if remaining := time.Until(deadline); remaining > 0 {
 			argv = append(argv, "--print-timeout", (remaining + agyTimeoutMargin).Round(time.Second).String())
 		}
 	}
-	argv = append(argv, "--output-format", "json", "-p", prompt)
-	stdout, stderr, raw, failed := runProcess(ctx, cwd, argv, "")
+	argv = append(argv, "--agent", agyAgent, "--mode", "accept-edits", "--sandbox", "--disable-slash-commands",
+		"--input-format", "stream-json", "--output-format", "stream-json")
+	message, err := json.Marshal(map[string]any{"event": "user", "message": map[string]string{"content": prompt}})
+	if err != nil {
+		return gate.RawRun{Outcome: gate.OutcomeSpawn, Detail: "encode the prompt: " + err.Error()}
+	}
+	env := childEnv(func(name string) bool { return name != "HOME" }, "HOME="+home)
+	stdout, stderr, raw, failed := runProcessEnv(ctx, cwd, argv, string(message)+"\n", env)
+	stream, parsed := parseAgyStream(stdout)
 	if failed {
-		if raw.Outcome == gate.OutcomeExit {
-			raw.Usage = decodeAgyUsage([]byte(stdout))
+		if raw.Outcome == gate.OutcomeExit && stream.result != nil {
+			raw.Usage = stream.result.Usage.tokenUsage()
 		}
 		return raw
 	}
-	var reply agyReply
-	if err := json.Unmarshal([]byte(stdout), &reply); err != nil {
+	if !parsed || stream.result == nil {
 		detail := strings.TrimSpace(stdout)
 		if detail == "" {
 			detail = strings.TrimSpace(stderr)
 		}
 		return gate.RawRun{Outcome: gate.OutcomeUnparseable, Detail: detail}
 	}
-	return gate.RawRun{
-		Response: reply.Response,
-		Status:   reply.Status,
-		Error:    stringify(reply.Error),
-		Usage:    reply.Usage.tokenUsage(),
+	reply := stream.result
+	detail := stringify(reply.Error)
+	// agy ends a turn whose call no rule allows with an empty SUCCESS response; the
+	// refused call and agy's stderr say why.
+	if strings.TrimSpace(reply.Response) == "" {
+		detail = joinCauses(detail, stream.refusal, stderrCause(stderr))
 	}
+	return gate.RawRun{
+		Response:      reply.Response,
+		Status:        reply.Status,
+		Error:         detail,
+		Usage:         reply.Usage.tokenUsage(),
+		ResponseModel: stream.model,
+	}
+}
+
+// writeHome writes the private home: the login copied from the operator's home when
+// there is one, agySettings, and the agent that names cwd as the repository.
+func (a *Agy) writeHome(home, cwd string) error {
+	loginHome := a.LoginHome
+	if loginHome == "" {
+		loginHome, _ = os.UserHomeDir()
+	}
+	if login, err := os.ReadFile(filepath.Join(loginHome, agyLogin)); err == nil {
+		if err := writePrivate(filepath.Join(home, agyLogin), login); err != nil {
+			return err
+		}
+	}
+	settings, err := json.MarshalIndent(agySettings(), "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := writePrivate(filepath.Join(home, ".gemini", "antigravity-cli", "settings.json"), settings); err != nil {
+		return err
+	}
+	return writePrivate(filepath.Join(home, ".gemini", "config", "agents", agyAgent, "agent.md"), []byte(agyAgentFile(cwd)))
+}
+
+// agySettings is the settings.json of a review's home.
+func agySettings() map[string]any {
+	rules := func(patterns []string) []string {
+		out := make([]string, len(patterns))
+		for i, p := range patterns {
+			out[i] = "command(regex:" + p + ")"
+		}
+		return out
+	}
+	return map[string]any{
+		"agentMode":               "accept-edits",
+		"toolPermission":          "request-review",
+		"allowNonWorkspaceAccess": false,
+		"enableTerminalSandbox":   true,
+		"permissions": map[string]any{
+			"allow": rules(agyAllowedCommands),
+			"deny":  rules(agyDeniedCommands),
+		},
+	}
+}
+
+// agyAgentFile is the steer-reviewer agent: agy's default components and the
+// operator's customizations dropped, read_file and run_command kept.
+func agyAgentFile(cwd string) string {
+	return "---\nname: " + agyAgent + "\ndescription: Read-only code reviewer\nmainAgent: true\nsubagent: false\n" +
+		"excludeDefaultComponents: true\ninheritCustomizations: false\ntools:\n  - view_file\n  - run_command\n---\n" +
+		"Your working directory is the repository under review, `" + cwd + "`. Give read_file absolute paths " +
+		"under it and commands relative paths. Commands that run: grep, ls, cat, head, tail, wc, " +
+		"cut, tr, nl, diff, stat, pwd, realpath, basename, dirname, and git status, log, show, diff, ls-files, " +
+		"rev-parse and blame, alone or in a pipe; search with grep -rn, list with ls -R or git ls-files. " +
+		"git arguments take no quotes, backslashes, wildcards or braces. Any other command, a redirect or a " +
+		"substitution is refused and ends your turn with no review.\n"
+}
+
+// writePrivate writes data to path, readable by the owner alone, making its directories.
+func writePrivate(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o600)
+}
+
+// agyEvent is one line of `agy --output-format stream-json`, with only the fields the
+// reviewer reads.
+type agyEvent struct {
+	Event string `json:"event"`
+	Init  *struct {
+		Model string `json:"model"`
+	} `json:"init"`
+	StepUpdate *struct {
+		State    string `json:"state"`
+		ToolInfo *struct {
+			Error *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		} `json:"tool_info"`
+	} `json:"step_update"`
+	Result *agyReply `json:"result"`
+}
+
+// agyReply is the result event's body.
+type agyReply struct {
+	Response string    `json:"response"`
+	Status   string    `json:"status"`
+	Error    any       `json:"error"`
+	Usage    *agyUsage `json:"usage"`
+}
+
+// agyStream is what an agy run printed: its result, the model its init names, and the
+// message of the last failed tool step.
+type agyStream struct {
+	result  *agyReply
+	model   string
+	refusal string
+}
+
+// parseAgyStream reads the JSON Lines of an agy run, skipping event types it does not
+// know. parsed is false when no line is an event.
+func parseAgyStream(stdout string) (stream agyStream, parsed bool) {
+	parsed = scanEvents(stdout, func(e *agyEvent) string { return e.Event }, func(event *agyEvent) {
+		switch {
+		case event.Event == "init" && event.Init != nil:
+			stream.model = event.Init.Model
+		case event.Event == "step_update" && event.StepUpdate != nil && event.StepUpdate.State == "ERROR" &&
+			event.StepUpdate.ToolInfo != nil && event.StepUpdate.ToolInfo.Error != nil:
+			stream.refusal = event.StepUpdate.ToolInfo.Error.Message
+		case event.Event == "result" && event.Result != nil:
+			stream.result = event.Result
+		}
+	})
+	return stream, parsed
 }
 
 func stringify(value any) string {

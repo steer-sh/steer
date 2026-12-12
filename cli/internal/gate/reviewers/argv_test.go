@@ -45,48 +45,51 @@ func assertArgv(t *testing.T, got, want []string) {
 	}
 }
 
+// agyResult is a stream-json reply whose result answers NO FINDINGS.
+const agyResult = `{"event":"result","result":{"status":"SUCCESS","response":"NO FINDINGS"}}`
+
+// agyFixedArgv is the tail of every agy argv: the agent, mode, sandbox and stream formats.
+var agyFixedArgv = []string{"--agent", "steer-reviewer", "--mode", "accept-edits", "--sandbox",
+	"--disable-slash-commands", "--input-format", "stream-json", "--output-format", "stream-json"}
+
 // The argv is compared whole, so it carries no flag of its own: no
 // --print-timeout without a deadline, and no --dangerously-skip-permissions.
 // Auto-approval turned the reviewer into an explorer that answered on none of
 // three runs.
 func TestAgyRendersModelAndEffort(t *testing.T) {
-	binary, argvFile := stubBinary(t, `{"response":"ok","status":"SUCCESS"}`)
+	binary, argvFile := stubBinary(t, agyResult)
 	reviewer := NewAgy("gemini-3.7-flash-high", "high")
 	reviewer.Binary = binary
 	if run := reviewer.Review(context.Background(), "PROMPT", t.TempDir()); run.Status != "SUCCESS" {
 		t.Fatalf("Review = %#v; want a parsed SUCCESS", run)
 	}
-	assertArgv(t, recordedArgv(t, argvFile), []string{
-		"--model", "gemini-3.7-flash-high", "--effort", "high",
-		"--output-format", "json", "-p", "PROMPT",
-	})
+	assertArgv(t, recordedArgv(t, argvFile), append([]string{
+		"--model", "gemini-3.7-flash-high", "--effort", "high"}, agyFixedArgv...))
 }
 
 func TestAgyOmitsAnUnsetEffort(t *testing.T) {
-	binary, argvFile := stubBinary(t, `{"response":"ok","status":"SUCCESS"}`)
+	binary, argvFile := stubBinary(t, agyResult)
 	reviewer := NewAgy("gemini-3.7-flash-high", "")
 	reviewer.Binary = binary
 	reviewer.Review(context.Background(), "PROMPT", t.TempDir())
-	assertArgv(t, recordedArgv(t, argvFile), []string{
-		"--model", "gemini-3.7-flash-high", "--output-format", "json", "-p", "PROMPT",
-	})
+	assertArgv(t, recordedArgv(t, argvFile), append([]string{"--model", "gemini-3.7-flash-high"}, agyFixedArgv...))
 }
 
 // A reviewer configured with neither model nor effort gets the bare argv: no flag
 // of its own appears for the unset fields.
 // pins existing behaviour
 func TestAgyWithNothingSetRendersTheBareArgv(t *testing.T) {
-	binary, argvFile := stubBinary(t, `{"response":"ok","status":"SUCCESS"}`)
+	binary, argvFile := stubBinary(t, agyResult)
 	reviewer := NewAgy("", "")
 	reviewer.Binary = binary
 	reviewer.Review(context.Background(), "PROMPT", t.TempDir())
-	assertArgv(t, recordedArgv(t, argvFile), []string{"--output-format", "json", "-p", "PROMPT"})
+	assertArgv(t, recordedArgv(t, argvFile), agyFixedArgv)
 }
 
 // agy's own print-timeout must sit above the panel's deadline, or agy stops first and
 // the panel's wall clock stops being the one that decides.
 func TestAgyGivesItsOwnClockRoomAboveTheDeadline(t *testing.T) {
-	binary, argvFile := stubBinary(t, `{"response":"ok","status":"SUCCESS"}`)
+	binary, argvFile := stubBinary(t, agyResult)
 	reviewer := NewAgy("", "")
 	reviewer.Binary = binary
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Second)

@@ -58,33 +58,7 @@ func parseArgv(call *Call) error {
 	}
 	switch call.Provider {
 	case "agy":
-		format := ""
-		for i := 0; i < len(args); i++ {
-			v, err := value(i)
-			if err != nil {
-				return err
-			}
-			switch args[i] {
-			case "--model":
-				call.Model = v
-			case "--effort":
-				call.Effort = v
-			case "--print-timeout":
-				if _, err := time.ParseDuration(v); err != nil {
-					return fmt.Errorf("--print-timeout %q: %v", v, err)
-				}
-			case "--output-format":
-				format = v
-			case "-p":
-				call.Prompt = v
-			default:
-				return fmt.Errorf("unknown flag %q", args[i])
-			}
-			i++
-		}
-		if format != "json" || call.Prompt == "" {
-			return fmt.Errorf("want --output-format json and -p <prompt>, got %q", args)
-		}
+		return parseAgyArgv(call, value)
 	case "claude":
 		seen := map[string]bool{}
 		for i := 0; i < len(args); i++ {
@@ -158,6 +132,67 @@ func parseArgv(call *Call) error {
 		return parseCopilotArgv(call, value)
 	default:
 		return fmt.Errorf("unknown provider name %q", call.Provider)
+	}
+	return nil
+}
+
+// parseAgyArgv accepts the agy adapter's argv: the steer-reviewer agent in
+// accept-edits mode under the sandbox, stream-json both ways, and the prompt as one
+// user message on stdin, under a private HOME that holds the agent and settings.
+func parseAgyArgv(call *Call, value func(int) (string, error)) error {
+	args := call.Argv
+	want := map[string]string{"--agent": "steer-reviewer", "--mode": "accept-edits",
+		"--input-format": "stream-json", "--output-format": "stream-json"}
+	seen := map[string]bool{}
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--sandbox", "--disable-slash-commands":
+			seen[args[i]] = true
+			continue
+		}
+		v, err := value(i)
+		if err != nil {
+			return err
+		}
+		switch args[i] {
+		case "--model":
+			call.Model = v
+		case "--effort":
+			call.Effort = v
+		case "--print-timeout":
+			if _, err := time.ParseDuration(v); err != nil {
+				return fmt.Errorf("--print-timeout %q: %v", v, err)
+			}
+		case "--agent", "--mode", "--input-format", "--output-format":
+			if v != want[args[i]] {
+				return fmt.Errorf("%s %q, want %q", args[i], v, want[args[i]])
+			}
+			seen[args[i]] = true
+		default:
+			return fmt.Errorf("unknown flag %q", args[i])
+		}
+		i++
+	}
+	for _, flag := range []string{"--sandbox", "--disable-slash-commands", "--agent", "--mode", "--input-format", "--output-format"} {
+		if !seen[flag] {
+			return fmt.Errorf("want %s, got %q", flag, args)
+		}
+	}
+	var message struct {
+		Event   string `json:"event"`
+		Message struct {
+			Content string `json:"content"`
+		} `json:"message"`
+	}
+	if err := json.Unmarshal([]byte(call.Stdin), &message); err != nil || message.Event != "user" || message.Message.Content == "" {
+		return fmt.Errorf("want one stream-json user message on stdin: %v", err)
+	}
+	call.Prompt = message.Message.Content
+	home := os.Getenv("HOME")
+	for _, name := range []string{".gemini/antigravity-cli/settings.json", ".gemini/config/agents/steer-reviewer/agent.md"} {
+		if _, err := os.Stat(filepath.Join(home, name)); err != nil {
+			return fmt.Errorf("HOME %q lacks %s: %v", home, name, err)
+		}
 	}
 	return nil
 }
@@ -323,10 +358,15 @@ func reply(call Call) int {
 	}
 	switch call.Provider {
 	case "agy":
-		out, _ := json.Marshal(map[string]any{"response": text, "status": "SUCCESS", "error": nil,
-			"usage": map[string]int{"input_tokens": 1200, "output_tokens": 30, "thinking_tokens": 0,
-				"cache_read_tokens": 0, "total_tokens": 1230}})
-		fmt.Println(string(out))
+		for _, event := range []any{
+			map[string]any{"event": "init", "init": map[string]any{"model": "stub-model", "agent": "steer-reviewer"}},
+			map[string]any{"event": "result", "result": map[string]any{"response": text, "status": "SUCCESS",
+				"usage": map[string]int{"input_tokens": 1200, "output_tokens": 30, "thinking_tokens": 0,
+					"cache_read_tokens": 0, "total_tokens": 1230}}},
+		} {
+			line, _ := json.Marshal(event)
+			fmt.Println(string(line))
+		}
 	case "claude":
 		out, _ := json.Marshal(map[string]any{"result": text, "is_error": false, "subtype": "success",
 			"total_cost_usd": 0.01, "usage": map[string]any{"input_tokens": 2, "cache_creation_input_tokens": 600,

@@ -60,7 +60,7 @@ const APIProviderID = "openai-compatible"
 // providers is the supported set, in the order an editor lists it.
 var providers = []Provider{
 	{
-		ID: "agy", Label: "Antigravity", Executable: "agy", PromptOnArgv: true,
+		ID: "agy", Label: "Antigravity", Executable: "agy",
 		Efforts: []string{"low", "medium", "high"},
 		build:   func(o Options) gate.Reviewer { return NewAgy(o.Model, o.Effort) },
 	},
