@@ -147,6 +147,7 @@ func TestAgyRulesRunReadsAndRefuseWrites(t *testing.T) {
 		"git diff --ext-diff", "git log --output=evil.txt", "git show --textconv a.go", "rg --pre cat x",
 		"git grep -Otouch needle", "git -c core.pager=touch log", "git commit -m x", "git checkout a.go",
 		"tail -f a.log", "tail -n 5 -F a.log", "tail --follow a.log", "tail --foll a.log",
+		"tail '-f' a.log", "tail -\\f a.log", "tail -{f,n1} a.log", "tail \"--follow\" a.log",
 		"sort -n a.txt", "sort --ou=out a.txt", "sort --compress-program=./x a.txt",
 		"git -C /repo checkout a.go", "uniq a.txt out.txt", "sed -n 1p a.go", "file -C -m x", "rg --hostname-bin touch x",
 		"rg -n needle", "find . -name x", "find . -name a.go '-delete'",

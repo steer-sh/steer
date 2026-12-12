@@ -55,11 +55,13 @@ const (
 
 // agyDeniedCommands outrank agyAllowedCommands: shell metacharacters, git's flags that
 // write a file or hand one to another program, and tail's follow, which never
-// returns: GNU tail takes --f for --follow.
+// returns: GNU tail takes --f for --follow, and a tail argument with a quote,
+// backslash, glob or brace could become a follow flag once the shell changes it.
 var agyDeniedCommands = []string{
 	`.*` + agyShellMeta + `.*`,
 	`^git\s.*--(ext-diff|textconv|output).*`,
 	`^tail(\s.*)?\s(-[a-zA-Z]*[fF]|--f).*`,
+	`^tail\s.*['"\\*?\[\]{}].*`,
 }
 
 func NewAgy(model, effort string) *Agy { return &Agy{Model: model, Effort: effort} }
@@ -194,7 +196,7 @@ func agyAgentFile(cwd string) string {
 		"under it and commands relative paths. Commands that run: grep, ls, cat, head, tail, wc, " +
 		"cut, tr, nl, diff, stat, pwd, realpath, basename, dirname, and git status, log, show, diff, ls-files, " +
 		"rev-parse and blame, alone or in a pipe; search with grep -rn, list with ls -R or git ls-files. " +
-		"git arguments take no quotes, backslashes, wildcards or braces. Any other command, a redirect or a " +
+		"git and tail arguments take no quotes, backslashes, wildcards or braces. Any other command, a redirect or a " +
 		"substitution is refused and ends your turn with no review.\n"
 }
 

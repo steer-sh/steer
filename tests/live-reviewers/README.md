@@ -30,9 +30,10 @@ records the overlap as `live_overlap_seconds`. Choose a new output directory for
 run. The default output location above is ignored by git.
 
 `result.json` holds the gate wall time, reviewer identity, ledger rows, session
-paths and failures. Each `call-*` directory holds the actual argv (agy's prompt
+paths and failures. Each `call-*` directory holds the actual argv (Copilot's prompt
 argument is replaced by a pointer to `prompt.txt`), prompt, raw stdout/stderr,
-return code and CLI wall time.
+return code and CLI wall time. agy reads its prompt from stdin as a stream-json
+user message; `prompt.txt` holds that message's content.
 
 Output streams go directly to evidence files, retaining flushed partial output
 when the gate kills a timed-out reviewer. An interrupted capture records an
@@ -47,10 +48,9 @@ CLI, a user hook in the sandbox's `~/.copilot/hooks/` and a repository hook in
 would trust the checkout if the reviewer inherited it. Each Copilot call must run in
 its own `COPILOT_HOME`, which the reviewer removes afterwards.
 
-Claude Code, Codex and Pi must save no reviewer session. Copilot CLI saves one inside
-its private `COPILOT_HOME`, so that home must be gone after the call and the sandbox's
-`~/.copilot` must hold no session; agy's session locations
-are recorded. Real-home changes and live audit/ledger leaks fail the cell.
+Claude Code, Codex and Pi must save no reviewer session. Copilot CLI and agy save one
+inside a private home (`COPILOT_HOME`, or `HOME` for agy), so that home must be gone
+after the call, and any session in the sandbox home fails the cell. Real-home changes and live audit/ledger leaks fail the cell.
 The default cleanup removes the sandbox home and copied logins; `--keep`
 retains them for diagnosis. Evidence in the output directory survives cleanup.
 
