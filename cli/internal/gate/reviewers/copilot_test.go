@@ -13,14 +13,14 @@ import (
 	"github.com/steer-sh/steer-cli/internal/gate"
 )
 
-// copilotStub is a fake copilot. It records its argv and COPILOT_HOME, writes usage
-// to the path --usage-output-file names when usage is not empty, prints stream to
-// stdout and errText to stderr, and exits with exit.
-type copilotStub struct {
+// cliStub is a fake reviewer CLI. It records its argv, stdin, the variable homeVar
+// names, a copy of that home and the names of its environment, runs extra, prints
+// stream to stdout and errText to stderr, and exits with exit.
+type cliStub struct {
 	binary, dir string
 }
 
-func newCopilotStub(t *testing.T, stream, usage, errText string, exit int) copilotStub {
+func newCLIStub(t *testing.T, name, homeVar, stream, errText string, exit int, extra string) cliStub {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the stub is a shell script")
@@ -32,31 +32,45 @@ func newCopilotStub(t *testing.T, stream, usage, errText string, exit int) copil
 		}
 	}
 	write("stream", stream)
-	write("usage", usage)
 	write("stderr", errText)
 	script := `#!/bin/sh
 D='` + dir + `'
 printf '%s\n' "$@" > "$D/argv"
-printf '%s' "$COPILOT_HOME" > "$D/home"
+cat > "$D/stdin"
+printf '%s' "$` + homeVar + `" > "$D/home"
+cp -R "$` + homeVar + `" "$D/homecopy"
 env | sed 's/=.*//' | sort > "$D/env"
-prev=
-for a in "$@"; do
-  if [ "$prev" = --usage-output-file ] && [ -s "$D/usage" ]; then cp "$D/usage" "$a"; fi
-  prev=$a
-done
+` + extra + `
 cat "$D/stream"
 cat "$D/stderr" >&2
 exit ` + strconv.Itoa(exit) + "\n"
-	write("copilot", script)
-	if err := os.Chmod(filepath.Join(dir, "copilot"), 0o755); err != nil {
+	write(name, script)
+	if err := os.Chmod(filepath.Join(dir, name), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return copilotStub{binary: filepath.Join(dir, "copilot"), dir: dir}
+	return cliStub{binary: filepath.Join(dir, name), dir: dir}
 }
 
-func (s copilotStub) read(t *testing.T, name string) string {
+func (s cliStub) read(t *testing.T, name string) string {
 	t.Helper()
 	return readStubFile(t, s.dir, name)
+}
+
+// copilotStub is a cliStub for copilot that also writes usage to the path
+// --usage-output-file names when usage is not empty.
+type copilotStub struct{ cliStub }
+
+func newCopilotStub(t *testing.T, stream, usage, errText string, exit int) copilotStub {
+	t.Helper()
+	stub := newCLIStub(t, "copilot", "COPILOT_HOME", stream, errText, exit, `prev=
+for a in "$@"; do
+  if [ "$prev" = --usage-output-file ] && [ -s "$D/usage" ]; then cp "$D/usage" "$a"; fi
+  prev=$a
+done`)
+	if err := os.WriteFile(filepath.Join(stub.dir, "usage"), []byte(usage), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return copilotStub{stub}
 }
 
 func (s copilotStub) review(t *testing.T, model, effort string) gate.RawRun {
