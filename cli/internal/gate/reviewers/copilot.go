@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/steer-sh/steer-cli/internal/gate"
 )
@@ -119,59 +118,9 @@ const copilotPromptModePrefix = "GITHUB_COPILOT_PROMPT_MODE_"
 // copilotEnv is this process's environment without copilotDroppedEnv or a prompt-mode
 // opt-in, with COPILOT_HOME set to home.
 func copilotEnv(home string) []string {
-	env := make([]string, 0, len(os.Environ())+1)
-	for _, kv := range os.Environ() {
-		name, _, _ := strings.Cut(kv, "=")
-		if !slices.Contains(copilotDroppedEnv, name) && !strings.HasPrefix(name, copilotPromptModePrefix) {
-			env = append(env, kv)
-		}
-	}
-	return append(env, "COPILOT_HOME="+home)
-}
-
-// stderrCause is the line of Copilot's stderr that names why it failed: the first
-// line that opens with "Error:", else the first non-empty line that is no warning.
-// A run in an untrusted checkout opens its stderr with a warning that the checkout's
-// hooks were skipped, and Copilot follows an error with advice a tail would keep.
-func stderrCause(stderr string) string {
-	var other string
-	for _, line := range strings.Split(stderr, "\n") {
-		line = strings.TrimSpace(line)
-		switch {
-		case strings.HasPrefix(line, "Error:"):
-			return line
-		case other == "" && line != "" && !strings.HasPrefix(line, "Warning:"):
-			other = line
-		}
-	}
-	return other
-}
-
-// joinCauses joins the non-empty causes, each cut by headCut, once each.
-func joinCauses(causes ...string) string {
-	var kept []string
-	for _, cause := range causes {
-		if cause != "" && !slices.Contains(kept, headCut(cause)) {
-			kept = append(kept, headCut(cause))
-		}
-	}
-	return strings.Join(kept, "; ")
-}
-
-// copilotCauseChars bounds, in bytes, each cause a failure detail joins, so two causes
-// and the exit code fit inside the ledger's limit on a detail.
-const copilotCauseChars = 140
-
-// headCut keeps the start of a line, where its cause is, within copilotCauseChars bytes.
-func headCut(line string) string {
-	if len(line) <= copilotCauseChars {
-		return line
-	}
-	end := copilotCauseChars
-	for end > 0 && !utf8.RuneStart(line[end]) {
-		end--
-	}
-	return line[:end] + "…"
+	return childEnv(func(name string) bool {
+		return !slices.Contains(copilotDroppedEnv, name) && !strings.HasPrefix(name, copilotPromptModePrefix)
+	}, "COPILOT_HOME="+home)
 }
 
 // copilotEvent is one line of `copilot --output-format json`, with only the fields

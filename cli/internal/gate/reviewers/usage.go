@@ -190,15 +190,6 @@ func decodeClaudeUsage(data []byte) *gate.TokenUsage {
 	return claudeTokenUsage(reply.Usage, reply.TotalCostUSD)
 }
 
-// decodeAgyUsage reads an agy reply's usage, nil when stdout is no reply.
-func decodeAgyUsage(data []byte) *gate.TokenUsage {
-	var reply agyReply
-	if json.Unmarshal(data, &reply) != nil {
-		return nil
-	}
-	return reply.Usage.tokenUsage()
-}
-
 // piUsage is the usage of a Pi assistant message. Pi's input excludes cacheRead and
 // cacheWrite, and its output includes reasoning.
 type piUsage struct {

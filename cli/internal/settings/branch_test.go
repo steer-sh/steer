@@ -131,15 +131,14 @@ func TestBeforePRMinCommitsTakesAPositiveCount(t *testing.T) {
 }
 
 // TestBranchProviderSettingRefusesPromptOnArgvProviders checks that
-// branch_reviewer.provider refuses agy and copilot, which take the prompt on the
-// command line, with the reason a branch review gives, and that its choices and
-// usage omit them.
+// branch_reviewer.provider refuses copilot, which takes the prompt on the command
+// line, with the reason a branch review gives, and that its choices and usage omit it.
 func TestBranchProviderSettingRefusesPromptOnArgvProviders(t *testing.T) {
 	f, err := settings.Find("branch_reviewer.provider")
 	if err != nil {
 		t.Fatal(err)
 	}
-	refused := []string{"agy", "copilot"}
+	refused := []string{"copilot"}
 	var c config.Config
 	unknown := f.Set(&c, "nonesuch")
 	if unknown == nil {

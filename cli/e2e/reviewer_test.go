@@ -34,11 +34,9 @@ func TestReviewerArgvPerProvider(t *testing.T) {
 			var want []string
 			switch provider {
 			case "agy":
-				if c.Stdin != "" {
-					t.Errorf("agy got %d bytes on stdin, want the prompt as the argument after -p", len(c.Stdin))
-				}
 				want = []string{"--model", "model-agy", "--effort", "high", "--print-timeout", "1m20s",
-					"--output-format", "json", "-p", c.Prompt}
+					"--agent", "steer-reviewer", "--mode", "accept-edits", "--sandbox", "--disable-slash-commands",
+					"--input-format", "stream-json", "--output-format", "stream-json"}
 			case "claude-code":
 				want = []string{"-p", "--output-format", "json", "--no-session-persistence",
 					"--safe-mode", "--tools", "Read,Grep,Glob", "--restricted", "--model", "model-claude-code", "--effort", "high"}

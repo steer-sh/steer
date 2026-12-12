@@ -767,7 +767,7 @@ sample diff through the same prompt and outcome classification, and writes no le
 row or chain state. Setup runs it because a resolvable executable does not prove that
 the reviewer answers; it proves nothing about hook delivery. The Claude Code and Codex
 reviewers run with `--no-session-persistence` and `--ephemeral`, so a review adds no
-session to the user's history; agy has no such flag. They also load none of the
+session to the user's history. They also load none of the
 operator's hooks (`--safe-mode`, `--disable hooks`), which in an adopted repository
 would run check.sh inside the review. Claude Code gets only file-read tools
 (`--tools Read,Grep,Glob`; safe mode also drops MCP servers), and `--restricted` keeps
@@ -781,11 +781,23 @@ in `--sandbox read-only` with the built-in `codex_apps` connectors off
 login still applies; no `config.toml` setting does, including `model_provider`,
 profiles, a credential store that keeps the login elsewhere, and the effort a
 reviewer setting leaves unset. An unset model takes the provider's entry in
-`gate.DefaultReviewerModels`; agy has none and runs its own default. agy has no flag
-to skip the operator's hooks or to sandbox its tools: the operator's agy hooks and
-permissions are its only boundary. In print mode agy denies any tool call that no
-allow rule names, because it cannot prompt, so an allow rule the operator keeps for
-interactive use applies to every review.
+`gate.DefaultReviewerModels`; agy has none and runs its own default.
+
+The agy reviewer (`reviewers/agy.go`) runs under a private `HOME` that the review
+removes, holding only a copy of the agy login, Steer's `settings.json` and a
+`steer-reviewer` agent, so no hook, plugin, permission rule or conversation of the
+operator's applies to a review or outlives it. The prompt goes on stdin as one
+stream-json message. The agent drops agy's default components, which also keeps the
+checkout's `.agents` hooks from running, and leaves the model `read_file` and
+`run_command` under `--sandbox`. agy checks each simple command of a pipe or list
+against the settings' rules, before the shell unquotes or expands a word, so a flag
+rule cannot hold against quoting. `agyAllowedCommands` therefore names commands that
+write and run nothing whatever their arguments, and git with arguments that carry no
+quote, backslash, glob or brace, which `agyDeniedCommands` can then hold to its
+read-only flags. No rule confines a path, so those reads,
+like Pi's, reach any file the process can read. In print mode agy refuses a call no
+rule allows and ends the turn with an empty response, which the run records as empty
+with the refused command as its detail.
 
 The Pi reviewer (`reviewers/pi.go`) runs `pi --mode json` with the prompt on stdin
 and only Pi's read tools (`--tools read,grep,find,ls`), so it can follow a reference
@@ -1146,7 +1158,7 @@ because a CLI reviewer, or an API reviewer with `reviewer.api.tools` on, can rea
 repository at HEAD with its own tools. An API reviewer with tools off reads only the
 diff, and the command warns that it does; one in `auto` falls back to the diff alone
 when the endpoint refuses tools, as for a commit. A provider that takes its prompt on
-argv (`Provider.PromptOnArgv`: agy and Copilot CLI) is refused. The panel is the commit
+argv (`Provider.PromptOnArgv`: Copilot CLI) is refused. The panel is the commit
 gate's `Panel`, configured by `settings.BranchConfig`: the `branch_reviewer.*` keys
 inherit `reviewer.*` (a different provider drops the inherited model and effort),
 with their own runs, timeout and API tool-loop caps. A CLI reviewer's effort defaults

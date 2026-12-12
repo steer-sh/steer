@@ -72,7 +72,7 @@ func TestConfigSetRefusesValuesTheGateCouldNotRun(t *testing.T) {
 	cases := []struct{ key, value string }{
 		{"reviewer.nonsense", "x"},
 		{"reviewer.provider", "gpt"},
-		{"branch_reviewer.provider", "agy"},
+		{"branch_reviewer.provider", "copilot"},
 		{"reviewer.runs", "many"},
 		{"reviewer.timeout", "-1"},
 	}

@@ -98,15 +98,17 @@ func TestClaudeCodeFailedRunKeepsItsUsage(t *testing.T) {
 	wantUsage(t, raw.Usage, intp(5), intp(0), intp(7), nil, nil)
 }
 
-// agyCaptured is a real `agy --output-format json` reply.
-const agyCaptured = `{"conversation_id":"29115cde-c83e-4b45-8e1b-cf0041dc1afe","status":"SUCCESS","response":"NO FINDINGS","duration_seconds":3.022021,"num_turns":1,"usage":{"input_tokens":13080,"output_tokens":168,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":13248}}`
+// agyCaptured is a real `agy --output-format stream-json` run, its tool steps cut.
+const agyCaptured = `{"event": "init", "conversation_id": "1f2ae3ff-8d1b-4717-b780-ba1af979bf6d", "init": {"model": "gemini-4-carbon-low", "agent": "steer-reviewer", "permission_mode": "request-review"}}
+{"event": "step_update", "step_update": {"conversation_id": "1f2ae3ff-8d1b-4717-b780-ba1af979bf6d", "step_index": 3, "state": "DONE", "step_type": "agent_response", "text_delta": "\n", "duration_seconds": 2.372023, "usage": {"input_tokens": 1283, "output_tokens": 42, "thinking_tokens": 0, "cache_read_tokens": 0, "total_tokens": 1325}}}
+{"event": "result", "result": {"conversation_id": "1f2ae3ff-8d1b-4717-b780-ba1af979bf6d", "status": "SUCCESS", "response": "NO FINDINGS", "duration_seconds": 4.696848, "num_turns": 1, "usage": {"input_tokens": 13080, "output_tokens": 168, "thinking_tokens": 0, "cache_read_tokens": 0, "total_tokens": 13248}}}`
 
 func TestAgyRecordsTheReplyUsage(t *testing.T) {
 	binary, _ := stubBinary(t, agyCaptured)
 	reviewer := NewAgy("", "")
 	reviewer.Binary = binary
 	raw := reviewer.Review(context.Background(), "PROMPT", t.TempDir())
-	if raw.Response != "NO FINDINGS" {
+	if raw.Response != "NO FINDINGS" || raw.ResponseModel != "gemini-4-carbon-low" {
 		t.Fatalf("run = %#v", raw)
 	}
 	wantUsage(t, raw.Usage, intp(13080), intp(0), intp(168), intp(0), nil)

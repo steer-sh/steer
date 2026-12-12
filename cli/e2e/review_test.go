@@ -230,17 +230,17 @@ func TestBranchReviewConfigReachesTheRun(t *testing.T) {
 	}
 }
 
-// TestBranchProviderRefusesAgyAtSet checks that config set refuses agy as the branch
-// reviewer and leaves the stored provider as it was.
+// TestBranchProviderRefusesCopilotAtSet checks that config set refuses copilot as the
+// branch reviewer and leaves the stored provider as it was.
 //
 // pins existing behaviour
-func TestBranchProviderRefusesAgyAtSet(t *testing.T) {
+func TestBranchProviderRefusesCopilotAtSet(t *testing.T) {
 	t.Parallel()
 	s := NewSandbox(t)
 	s.MustSteer("config", "set", "branch_reviewer.provider", "codex")
-	r := s.Steer("config", "set", "branch_reviewer.provider", "agy")
+	r := s.Steer("config", "set", "branch_reviewer.provider", "copilot")
 	if r.Code == 0 || !strings.Contains(r.Output(), "cannot review a branch") {
-		t.Fatalf("config set branch_reviewer.provider agy exited %d, want a refusal:\n%s", r.Code, r.Output())
+		t.Fatalf("config set branch_reviewer.provider copilot exited %d, want a refusal:\n%s", r.Code, r.Output())
 	}
 	data, err := os.ReadFile(filepath.Join(s.Home, ".steer", "config.json"))
 	if err != nil {

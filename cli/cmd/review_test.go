@@ -12,7 +12,7 @@ import (
 
 // TestBranchProviderUsableWarnsOfAnAPIReviewerWithoutTools checks that an API
 // reviewer with tools off or unset returns the diff-only warning, that one with
-// tools on returns none, and that agy is refused.
+// tools on returns none, and that copilot is refused.
 func TestBranchProviderUsableWarnsOfAnAPIReviewerWithoutTools(t *testing.T) {
 	for _, tc := range []struct {
 		provider, tools string
@@ -22,7 +22,7 @@ func TestBranchProviderUsableWarnsOfAnAPIReviewerWithoutTools(t *testing.T) {
 		{reviewers.APIProviderID, "off", true, false},
 		{reviewers.APIProviderID, "auto", false, false},
 		{"codex", "", false, false},
-		{"agy", "", false, true},
+		{"copilot", "", false, true},
 	} {
 		warning, err := branchProviderUsable(gate.Config{ReviewerProvider: tc.provider, ReviewerAPITools: tc.tools})
 		if (err != nil) != tc.refused {
