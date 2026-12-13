@@ -153,6 +153,20 @@ func wantsView(r Reviewer) (ViewReviewer, bool) {
 	return v, ok && v.WantsView()
 }
 
+// PromptLimiter is a Reviewer whose prompt must stay under a byte limit, such as a
+// CLI that takes it as one command-line argument.
+type PromptLimiter interface {
+	MaxPromptBytes() int
+}
+
+// PromptLimitOf is the most prompt bytes r accepts, 0 for no limit.
+func PromptLimitOf(r Reviewer) int {
+	if l, ok := r.(PromptLimiter); ok {
+		return l.MaxPromptBytes()
+	}
+	return 0
+}
+
 // EndpointOf is the host a reviewer sends to, "" for one that runs a CLI.
 func EndpointOf(r Reviewer) string {
 	if e, ok := r.(EndpointReviewer); ok {
@@ -233,6 +247,8 @@ type PanelResult struct {
 	Elapsed time.Duration
 	// live is the round's live review file, nil when the round keeps none.
 	live *liveReview
+	// diff is the rendered diff the prompt carried, which a prompt limit can shorten.
+	diff string
 }
 
 // Run fires the panel. spec selects the commit view for a reviewer that reads

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -43,6 +44,20 @@ func (c *Copilot) ModelLabel() string {
 		return c.Model
 	}
 	return "copilot-default"
+}
+
+// MaxPromptBytes is the longest prompt that one argument of copilot -p carries.
+func (c *Copilot) MaxPromptBytes() int { return argvPromptLimit(runtime.GOOS) }
+
+// argvPromptLimit is the most bytes one command-line argument carries on goos. Linux
+// caps an argument at MAX_ARG_STRLEN, 32 pages of at least 4 KiB with the closing NUL;
+// macOS caps the whole argument and environment block at ARG_MAX, 1 MiB, so its value
+// leaves room for the environment and the other arguments.
+func argvPromptLimit(goos string) int {
+	if goos == "linux" {
+		return 32*4096 - 1
+	}
+	return 768 << 10
 }
 
 func (c *Copilot) binary() string {

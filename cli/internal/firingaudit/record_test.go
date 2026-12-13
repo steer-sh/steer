@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/steer-sh/steer-cli/internal/adjudication"
 	"github.com/steer-sh/steer-cli/internal/harness"
@@ -127,6 +128,71 @@ func copilotRowFor(t *testing.T, id string) Row {
 		FiringID: id, HookName: "guard", Harness: "copilot", Timestamp: "2026-09-20T01:00:00Z",
 		HookDigest: "hook1", RuleHash: "rule1",
 		Locators: map[string]string{"tool_use_id": call, "session_id": session, "cwd": "/r"},
+	}
+}
+
+// A Copilot task subagent's PreToolUse hook sends the subagent's agentId as the
+// session id, while its events sit in the root session's file: the recorded
+// subagent fixture's call reaches that file, and an id no file carries does not.
+func TestACopilotSubagentRowReachesItsRootSessionFile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("COPILOT_HOME", home)
+	fixture, err := os.ReadFile(filepath.Join("..", "transcript", "copilot", "testdata", "subagent-bash.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootFile := filepath.Join(home, "session-state", "d1d68c11-02f9-4bf0-bfa6-b5bc9d225965", "events.jsonl")
+	other := filepath.Join(home, "session-state", "other", "events.jsonl")
+	for path, body := range map[string][]byte{rootFile: fixture, other: []byte(`{"type":"user.message","id":"u1","data":{"content":"hi"}}` + "\n")} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, body, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	row := func(session string) Row {
+		return Row{FiringID: "s", HookName: "guard", Harness: "copilot", Timestamp: "2026-12-06T19:56:10Z",
+			Locators: map[string]string{"tool_use_id": "call_Ia8BfjohFVW64ivv5sdu8Hyx", "session_id": session}}
+	}
+	if got := row("f3a693d9-6e91-40fa-a663-a1ef06f89146").Reach(); got.Granularity != transcript.JoinCall ||
+		got.TranscriptPath != rootFile {
+		t.Errorf("a subagent row reached %q at %q (%s); want %q at the root file",
+			got.Granularity, got.TranscriptPath, got.Reason, transcript.JoinCall)
+	}
+	if got := row("no-such-agent").Reach(); got.Granularity != transcript.JoinUnavailable ||
+		!strings.Contains(got.Reason, "is gone") {
+		t.Errorf("an id no file carries reached %q (%s); want unavailable", got.Granularity, got.Reason)
+	}
+	// A session restored after the first lookup keeps an mtime older than that lookup.
+	restored := filepath.Join(home, "session-state", "restored", "events.jsonl")
+	later := `{"type":"tool.execution_complete","id":"c9","agentId":"late-agent","data":{"toolCallId":"call_Ia8BfjohFVW64ivv5sdu8Hyx","success":false}}` + "\n"
+	if err := os.MkdirAll(filepath.Dir(restored), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(restored, []byte(later), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(restored, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if got := row("late-agent").Reach(); got.TranscriptPath != restored {
+		t.Errorf("a subagent in a session restored after the first lookup reached %q (%s); want %q",
+			got.TranscriptPath, got.Reason, restored)
+	}
+	if os.Geteuid() == 0 {
+		return // root stats through any permission
+	}
+	locked := filepath.Dir(restored)
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	if got := row("no-such-agent").Reach(); got.Granularity != transcript.JoinUnavailable ||
+		!strings.Contains(got.Reason, "permission denied") {
+		t.Errorf("a lookup past a session it cannot stat reached %q (%s); want the access error",
+			got.Granularity, got.Reason)
 	}
 }
 

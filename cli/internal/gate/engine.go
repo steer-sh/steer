@@ -88,6 +88,8 @@ type Engine struct {
 	cfg    Config
 	panel  *Panel
 	ledger *Ledger
+	// promptLimit is the reviewer's prompt byte limit, 0 for none.
+	promptLimit int
 }
 
 func NewEngine(cfg Config, reviewer Reviewer) *Engine {
@@ -95,7 +97,8 @@ func NewEngine(cfg Config, reviewer Reviewer) *Engine {
 	cfg.ReviewerProvider = reviewer.Name()
 	cfg.ReviewerModel = reviewer.ModelLabel()
 	cfg.ReviewerEndpoint = EndpointOf(reviewer)
-	return &Engine{cfg: cfg, panel: NewPanel(cfg, reviewer), ledger: NewLedger(cfg)}
+	return &Engine{cfg: cfg, panel: NewPanel(cfg, reviewer), ledger: NewLedger(cfg),
+		promptLimit: PromptLimitOf(reviewer)}
 }
 
 // Config exposes the engine's configuration to the adapters.
@@ -193,24 +196,71 @@ func (e *Engine) prepare(req Request, firing int, d *DiffResult) (prepared, stri
 func (e *Engine) review(ctx context.Context, req Request, p prepared, firing int, final bool) PanelResult {
 	start := time.Now()
 	live := e.beginLive(req, firing, final)
-	// Terms come from the budgeted diff before neutralisation: neutralising first
-	// would leave &lt; in a search term, and a dropped file's hunks seed no search.
-	// Changed-path stems stay search terms. BuildContext neutralises its own files.
-	contextBlock := BuildContext(e.cfg, req.Repo, ChangedTerms(p.diff, p.paths), p.paths)
-	// A CLI reviewer reads files from the working tree; an API reviewer reads the
-	// commit view or nothing. Only the first can open an unstaged copy.
-	if req.Spec.StagedOnly && e.cfg.ReviewerEndpoint == "" {
-		if unstaged, ok := UnstagedPaths(req.Repo); ok {
-			contextBlock += UnstagedNote(unstaged, p.paths)
-		}
-	}
-	prompt := BuildReviewPrompt(
-		NeutralizeTags(req.Message), NeutralizeTags(p.diff), contextBlock, req.addendum, p.rulePaths)
+	prompt, diff := e.fitPrompt(req, p)
 	result := e.panel.run(ctx, prompt, req.Repo, req.Spec, live.runEnded)
 	result.Elapsed = time.Since(start)
 	result.live = live
+	result.diff = diff
 	return result
 }
+
+// fitPrompt is the round's prompt and the diff it carries, with the diff rendered
+// again under a smaller budget until the prompt fits the reviewer's byte limit. The
+// diff's budget note names the dropped files, as for any over-budget diff. A prompt
+// that does not fit with no hunks left, or whose tree changed since prepare read
+// it, goes out as it is.
+func (e *Engine) fitPrompt(req Request, p prepared) (string, string) {
+	// A CLI reviewer reads files from the working tree; an API reviewer reads the
+	// commit view or nothing. Only the first can open an unstaged copy.
+	unstagedNote := ""
+	if req.Spec.StagedOnly && e.cfg.ReviewerEndpoint == "" {
+		if unstaged, ok := UnstagedPaths(req.Repo); ok {
+			unstagedNote = UnstagedNote(unstaged, p.paths)
+		}
+	}
+	// Terms come from the budgeted diff before neutralisation: neutralising first
+	// would leave &lt; in a search term, and a dropped file's hunks seed no search.
+	// Changed-path stems stay search terms. BuildContext neutralises its own files.
+	contextFor := func(diff string) string {
+		return BuildContext(e.cfg, req.Repo, ChangedTerms(diff, p.paths), p.paths) + unstagedNote
+	}
+	build := func(diff, contextBlock string) string {
+		return BuildReviewPrompt(
+			NeutralizeTags(req.Message), NeutralizeTags(diff), contextBlock, req.addendum, p.rulePaths)
+	}
+	diff, contextBlock := p.diff, contextFor(p.diff)
+	prompt := build(diff, contextBlock)
+	if e.promptLimit <= 0 || len(prompt) <= e.promptLimit {
+		return prompt, diff
+	}
+	// The passes fit the diff beside the first context, so each costs no context
+	// search; the context is then searched once more from the hunks kept.
+	budget := min(e.cfg.MaxDiffChars, len(diff))
+	for pass := 1; len(prompt) > e.promptLimit && budget > 0; pass++ {
+		budget = max(0, budget-(len(prompt)-e.promptLimit))
+		if pass == maxFitPasses {
+			budget = 0
+		}
+		cfg := e.cfg
+		cfg.MaxDiffChars = budget
+		d, ok := GetDiffSized(cfg, req.Repo, req.Spec)
+		// A tree that changed since prepare read it would be reviewed under the
+		// earlier diff's cleared record, so the fit stops there.
+		if !ok || d.Raw != p.raw {
+			break
+		}
+		diff = d.Text
+		prompt = build(diff, contextBlock)
+	}
+	if prompt = build(diff, contextFor(diff)); len(prompt) > e.promptLimit {
+		prompt = build(diff, unstagedNote)
+	}
+	return prompt, diff
+}
+
+// maxFitPasses bounds fitPrompt's renders: the last pass keeps no hunks, because each
+// drop lengthens the budget note by the dropped file's name.
+const maxFitPasses = 8
 
 // report is the row fields that describe a round's reviewers, its duration and the
 // block limit in force for the round.
@@ -472,6 +522,7 @@ func withLedgerError(d Decision, err error) Decision {
 // without blocking, else 0.
 func (e *Engine) reviewCommit(ctx context.Context, req Request, chain *Chain, p prepared, firing int) (Decision, int) {
 	result := e.review(ctx, req, p, firing, false)
+	p.diff = result.diff
 
 	if result.Answered == 0 {
 		result.live.end("ungated", result)
@@ -633,6 +684,7 @@ func (e *Engine) terminalReview(ctx context.Context, req Request, chain *Chain, 
 			capped, status, e.cfg.MaxFirings, separated(p.notice)), nil), 0
 	}
 	result := e.review(ctx, req, p, firing, true)
+	p.diff = result.diff
 	result.live.end("cap", result)
 	row := mergeRows(
 		Row{"ts": time.Now().Unix(), "phase": "cap", "firing": firing,
