@@ -122,7 +122,8 @@ func (r Row) Reach() Reach {
 	case harness.Copilot:
 		// Copilot records a denied call's completion under the call's id, which
 		// its PreToolUse payload sends as tool_use_id. That payload names no
-		// transcript, so the session id finds it under Copilot's home here.
+		// transcript, so the session id finds it under Copilot's home here; a task
+		// subagent's id finds its root session's file.
 		id := r.Locators[locatorToolUseID]
 		session, hasSession := r.Locators[locatorSessionID]
 		if id == "" || (path == "" && !hasSession) {
