@@ -181,6 +181,19 @@ func TestACopilotSubagentRowReachesItsRootSessionFile(t *testing.T) {
 		t.Errorf("a subagent in a session restored after the first lookup reached %q (%s); want %q",
 			got.TranscriptPath, got.Reason, restored)
 	}
+	if os.Geteuid() == 0 {
+		return // root stats through any permission
+	}
+	locked := filepath.Dir(restored)
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	if got := row("no-such-agent").Reach(); got.Granularity != transcript.JoinUnavailable ||
+		!strings.Contains(got.Reason, "permission denied") {
+		t.Errorf("a lookup past a session it cannot stat reached %q (%s); want the access error",
+			got.Granularity, got.Reason)
+	}
 }
 
 // piRow builds a Pi row whose session holds the blocked call and its denial.

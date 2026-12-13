@@ -7,6 +7,7 @@ package copilot
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -80,7 +81,7 @@ var (
 // "" with the first error that kept a file from being read. The index is read again
 // when a session file is added, removed or changed, or when a read failed.
 func threadTranscript(root, agentID string) (string, error) {
-	stamps, err := sessionStamps(root)
+	stamps, statErr, err := sessionStamps(root)
 	if err != nil {
 		return "", err
 	}
@@ -91,27 +92,38 @@ func threadTranscript(root, agentID string) (string, error) {
 		ix = indexThreads(stamps)
 		threadIndex[root] = ix
 	}
-	return ix.files[agentID], ix.err
+	if path := ix.files[agentID]; path != "" {
+		return path, nil
+	}
+	return "", errors.Join(statErr, ix.err)
 }
 
 // sessionStamps stamps each session directory's events.jsonl under root, which it
-// lists without opening one.
-func sessionStamps(root string) (map[string]fileStamp, error) {
+// lists without opening one. statErr is the first session file that exists but
+// could not be stat'd; err is a root that could not be listed.
+func sessionStamps(root string) (stamps map[string]fileStamp, statErr, err error) {
 	entries, err := os.ReadDir(root)
 	if err != nil && !os.IsNotExist(err) {
-		return nil, err
+		return nil, nil, err
 	}
-	stamps := map[string]fileStamp{}
+	stamps = map[string]fileStamp{}
 	for _, d := range entries {
 		if !d.IsDir() {
 			continue
 		}
 		path := filepath.Join(root, d.Name(), eventsFile)
-		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+		info, err := os.Stat(path)
+		if err != nil {
+			if !os.IsNotExist(err) && statErr == nil {
+				statErr = err
+			}
+			continue
+		}
+		if info.Mode().IsRegular() {
 			stamps[path] = fileStamp{info.Size(), info.ModTime().UnixNano()}
 		}
 	}
-	return stamps, nil
+	return stamps, statErr, nil
 }
 
 func indexThreads(stamps map[string]fileStamp) *threadFiles {
