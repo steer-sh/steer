@@ -88,6 +88,8 @@ type Engine struct {
 	cfg    Config
 	panel  *Panel
 	ledger *Ledger
+	// promptLimit is the reviewer's prompt byte limit, 0 for none.
+	promptLimit int
 }
 
 func NewEngine(cfg Config, reviewer Reviewer) *Engine {
@@ -95,7 +97,8 @@ func NewEngine(cfg Config, reviewer Reviewer) *Engine {
 	cfg.ReviewerProvider = reviewer.Name()
 	cfg.ReviewerModel = reviewer.ModelLabel()
 	cfg.ReviewerEndpoint = EndpointOf(reviewer)
-	return &Engine{cfg: cfg, panel: NewPanel(cfg, reviewer), ledger: NewLedger(cfg)}
+	return &Engine{cfg: cfg, panel: NewPanel(cfg, reviewer), ledger: NewLedger(cfg),
+		promptLimit: PromptLimitOf(reviewer)}
 }
 
 // Config exposes the engine's configuration to the adapters.
@@ -204,13 +207,49 @@ func (e *Engine) review(ctx context.Context, req Request, p prepared, firing int
 			contextBlock += UnstagedNote(unstaged, p.paths)
 		}
 	}
-	prompt := BuildReviewPrompt(
-		NeutralizeTags(req.Message), NeutralizeTags(p.diff), contextBlock, req.addendum, p.rulePaths)
+	prompt, diff := e.fitPrompt(req, p, contextBlock)
 	result := e.panel.run(ctx, prompt, req.Repo, req.Spec, live.runEnded)
 	result.Elapsed = time.Since(start)
 	result.live = live
+	result.diff = diff
 	return result
 }
+
+// fitPrompt is the round's prompt and the diff it carries, with the diff rendered
+// again under a smaller budget until the prompt fits the reviewer's byte limit. The
+// diff's budget note names the dropped files, as for any over-budget diff. A prompt
+// that does not fit with no hunks left, or whose tree changed since prepare read
+// it, goes out as it is.
+func (e *Engine) fitPrompt(req Request, p prepared, contextBlock string) (string, string) {
+	build := func(diff string) string {
+		return BuildReviewPrompt(
+			NeutralizeTags(req.Message), NeutralizeTags(diff), contextBlock, req.addendum, p.rulePaths)
+	}
+	diff := p.diff
+	prompt := build(diff)
+	budget := min(e.cfg.MaxDiffChars, len(diff))
+	for pass := 1; e.promptLimit > 0 && len(prompt) > e.promptLimit && budget > 0; pass++ {
+		budget = max(0, budget-(len(prompt)-e.promptLimit))
+		if pass == maxFitPasses {
+			budget = 0
+		}
+		cfg := e.cfg
+		cfg.MaxDiffChars = budget
+		d, ok := GetDiffSized(cfg, req.Repo, req.Spec)
+		// A tree that changed since prepare read it would be reviewed under the
+		// earlier diff's cleared record, so the fit stops there.
+		if !ok || d.Raw != p.raw {
+			break
+		}
+		diff = d.Text
+		prompt = build(diff)
+	}
+	return prompt, diff
+}
+
+// maxFitPasses bounds fitPrompt's renders: the last pass keeps no hunks, because each
+// drop lengthens the budget note by the dropped file's name.
+const maxFitPasses = 8
 
 // report is the row fields that describe a round's reviewers, its duration and the
 // block limit in force for the round.
@@ -472,6 +511,7 @@ func withLedgerError(d Decision, err error) Decision {
 // without blocking, else 0.
 func (e *Engine) reviewCommit(ctx context.Context, req Request, chain *Chain, p prepared, firing int) (Decision, int) {
 	result := e.review(ctx, req, p, firing, false)
+	p.diff = result.diff
 
 	if result.Answered == 0 {
 		result.live.end("ungated", result)
@@ -633,6 +673,7 @@ func (e *Engine) terminalReview(ctx context.Context, req Request, chain *Chain, 
 			capped, status, e.cfg.MaxFirings, separated(p.notice)), nil), 0
 	}
 	result := e.review(ctx, req, p, firing, true)
+	p.diff = result.diff
 	result.live.end("cap", result)
 	row := mergeRows(
 		Row{"ts": time.Now().Unix(), "phase": "cap", "firing": firing,

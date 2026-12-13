@@ -78,7 +78,13 @@ func newHarness(t *testing.T, replies ...RawRun) *harness {
 
 func (h *harness) handle() Decision {
 	h.t.Helper()
-	engine := NewEngine(h.cfg, h.reviewer)
+	return h.handleWith(h.reviewer)
+}
+
+// handleWith is handle with another reviewer in place of the harness's stub.
+func (h *harness) handleWith(reviewer Reviewer) Decision {
+	h.t.Helper()
+	engine := NewEngine(h.cfg, reviewer)
 	return engine.Handle(context.Background(), Request{
 		Repo:      h.repo,
 		Actor:     "session-1",
@@ -1029,6 +1035,45 @@ func (*endpointStub) Endpoint() string { return "api.example.com" }
 
 // The engine stamps the endpoint the reviewer reports, the same way it stamps the
 // model: the instrument names what ran.
+type limitStub struct {
+	stubReviewer
+	limit int
+}
+
+func (s *limitStub) MaxPromptBytes() int { return s.limit }
+
+// A reviewer that takes its prompt as one command-line argument gets a prompt under its
+// byte limit even when the diff is under MaxDiffChars: the engine drops diff files to
+// fit, and the prompt names them.
+func TestAPromptOverTheReviewersLimitDropsDiffFilesToFit(t *testing.T) {
+	h := newHarness(t, findingReply("NO FINDINGS"))
+	h.repo = buildRepo(t, map[string]string{"a.py": lines(400), "b.py": lines(2000)})
+	h.handle()
+	whole := h.firstPrompt()
+	limited := &limitStub{stubReviewer: stubReviewer{replies: h.reviewer.replies},
+		limit: len(whole) - 4000}
+	h.cfg.StateDir = t.TempDir()
+	h.handleWith(limited)
+	if len(limited.prompts) == 0 {
+		t.Fatal("the reviewer was never called")
+	}
+	prompt := limited.prompts[0]
+	if len(prompt) > limited.limit {
+		t.Errorf("prompt is %d bytes, over the reviewer's limit of %d", len(prompt), limited.limit)
+	}
+	if !strings.Contains(prompt, "dropped 1 file(s) from the diff below to fit its budget") {
+		t.Errorf("the prompt does not name the dropped file:\n%s", prompt[:min(len(prompt), 2000)])
+	}
+	name, _ := h.lastRow()["diff_file"].(string)
+	saved, err := os.ReadFile(filepath.Join(h.cfg.DiffDir(), name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(prompt, string(saved)) {
+		t.Error("the ledger saved a diff other than the one the prompt carried")
+	}
+}
+
 func TestNewEngineStampsTheReviewersEndpoint(t *testing.T) {
 	cfg := Defaults()
 	if got := NewEngine(cfg, &stubReviewer{}).Config().ReviewerEndpoint; got != "" {

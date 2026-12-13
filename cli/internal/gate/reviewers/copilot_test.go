@@ -243,3 +243,17 @@ func TestCopilotUsageSumsEveryModelFromTheUsageFile(t *testing.T) {
 		t.Fatalf("usage without a usage file = %+v; want nil", run.Usage)
 	}
 }
+
+// The prompt Copilot takes on argv fits Linux's single-argument limit with its NUL,
+// and macOS's whole-block limit with room for the environment.
+func TestCopilotPromptLimitFitsOneArgument(t *testing.T) {
+	if got := argvPromptLimit("linux"); got+1 > 128<<10 {
+		t.Errorf("linux limit %d does not fit MAX_ARG_STRLEN with its NUL", got)
+	}
+	if got := argvPromptLimit("darwin"); got > 1<<20-(128<<10) {
+		t.Errorf("darwin limit %d leaves under 128 KiB of ARG_MAX for the rest", got)
+	}
+	if got := gate.PromptLimitOf(NewCopilot("", "")); got != argvPromptLimit(runtime.GOOS) {
+		t.Errorf("the Copilot reviewer states a limit of %d, want %d", got, argvPromptLimit(runtime.GOOS))
+	}
+}
