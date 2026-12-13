@@ -196,18 +196,7 @@ func (e *Engine) prepare(req Request, firing int, d *DiffResult) (prepared, stri
 func (e *Engine) review(ctx context.Context, req Request, p prepared, firing int, final bool) PanelResult {
 	start := time.Now()
 	live := e.beginLive(req, firing, final)
-	// Terms come from the budgeted diff before neutralisation: neutralising first
-	// would leave &lt; in a search term, and a dropped file's hunks seed no search.
-	// Changed-path stems stay search terms. BuildContext neutralises its own files.
-	contextBlock := BuildContext(e.cfg, req.Repo, ChangedTerms(p.diff, p.paths), p.paths)
-	// A CLI reviewer reads files from the working tree; an API reviewer reads the
-	// commit view or nothing. Only the first can open an unstaged copy.
-	if req.Spec.StagedOnly && e.cfg.ReviewerEndpoint == "" {
-		if unstaged, ok := UnstagedPaths(req.Repo); ok {
-			contextBlock += UnstagedNote(unstaged, p.paths)
-		}
-	}
-	prompt, diff := e.fitPrompt(req, p, contextBlock)
+	prompt, diff := e.fitPrompt(req, p)
 	result := e.panel.run(ctx, prompt, req.Repo, req.Spec, live.runEnded)
 	result.Elapsed = time.Since(start)
 	result.live = live
@@ -220,15 +209,34 @@ func (e *Engine) review(ctx context.Context, req Request, p prepared, firing int
 // diff's budget note names the dropped files, as for any over-budget diff. A prompt
 // that does not fit with no hunks left, or whose tree changed since prepare read
 // it, goes out as it is.
-func (e *Engine) fitPrompt(req Request, p prepared, contextBlock string) (string, string) {
-	build := func(diff string) string {
+func (e *Engine) fitPrompt(req Request, p prepared) (string, string) {
+	// A CLI reviewer reads files from the working tree; an API reviewer reads the
+	// commit view or nothing. Only the first can open an unstaged copy.
+	unstagedNote := ""
+	if req.Spec.StagedOnly && e.cfg.ReviewerEndpoint == "" {
+		if unstaged, ok := UnstagedPaths(req.Repo); ok {
+			unstagedNote = UnstagedNote(unstaged, p.paths)
+		}
+	}
+	// Terms come from the budgeted diff before neutralisation: neutralising first
+	// would leave &lt; in a search term, and a dropped file's hunks seed no search.
+	// Changed-path stems stay search terms. BuildContext neutralises its own files.
+	contextFor := func(diff string) string {
+		return BuildContext(e.cfg, req.Repo, ChangedTerms(diff, p.paths), p.paths) + unstagedNote
+	}
+	build := func(diff, contextBlock string) string {
 		return BuildReviewPrompt(
 			NeutralizeTags(req.Message), NeutralizeTags(diff), contextBlock, req.addendum, p.rulePaths)
 	}
-	diff := p.diff
-	prompt := build(diff)
+	diff, contextBlock := p.diff, contextFor(p.diff)
+	prompt := build(diff, contextBlock)
+	if e.promptLimit <= 0 || len(prompt) <= e.promptLimit {
+		return prompt, diff
+	}
+	// The passes fit the diff beside the first context, so each costs no context
+	// search; the context is then searched once more from the hunks kept.
 	budget := min(e.cfg.MaxDiffChars, len(diff))
-	for pass := 1; e.promptLimit > 0 && len(prompt) > e.promptLimit && budget > 0; pass++ {
+	for pass := 1; len(prompt) > e.promptLimit && budget > 0; pass++ {
 		budget = max(0, budget-(len(prompt)-e.promptLimit))
 		if pass == maxFitPasses {
 			budget = 0
@@ -242,7 +250,10 @@ func (e *Engine) fitPrompt(req Request, p prepared, contextBlock string) (string
 			break
 		}
 		diff = d.Text
-		prompt = build(diff)
+		prompt = build(diff, contextBlock)
+	}
+	if prompt = build(diff, contextFor(diff)); len(prompt) > e.promptLimit {
+		prompt = build(diff, unstagedNote)
 	}
 	return prompt, diff
 }
