@@ -69,10 +69,31 @@ func TestAgySendsThePromptOnStdinUnderAPrivateHome(t *testing.T) {
 		t.Errorf("settings = %+v (%v); want Steer's command rules", settings, err)
 	}
 	agent := readStubFile(t, copied, ".gemini/config/agents/steer-reviewer/agent.md")
-	for _, want := range []string{"excludeDefaultComponents: true", "inheritCustomizations: false", "`" + repo + "`"} {
+	for _, want := range []string{"excludeDefaultComponents: true", "inheritCustomizations: false", "`" + repo + "`",
+		"Never put git in a pipe"} {
 		if !strings.Contains(agent, want) {
 			t.Errorf("agent.md lacks %q:\n%s", want, agent)
 		}
+	}
+}
+
+// The engine reads agy's limit through PromptLimiter, and the limit stays under the
+// 192,000 bytes at which agy cuts a user message.
+func TestAgyPromptLimitStaysUnderItsCut(t *testing.T) {
+	if got := gate.PromptLimitOf(NewAgy("", "")); got <= 0 || got >= 192_000 {
+		t.Errorf("the agy reviewer states a limit of %d, want one between 0 and agy's cut at 192,000", got)
+	}
+}
+
+// The agent file states a finding block the parser reads, and the clean reply, so a
+// prompt that agy cut still has a reply format.
+func TestAgyAgentFileStatesAFormatTheParserReads(t *testing.T) {
+	agent := strings.Replace(agyAgentFile("/repo"), "BLOCKING, SUBSTANTIVE or NITPICK", "BLOCKING", 1)
+	if found, err := gate.ParseFindings(agent); err != nil || len(found) != 1 || found[0].FailsWhen == "" {
+		t.Errorf("ParseFindings = %+v, %v; want the one example finding whole", found, err)
+	}
+	if !strings.HasSuffix(agent, "reply with exactly: NO FINDINGS\n") {
+		t.Errorf("the agent file does not end with the clean reply:\n%s", agent)
 	}
 }
 
@@ -156,6 +177,15 @@ func TestAgyRulesRunReadsAndRefuseWrites(t *testing.T) {
 	} {
 		if runs(command) {
 			t.Errorf("%q runs; want it refused", command)
+		}
+	}
+	// agy ends the turn at a command no rule matches; a denied one only fails.
+	for _, command := range []string{
+		"git ls-files *tests_fetcher*", "git log --format='%h'", "git grep needle", "git -C /repo grep needle",
+		"git --no-pager grep needle", "find . -name x", "rg -n needle", "sort -n a.txt", "sed -n 1p a.go", "python3 x.py", "find",
+	} {
+		if !matches(deny, command) {
+			t.Errorf("no deny rule matches %q, so it ends the turn", command)
 		}
 	}
 }

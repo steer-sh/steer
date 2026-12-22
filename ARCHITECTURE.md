@@ -787,17 +787,23 @@ The agy reviewer (`reviewers/agy.go`) runs under a private `HOME` that the revie
 removes, holding only a copy of the agy login, Steer's `settings.json` and a
 `steer-reviewer` agent, so no hook, plugin, permission rule or conversation of the
 operator's applies to a review or outlives it. The prompt goes on stdin as one
-stream-json message. The agent drops agy's default components, which also keeps the
-checkout's `.agents` hooks from running, and leaves the model `read_file` and
-`run_command` under `--sandbox`. agy checks each simple command of a pipe or list
-against the settings' rules, before the shell unquotes or expands a word, so a flag
-rule cannot hold against quoting. `agyAllowedCommands` therefore names commands that
-write and run nothing whatever their arguments, and git with arguments that carry no
-quote, backslash, glob or brace, which `agyDeniedCommands` can then hold to its
-read-only flags. No rule confines a path, so those reads,
-like Pi's, reach any file the process can read. In print mode agy refuses a call no
-rule allows and ends the turn with an empty response, which the run records as empty
-with the refused command as its detail.
+stream-json message. agy cuts a longer message near 192,000 bytes without an error,
+and the output format is at the prompt's end, so the reviewer states a 160,000-byte
+limit (`MaxPromptBytes`); the commit gate and branch review drop diff files to fit it,
+and the agent file repeats the format, which both prompts share. The agent drops agy's
+default components, which also keeps the checkout's `.agents` hooks from running, and
+leaves the model `read_file` and `run_command` under `--sandbox`. agy refuses git in
+any pipe or list, and checks each simple command of one against the settings' rules
+before the shell unquotes or expands a word, so a flag rule cannot hold against
+quoting. `agyAllowedCommands` therefore names commands that write and run nothing
+whatever their arguments, and git with arguments that carry no quote, backslash, glob
+or brace, which `agyDeniedCommands` can then hold to its read-only flags. The agent
+file tells the model these limits. No rule confines a path, so those reads, like Pi's,
+reach any file the process can read. In print mode a call that matches a deny rule
+returns an error to the model and the turn goes on, so `agyDeniedCommands` also names
+commands a review tends to try, such as `find`. A call no rule matches ends the turn
+with an empty response, which the run records as empty with the refused command as its
+detail.
 
 The Pi reviewer (`reviewers/pi.go`) runs `pi --mode json` with the prompt on stdin
 and only Pi's read tools (`--tools read,grep,find,ls`), so it can follow a reference
@@ -1152,9 +1158,10 @@ review gate (below) denies `gh pr create` until one covers HEAD. The
 It shares the gate's pieces and none of its chain. `gate.GetBranchDiff` runs the
 commit diff plan over two commit IDs with its own budget (`MaxBranchDiffChars`) and
 its own budget notes, which send the reviewer to read a dropped file rather than
-forbid findings about it. `prompts/branch-review.md` has its own pinned digest and
-rows carry `gate.BranchInstrumentSuffix`; it attaches no `BuildContext` callers,
-because a CLI reviewer, or an API reviewer with `reviewer.api.tools` on, can read the
+forbid findings about it. `gate.FitBranchPrompt` renders the diff again under a smaller
+budget when the prompt is over the reviewer's `PromptLimiter` limit.
+`prompts/branch-review.md` has its own pinned digest and rows carry
+`gate.BranchInstrumentSuffix`; it attaches no `BuildContext` callers, because a CLI reviewer, or an API reviewer with `reviewer.api.tools` on, can read the
 repository at HEAD with its own tools. An API reviewer with tools off reads only the
 diff, and the command warns that it does; one in `auto` falls back to the diff alone
 when the endpoint refuses tools, as for a commit. A provider that takes its prompt on

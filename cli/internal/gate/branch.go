@@ -28,7 +28,7 @@ const (
 
 	// BranchInstrumentSuffix marks rows of the branch review. Bump it when branch diff
 	// assembly or finding parsing changes what the reviewers read or what counts.
-	BranchInstrumentSuffix = "go-branch-v2"
+	BranchInstrumentSuffix = "go-branch-v3"
 
 	// dirtyTag bounds the note naming tracked edits that are not in HEAD.
 	dirtyTag = "dirty-working-tree"
@@ -83,7 +83,12 @@ type BranchDiff struct {
 // diff over MaxBranchDiffChars drops whole files and tells the reviewer to read them.
 // ok=false means git could not answer.
 func GetBranchDiff(cfg Config, repo, base, head string) (BranchDiff, bool) {
-	cfg.MaxDiffChars = MaxBranchDiffChars
+	return branchDiff(cfg, repo, base, head, MaxBranchDiffChars)
+}
+
+// branchDiff is GetBranchDiff with the diff budget maxChars.
+func branchDiff(cfg Config, repo, base, head string, maxChars int) (BranchDiff, bool) {
+	cfg.MaxDiffChars = maxChars
 	paths, ok := branchPaths(repo, base, head)
 	if !ok {
 		return BranchDiff{}, false
@@ -190,6 +195,32 @@ func BuildBranchPrompt(base, head, commits, diff, context string, addendum Adden
 		"commits": NeutralizeBranchTags(commits), "diff": NeutralizeBranchTags(diff),
 		"context": context + addendum.Block() + addendum.RulesBlock(rulePaths),
 	})
+}
+
+// FitBranchPrompt is BuildBranchPrompt over diff, GetBranchDiff's of base..head, and
+// the diff text the prompt carries. Over limit, a reviewer's prompt byte limit or 0
+// for none, the diff is rendered again under a smaller budget, whose note names the
+// dropped files. A prompt that does not fit with no hunks left goes out as it is.
+func FitBranchPrompt(cfg Config, repo, base, head, commits, context string, diff BranchDiff,
+	addendum Addendum, limit int) (prompt, text string) {
+	build := func(text string) string {
+		return BuildBranchPrompt(base, head, commits, text, context, addendum, diff.RulePaths)
+	}
+	text = diff.Text
+	prompt = build(text)
+	if limit <= 0 {
+		return prompt, text
+	}
+	fitBudget(len(prompt), limit, min(MaxBranchDiffChars, len(text)), func(budget int) (int, bool) {
+		d, ok := branchDiff(cfg, repo, base, head, budget)
+		if !ok {
+			return 0, false
+		}
+		text = d.Text
+		prompt = build(text)
+		return len(prompt), true
+	})
+	return prompt, text
 }
 
 func shortID(sha string) string {

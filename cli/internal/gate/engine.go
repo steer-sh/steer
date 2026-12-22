@@ -235,32 +235,44 @@ func (e *Engine) fitPrompt(req Request, p prepared) (string, string) {
 	}
 	// The passes fit the diff beside the first context, so each costs no context
 	// search; the context is then searched once more from the hunks kept.
-	budget := min(e.cfg.MaxDiffChars, len(diff))
-	for pass := 1; len(prompt) > e.promptLimit && budget > 0; pass++ {
-		budget = max(0, budget-(len(prompt)-e.promptLimit))
-		if pass == maxFitPasses {
-			budget = 0
-		}
+	fitBudget(len(prompt), e.promptLimit, min(e.cfg.MaxDiffChars, len(diff)), func(budget int) (int, bool) {
 		cfg := e.cfg
 		cfg.MaxDiffChars = budget
 		d, ok := GetDiffSized(cfg, req.Repo, req.Spec)
 		// A tree that changed since prepare read it would be reviewed under the
 		// earlier diff's cleared record, so the fit stops there.
 		if !ok || d.Raw != p.raw {
-			break
+			return 0, false
 		}
 		diff = d.Text
-		prompt = build(diff, contextBlock)
-	}
+		return len(build(diff, contextBlock)), true
+	})
 	if prompt = build(diff, contextFor(diff)); len(prompt) > e.promptLimit {
 		prompt = build(diff, unstagedNote)
 	}
 	return prompt, diff
 }
 
-// maxFitPasses bounds fitPrompt's renders: the last pass keeps no hunks, because each
+// maxFitPasses bounds fitBudget's renders: the last pass keeps no hunks, because each
 // drop lengthens the budget note by the dropped file's name.
 const maxFitPasses = 8
+
+// fitBudget cuts a diff budget by a prompt's overshoot of limit, until render, which
+// builds the prompt under the budget it is given and returns its size, fits it. It
+// stops early when render returns false.
+func fitBudget(size, limit, budget int, render func(budget int) (int, bool)) {
+	for pass := 1; size > limit && budget > 0; pass++ {
+		budget = max(0, budget-(size-limit))
+		if pass == maxFitPasses {
+			budget = 0
+		}
+		next, ok := render(budget)
+		if !ok {
+			return
+		}
+		size = next
+	}
+}
 
 // report is the row fields that describe a round's reviewers, its duration and the
 // block limit in force for the round.
