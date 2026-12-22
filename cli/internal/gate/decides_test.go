@@ -451,3 +451,25 @@ func TestAFindingKeepsItsRule(t *testing.T) {
 		t.Fatalf("%d disputes, or the rule is missing", len(r.disputes))
 	}
 }
+
+// TestADecisionLineMayGoOnAfterStands: a reason beside "stands" is accepted, and text
+// beside "withdrawn" or "fixed" leaves the finding without a decision.
+func TestADecisionLineMayGoOnAfterStands(t *testing.T) {
+	for line, want := range map[string]string{
+		"DECISION: stands (a.py:3 still divides by zero)": VerdictStands,
+		"__DECISION: stands__":                            VerdictStands,
+		"DECISION: _withdrawn_":                           VerdictWithdrawn,
+		"DECISION: withdrawn is wrong, it stands":         VerdictNone,
+		"DECISION: standstill":                            VerdictNone,
+	} {
+		if got := disputeVerdict(line); got != want {
+			t.Errorf("%s: %s, want %s", line, got, want)
+		}
+	}
+	got := idVerdicts("R1-1: DECISION: stands, see a.py:3\n- **R1-2**: DECISION: **withdrawn**\n" +
+		"R1-3: DECISION: fixed only for positive input\nR1-4: DECISION: <stands or withdrawn>")
+	if len(got) != 2 || got["R1-1"] != VerdictStands || got["R1-2"] != VerdictWithdrawn {
+		t.Errorf("several findings: %v", got)
+	}
+
+}

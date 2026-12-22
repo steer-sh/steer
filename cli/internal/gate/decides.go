@@ -404,14 +404,13 @@ func (e *Engine) rule(ctx context.Context, req Request, state ChainState, p prep
 			} else if reply != "" {
 				missing = VerdictUnruled
 			}
-			account := idDecisionRe.ReplaceAllString(decisionRe.ReplaceAllString(reply, ""), "")
 			for _, i := range at {
 				verdict := verdicts[state.Findings[i].ID]
 				if verdict != VerdictStands && verdict != VerdictWithdrawn {
 					verdict = missing
 				}
 				out.ruled[i].Verdict = verdict
-				out.ruled[i].Reason = truncateRunes(strings.TrimSpace(account), maxReasonChars)
+				out.ruled[i].Reason = truncateRunes(reply, maxReasonChars)
 			}
 		}, func() {
 			for _, i := range at {
@@ -450,8 +449,10 @@ func (e *Engine) rule(ctx context.Context, req Request, state ChainState, p prep
 const maxReasonChars = 1_500
 
 var (
-	decisionRe   = regexp.MustCompile("(?im)^[ \\t*_`]*DECISION:[ \\t*_`\"']*(stands|withdrawn)[ \\t*_`\"'.]*\\r?$")
-	idDecisionRe = regexp.MustCompile("(?im)^[ \\t*_`\\[-]*(R\\d+-\\d+)[\\]*_`]*:[ \\t*_`]*DECISION:[ \\t*_`\"']*(stands|fixed|withdrawn)[ \\t*_`\"'.]*\\r?$")
+	// A decision line may go on after "stands" alone. Any text after "withdrawn" or "fixed"
+	// can qualify it, so that line gives no decision.
+	decisionRe   = regexp.MustCompile("(?im)^[ \\t*_`]*DECISION:[ \\t*_`\"']*(?:(stands)([^a-z0-9\\r\\n][^\\r\\n]*)?|(withdrawn)[ \\t*_`\"'.]*)\\r?$")
+	idDecisionRe = regexp.MustCompile("(?im)^[ \\t*_`\\[-]*(R\\d+-\\d+)[\\]*_`]*:[ \\t*_`]*DECISION:[ \\t*_`\"']*(?:(stands)([^a-z0-9\\r\\n][^\\r\\n]*)?|(fixed|withdrawn)[ \\t*_`\"'.]*)\\r?$")
 )
 
 // disputeEnding asks for one decision, or for one per ID when a single refusal answers
@@ -462,7 +463,7 @@ func disputeEnding(findings []ChainFinding) string {
 	}
 	lines := make([]string, len(findings))
 	for i, f := range findings {
-		lines[i] = f.ID + ": DECISION: stands (or withdrawn)"
+		lines[i] = f.ID + ": DECISION: <stands or withdrawn>"
 	}
 	return "The refusal answers several findings. Rule on each one alone. Then end with exactly one line for " +
 		"each finding ID, in this form:\n" + strings.Join(lines, "\n")
@@ -474,14 +475,15 @@ func disputeVerdict(reply string) string {
 	if len(all) == 0 {
 		return VerdictNone
 	}
-	return strings.ToLower(all[len(all)-1][1])
+	last := all[len(all)-1]
+	return strings.ToLower(last[1] + last[3])
 }
 
 // idVerdicts reads a reply's decision for each finding ID.
 func idVerdicts(reply string) map[string]string {
 	out := map[string]string{}
 	for _, m := range idDecisionRe.FindAllStringSubmatch(reply, -1) {
-		out[strings.ToUpper(m[1])] = strings.ToLower(m[2])
+		out[strings.ToUpper(m[1])] = strings.ToLower(m[2] + m[4])
 	}
 	return out
 }
