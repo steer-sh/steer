@@ -37,10 +37,11 @@ var agyLogin = filepath.Join(".gemini", "antigravity-cli", "antigravity-oauth-to
 const agyShellMeta = "[;&|`$><\\r\\n]"
 
 // agyAllowedCommands are the commands a review may run, with arguments that carry no
-// agyShellMeta; agy matches each simple command of a pipe or list whole. agy checks a
-// word before the shell unquotes, globs or brace-expands it, so a flag rule holds only
-// where those cannot occur: the first commands write and run nothing whatever their
-// arguments, and git's arguments carry no quote, backslash, glob or brace.
+// agyShellMeta; agy matches each simple command of a pipe or list whole, and refuses
+// git in any pipe or list. agy checks a word before the shell unquotes, globs or
+// brace-expands it, so a flag rule holds only where those cannot occur: the first
+// commands write and run nothing whatever their arguments, and git's arguments carry
+// no quote, backslash, glob or brace.
 var agyAllowedCommands = []string{
 	`^(grep|ls|cat|wc|head|tail|cut|tr|nl|diff|stat|pwd|realpath|basename|dirname)(\s+` + agyArgs + `)?$`,
 	`^git(\s+(-C\s+` + agyGitWord + `|--no-pager))*\s+(status|log|show|diff|ls-files|rev-parse|blame)(\s+` + agyGitWord + `)*$`,
@@ -53,15 +54,20 @@ const (
 	agyGitWord = "[^;&|`$><\\r\\n\\s'\"\\\\*?\\[\\]{}]+"
 )
 
-// agyDeniedCommands outrank agyAllowedCommands: shell metacharacters, git's flags that
-// write a file or hand one to another program, and tail's follow, which never
-// returns: GNU tail takes --f for --follow, and a tail argument with a quote,
-// backslash, glob or brace could become a follow flag once the shell changes it.
+// agyDeniedCommands outrank agyAllowedCommands. The first four hold the allowed
+// commands to reads: shell metacharacters, git's flags that write a file or hand one to
+// another program, and tail's follow, which never returns: GNU tail takes --f for
+// --follow, and a tail argument with a quote, backslash, glob or brace could become a
+// follow flag once the shell changes it. The last two name what a review tends to try
+// and no rule allows, because agy returns a denied command's error to the model but
+// ends the turn at a command no rule matches.
 var agyDeniedCommands = []string{
 	`.*` + agyShellMeta + `.*`,
 	`^git\s.*--(ext-diff|textconv|output).*`,
 	`^tail(\s.*)?\s(-[a-zA-Z]*[fF]|--f).*`,
 	`^tail\s.*['"\\*?\[\]{}].*`,
+	`^git\s.*['"\\*?\[\]{}].*`,
+	`^(find|rg|sed|awk|sort|uniq|xargs|file|tree|echo|cd|which|test|python3?|go|git\s+grep)(\s.*)?$`,
 }
 
 func NewAgy(model, effort string) *Agy { return &Agy{Model: model, Effort: effort} }
@@ -202,10 +208,13 @@ func agyAgentFile(cwd string) string {
 		"excludeDefaultComponents: true\ninheritCustomizations: false\ntools:\n  - view_file\n  - run_command\n---\n" +
 		"Your working directory is the repository under review, `" + cwd + "`. Give read_file absolute paths " +
 		"under it and commands relative paths. Commands that run: grep, ls, cat, head, tail, wc, " +
-		"cut, tr, nl, diff, stat, pwd, realpath, basename, dirname, and git status, log, show, diff, ls-files, " +
-		"rev-parse and blame, alone or in a pipe; search with grep -rn, list with ls -R or git ls-files. " +
-		"git and tail arguments take no quotes, backslashes, wildcards or braces. Any other command, a redirect or a " +
-		"substitution is refused and ends your turn with no review.\n" +
+		"cut, tr, nl, diff, stat, pwd, realpath, basename and dirname, alone or in a pipe of these commands; and git " +
+		"status, log, show, diff, ls-files, rev-parse and blame, alone only. Never put git in a pipe or a list: " +
+		"`git ls-files | grep name` is refused. Never give git or tail a quote, backslash, wildcard or brace: " +
+		"`git ls-files *name*` is refused. Search text with `grep -rn pattern dir` or `grep -rln pattern dir`, " +
+		"list files with `git ls-files dir`, and find a file by name with `ls -R dir | grep name`. Any other " +
+		"command (find, rg, sed, sort), a redirect or a substitution is refused. A refused command can end your " +
+		"turn with no review.\n" +
 		agyFormatReminder
 }
 

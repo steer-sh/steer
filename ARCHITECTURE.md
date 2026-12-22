@@ -792,15 +792,18 @@ and the output format is at the prompt's end, so the reviewer states a 160,000-b
 limit (`MaxPromptBytes`); the commit gate and branch review drop diff files to fit it,
 and the agent file repeats the format, which both prompts share. The agent drops agy's
 default components, which also keeps the checkout's `.agents` hooks from running, and
-leaves the model `read_file` and `run_command` under `--sandbox`. agy checks each
-simple command of a pipe or list against the settings' rules, before the shell
-unquotes or expands a word, so a flag rule cannot hold against quoting.
-`agyAllowedCommands` therefore names commands that write and run nothing whatever
-their arguments, and git with arguments that carry no quote, backslash, glob or brace,
-which `agyDeniedCommands` can then hold to its read-only flags. No rule confines a
-path, so those reads, like Pi's, reach any file the process can read. In print mode
-agy refuses a call no rule allows and ends the turn with an empty response, which the
-run records as empty with the refused command as its detail.
+leaves the model `read_file` and `run_command` under `--sandbox`. agy refuses git in
+any pipe or list, and checks each simple command of one against the settings' rules
+before the shell unquotes or expands a word, so a flag rule cannot hold against
+quoting. `agyAllowedCommands` therefore names commands that write and run nothing
+whatever their arguments, and git with arguments that carry no quote, backslash, glob
+or brace, which `agyDeniedCommands` can then hold to its read-only flags. The agent
+file tells the model these limits. No rule confines a path, so those reads, like Pi's,
+reach any file the process can read. In print mode a call that matches a deny rule
+returns an error to the model and the turn goes on, so `agyDeniedCommands` also names
+commands a review tends to try, such as `find`. A call no rule matches ends the turn
+with an empty response, which the run records as empty with the refused command as its
+detail.
 
 The Pi reviewer (`reviewers/pi.go`) runs `pi --mode json` with the prompt on stdin
 and only Pi's read tools (`--tools read,grep,find,ls`), so it can follow a reference

@@ -69,7 +69,8 @@ func TestAgySendsThePromptOnStdinUnderAPrivateHome(t *testing.T) {
 		t.Errorf("settings = %+v (%v); want Steer's command rules", settings, err)
 	}
 	agent := readStubFile(t, copied, ".gemini/config/agents/steer-reviewer/agent.md")
-	for _, want := range []string{"excludeDefaultComponents: true", "inheritCustomizations: false", "`" + repo + "`"} {
+	for _, want := range []string{"excludeDefaultComponents: true", "inheritCustomizations: false", "`" + repo + "`",
+		"Never put git in a pipe"} {
 		if !strings.Contains(agent, want) {
 			t.Errorf("agent.md lacks %q:\n%s", want, agent)
 		}
@@ -176,6 +177,15 @@ func TestAgyRulesRunReadsAndRefuseWrites(t *testing.T) {
 	} {
 		if runs(command) {
 			t.Errorf("%q runs; want it refused", command)
+		}
+	}
+	// agy ends the turn at a command no rule matches; a denied one only fails.
+	for _, command := range []string{
+		"git ls-files *tests_fetcher*", "git log --format='%h'", "git grep needle", "find . -name x",
+		"rg -n needle", "sort -n a.txt", "sed -n 1p a.go", "python3 x.py", "find",
+	} {
+		if !matches(deny, command) {
+			t.Errorf("no deny rule matches %q, so it ends the turn", command)
 		}
 	}
 }
