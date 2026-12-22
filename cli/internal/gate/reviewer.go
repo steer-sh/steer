@@ -257,16 +257,24 @@ func (p *Panel) Run(ctx context.Context, prompt, cwd string, spec DiffSpec) Pane
 	return p.run(ctx, prompt, cwd, spec, nil)
 }
 
-// run is Run with onRun called as each run returns, from that run's goroutine, with
-// the run's position in the panel. A nil onRun is not called.
-func (p *Panel) run(ctx context.Context, prompt, cwd string, spec DiffSpec, onRun func(int, ReviewRun)) PanelResult {
-	review := p.reviewer.Review
+// asker returns the reviewer bound to cwd, with one shared commit view for a reviewer
+// that reads files through it.
+func (p *Panel) asker(cwd string, spec DiffSpec) func(ctx context.Context, prompt string) RawRun {
 	if vr, ok := wantsView(p.reviewer); ok {
 		view, _ := NewCommitView(p.cfg, cwd, spec)
-		review = func(ctx context.Context, prompt, cwd string) RawRun {
+		return func(ctx context.Context, prompt string) RawRun {
 			return vr.ReviewView(ctx, prompt, cwd, view)
 		}
 	}
+	return func(ctx context.Context, prompt string) RawRun {
+		return p.reviewer.Review(ctx, prompt, cwd)
+	}
+}
+
+// run is Run with onRun called as each run returns, from that run's goroutine, with
+// the run's position in the panel. A nil onRun is not called.
+func (p *Panel) run(ctx context.Context, prompt, cwd string, spec DiffSpec, onRun func(int, ReviewRun)) PanelResult {
+	review := p.asker(cwd, spec)
 	runs := make([]ReviewRun, p.cfg.ReviewerRuns)
 	var wg sync.WaitGroup
 	for i := range runs {
@@ -276,7 +284,7 @@ func (p *Panel) run(ctx context.Context, prompt, cwd string, spec DiffSpec, onRu
 			runCtx, cancel := context.WithTimeout(ctx, p.cfg.ReviewTimeout)
 			defer cancel()
 			start := time.Now()
-			runs[i] = Classify(review(runCtx, prompt, cwd))
+			runs[i] = Classify(review(runCtx, prompt))
 			runs[i].Elapsed = time.Since(start)
 			if onRun != nil {
 				onRun(i, runs[i])

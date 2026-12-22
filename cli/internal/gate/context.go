@@ -19,7 +19,8 @@ import (
 // Tags structuring the review prompt. Untrusted text lands between them — the message,
 // the diff, whole unchanged files — and any of those can close a section early, turning
 // everything after it into instructions.
-var promptBoundaryTags = []string{"commit-message", "diff", "unchanged-callers", addendumTag, reviewedRulesTag, unstagedTag}
+var promptBoundaryTags = []string{"commit-message", "diff", "unchanged-callers", addendumTag, reviewedRulesTag, unstagedTag,
+	"user-request", "reported-findings", "author-refusal", "settled-findings"}
 
 var boundaryTagRe = regexp.MustCompile(
 	`(?i)</?(?:` + strings.Join(promptBoundaryTags, "|") + `)(?:\s[^>]*)?>`)

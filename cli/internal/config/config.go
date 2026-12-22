@@ -53,7 +53,10 @@ type Reviewer struct {
 	Timeout  int    `json:"timeout,omitempty"`
 	// Rounds is how many reviews in one sequence may block a commit.
 	Rounds int `json:"rounds,omitempty"`
-	API    API `json:"api,omitzero"`
+	// FinalSay is "author", "reviewer", or empty for the default, which is author: who
+	// decides when the author and the reviewer disagree about a finding.
+	FinalSay string `json:"final_say,omitempty"`
+	API      API    `json:"api,omitzero"`
 }
 
 // API configures the openai-compatible provider. It holds no key: Save writes this

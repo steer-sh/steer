@@ -1079,6 +1079,40 @@ with findings: it owes its own terminal ledger section, anchored at its own time
 at firing 1 it opens a chain (`chainIDs`, `mine.chainOpeningPhases`); and it is that
 chain's `Terminal`.
 
+`reviewer.final_say` (`Config.FinalSay`) names who decides when the author and the
+reviewer disagree. Under `author`, the default, an unchanged retry ends the sequence.
+Under `reviewer` (`decides.go`) a deny gives each complete finding a chain ID,
+`R<round>-<n>`, and `ChainState.Findings` holds the BLOCKING and SUBSTANTIVE ones, so
+no later round matches findings by their text. The author answers one by a fix or by
+`steer commit-gate refuse`, which writes `refusals/<chain>/<finding>.json` in the state
+directory. The hook reads that file on the retry and never a transcript, so the channel
+is the same for every harness. On the retry:
+
+- A refused finding gets a reviewer call of its own (`prompts/dispute.md`), which the
+  findings refused together share; it rules on each ID alone. It reads the user's prompts from the task file; a Copilot CLI ruling has none, because Steer
+  does not read that transcript. A
+  withdrawn finding leaves the chain; one that stands becomes `Final`, and
+  `gate.Refuse` rejects a second refusal.
+- On a changed diff, one call (`prompts/fixed.md`) says which unrefused findings are
+  fixed, and the panel reviews the diff beside these calls. The panel's context block
+  names the withdrawn, refused and final findings, so it does not raise them again.
+- On an unchanged diff no panel runs. An unanswered finding blocks without a reviewer
+  call and spends one of `MaxFirings` (`ChainState.Holds`).
+- A call that fails or gives no decision stops its findings from blocking, and the
+  operator receipt says so. A finding that an answered call leaves out, or a refusal
+  that waits for a slot past half the timeout, stays open and can be refused again.
+- A new commit message counts as a change, because a finding can be about the message.
+- A diff that a held finding blocked while no panel run answered is `Unread`: the next
+  retry reviews it, changed or not.
+- A commit the gate skips, such as one of prose alone, leaves the round open. The
+  state file stays until the next review ends, so an interrupted retry keeps it.
+  Such a round waits `openFindingsLife` for its retry, not `StaleAfter`.
+
+Each retry's verdicts go to a `ruling` row (`gate.PhaseRuling`), which is in
+`NonReviewPhases`; a round still has one `retry` row, written when its diff changes or
+its sequence ends. A deny with no finding to track, such as one whose reviews are off
+format, follows the `author` path.
+
 When the gate lets through the commit of a sequence that blocked, or a NITPICK-only
 round hands the agent findings, `Engine.release` writes a `chain-end` row
 (`gate.PhaseChainEnd`). It names the header line the agent was told to copy, the

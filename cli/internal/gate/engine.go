@@ -81,6 +81,12 @@ type Request struct {
 	// chainID is the chain this request reviews in: new on a first review, carried
 	// from the chain state on a retry.
 	chainID string
+	// earlier is the chain's earlier rounds and settled the prompt block about their
+	// findings; both are set on a changed retry under FinalSayReviewer.
+	earlier *earlierRound
+	settled string
+	// holds is the chain's ChainState.Holds.
+	holds int
 }
 
 // Engine is the harness-neutral review engine.
@@ -210,19 +216,12 @@ func (e *Engine) review(ctx context.Context, req Request, p prepared, firing int
 // that does not fit with no hunks left, or whose tree changed since prepare read
 // it, goes out as it is.
 func (e *Engine) fitPrompt(req Request, p prepared) (string, string) {
-	// A CLI reviewer reads files from the working tree; an API reviewer reads the
-	// commit view or nothing. Only the first can open an unstaged copy.
-	unstagedNote := ""
-	if req.Spec.StagedOnly && e.cfg.ReviewerEndpoint == "" {
-		if unstaged, ok := UnstagedPaths(req.Repo); ok {
-			unstagedNote = UnstagedNote(unstaged, p.paths)
-		}
-	}
+	unstagedNote := e.unstagedNote(req, p)
 	// Terms come from the budgeted diff before neutralisation: neutralising first
 	// would leave &lt; in a search term, and a dropped file's hunks seed no search.
 	// Changed-path stems stay search terms. BuildContext neutralises its own files.
 	contextFor := func(diff string) string {
-		return BuildContext(e.cfg, req.Repo, ChangedTerms(diff, p.paths), p.paths) + unstagedNote
+		return BuildContext(e.cfg, req.Repo, ChangedTerms(diff, p.paths), p.paths) + unstagedNote + req.settled
 	}
 	build := func(diff, contextBlock string) string {
 		return BuildReviewPrompt(
@@ -236,21 +235,41 @@ func (e *Engine) fitPrompt(req Request, p prepared) (string, string) {
 	// The passes fit the diff beside the first context, so each costs no context
 	// search; the context is then searched once more from the hunks kept.
 	fitBudget(len(prompt), e.promptLimit, min(e.cfg.MaxDiffChars, len(diff)), func(budget int) (int, bool) {
-		cfg := e.cfg
-		cfg.MaxDiffChars = budget
-		d, ok := GetDiffSized(cfg, req.Repo, req.Spec)
-		// A tree that changed since prepare read it would be reviewed under the
-		// earlier diff's cleared record, so the fit stops there.
-		if !ok || d.Raw != p.raw {
+		smaller, ok := e.rerender(req, p, budget)
+		if !ok {
 			return 0, false
 		}
-		diff = d.Text
+		diff = smaller
 		return len(build(diff, contextBlock)), true
 	})
 	if prompt = build(diff, contextFor(diff)); len(prompt) > e.promptLimit {
-		prompt = build(diff, unstagedNote)
+		prompt = build(diff, unstagedNote+req.settled)
 	}
 	return prompt, diff
+}
+
+// unstagedNote names the changed files whose working copy is not what the commit lands.
+// A CLI reviewer reads files from the working tree; an API reviewer reads the commit
+// view or nothing. Only the first can open an unstaged copy.
+func (e *Engine) unstagedNote(req Request, p prepared) string {
+	if !req.Spec.StagedOnly || e.cfg.ReviewerEndpoint != "" {
+		return ""
+	}
+	unstaged, ok := UnstagedPaths(req.Repo)
+	if !ok {
+		return ""
+	}
+	return UnstagedNote(unstaged, p.paths)
+}
+
+// rerender renders the prepared diff again under a smaller budget. It returns false for
+// a tree that changed since prepare read it: that tree would be reviewed under the
+// earlier diff's cleared record.
+func (e *Engine) rerender(req Request, p prepared, budget int) (string, bool) {
+	cfg := e.cfg
+	cfg.MaxDiffChars = budget
+	d, ok := GetDiffSized(cfg, req.Repo, req.Spec)
+	return d.Text, ok && d.Raw == p.raw
 }
 
 // maxFitPasses bounds fitBudget's renders: the last pass keeps no hunks, because each
@@ -339,6 +358,12 @@ func clearedEnding(ending string) string {
 			"blocked it and it came back unchanged"
 	case ClearedCap:
 		return "the review sequence already ended on this exact diff at its block limit"
+	case ClearedWithdrawn:
+		return "the review sequence already ended on this exact diff, after the reviewer " +
+			"withdrew the findings the agent refused"
+	case ClearedUnruled:
+		return "the review sequence already ended on this exact diff, after the reviewer " +
+			"gave no ruling on a finding"
 	case ClearedNitpick:
 		return "the review sequence already ended on this exact diff, whose every " +
 			"finding the reviewers rated NITPICK"
@@ -348,7 +373,7 @@ func clearedEnding(ending string) string {
 }
 
 func (e *Engine) handleRetry(ctx context.Context, req Request, chain *Chain, state ChainState) Decision {
-	req.chainID = state.ChainID
+	req.chainID, req.holds = state.ChainID, state.Holds
 	// Two fields of DIFFERENT provenance, and the pair is the point: diff_changed is
 	// observed from the tree and owes the agent nothing, while the ledger counts are
 	// the agent's own account. Either alone is misleading — a changed diff says
@@ -381,6 +406,18 @@ func (e *Engine) handleRetry(ctx context.Context, req Request, chain *Chain, sta
 	}
 	if req.LedgerHook != nil {
 		req.LedgerHook(row, state)
+	}
+	if e.reviewerDecides(req) && len(state.Findings) > 0 {
+		return e.retryUnderReviewer(ctx, req, chain, state, after, changed || req.Message != state.Message, notice, firing, func() error {
+			var logErr error
+			if !state.Closed {
+				logErr = e.log(req, row)
+			}
+			if err := chain.Clear(); err != nil && logErr == nil {
+				logErr = err
+			}
+			return logErr
+		})
 	}
 	logErr := e.log(req, row)
 	// Cleared unconditionally BEFORE any branch below. reviewCommit writes the next
@@ -417,7 +454,7 @@ func (e *Engine) handleRetry(ctx context.Context, req Request, chain *Chain, sta
 	if err != nil && logErr == nil {
 		logErr = err
 	}
-	if firing >= e.cfg.MaxFirings {
+	if firing+state.Holds >= e.cfg.MaxFirings {
 		e.clearLive(req)
 		// The cap stops the BLOCKING chain, not the reading of the last round's fixes.
 		d, terminal := e.terminalReview(ctx, req, chain, p, status, next)
@@ -535,8 +572,10 @@ func withLedgerError(d Decision, err error) Decision {
 func (e *Engine) reviewCommit(ctx context.Context, req Request, chain *Chain, p prepared, firing int) (Decision, int) {
 	result := e.review(ctx, req, p, firing, false)
 	p.diff = result.diff
+	earlier := req.earlierRulings()
+	held := len(earlier.open) > 0
 
-	if result.Answered == 0 {
+	if result.Answered == 0 && !held {
 		result.live.end("ungated", result)
 		// Logged for the reason skip-empty is: this is a commit that went through
 		// ungated, and a pass the log does not carry reads as a commit that never
@@ -556,7 +595,7 @@ func (e *Engine) reviewCommit(ctx context.Context, req Request, chain *Chain, p 
 			separated(p.notice)), err), 0
 	}
 
-	if len(result.Reviews) == 0 {
+	if len(result.Reviews) == 0 && !held {
 		result.live.end("clean", result)
 		err := e.log(req, mergeRows(
 			Row{"ts": time.Now().Unix(), "phase": "clean", "reviewers": result.Answered,
@@ -594,18 +633,32 @@ func (e *Engine) reviewCommit(ctx context.Context, req Request, chain *Chain, p 
 	}
 
 	review, findings := ComposeReview(result.Reviews)
-	if NitpickOnlyRound(result.Reviews) {
+	if NitpickOnlyRound(result.Reviews) && !held {
 		result.live.end(PhaseNitpick, result)
 		return e.nitpickRound(req, chain, p, firing, result, review, findings), firing
 	}
 	result.live.end("deny", result)
 	// `firing` rides in the state, so the retry row it produces knows which round it
 	// closes.
-	saveErr := chain.Save(ChainState{
+	state := ChainState{
 		AwaitingRetry: true, TS: time.Now().Unix(), FindingSlots: findings,
 		Files: len(p.paths), Diff: p.raw, Firing: firing, Spec: req.Spec,
-		ChainID: req.chainID,
-	})
+		ChainID: req.chainID, Holds: req.holds,
+	}
+	block := firing + req.holds
+	var required []ChainFinding
+	if e.reviewerDecides(req) {
+		var marked []string
+		marked, required = numberFindings(result.Reviews, firing)
+		review, _ = ComposeReview(marked)
+		state.Findings = append(append(state.Findings, earlier.open...), required...)
+		state.Message = req.Message
+		if req.earlier != nil {
+			state.Unread = result.Answered == 0
+			state.Withdrawn = append(append(state.Withdrawn, req.earlier.withdrawn...), earlier.withVerdict(VerdictWithdrawn)...)
+		}
+	}
+	saveErr := chain.Save(state)
 	err := e.log(req, mergeRows(
 		Row{"ts": time.Now().Unix(), "phase": "deny", "reviewers": result.Answered,
 			"finding_slots": findings, "files": len(p.paths),
@@ -626,14 +679,22 @@ func (e *Engine) reviewCommit(ctx context.Context, req Request, chain *Chain, p 
 	note := fmt.Sprintf("[commit-gate] Commit blocked — %d of %d reviewers returned %d "+
 		"finding(s), duplicates included, on a diff of %d changed file(s). Only the agent sees "+
 		"the findings; expect its answer to each one in its reply. Blocking round %d of at most %d.",
-		result.Answered, e.cfg.ReviewerRuns, findings, len(p.paths), firing, e.cfg.MaxFirings)
+		result.Answered, e.cfg.ReviewerRuns, findings, len(p.paths), block, e.cfg.MaxFirings)
+	if summary := earlier.summary(); summary != "" {
+		note += " On earlier rounds: " + summary + "."
+	}
 	if result.Answered < e.cfg.ReviewerRuns {
 		note += fmt.Sprintf(" The other %d did not answer (%s).",
 			e.cfg.ReviewerRuns-result.Answered, ReviewerTrouble(result.Runs))
 	}
+	reason := BuildDeny(result.Answered, review, firing, e.cfg.MaxFirings, req.RerunNote, CommitSubject(req.Message), req.chainID, e.cfg.ReviewerLabel())
+	if len(state.Findings) > 0 {
+		reason = buildDenyReviewer(result.Answered, review, earlier, required, firing, block, e.cfg.MaxFirings,
+			req.RerunNote, CommitSubject(req.Message), req.chainID, e.cfg.ReviewerLabel())
+	}
 	return Decision{
 		Kind: Deny,
-		Reason: p.notice + BuildDeny(result.Answered, review, firing, e.cfg.MaxFirings, req.RerunNote, CommitSubject(req.Message), req.chainID, e.cfg.ReviewerLabel()) +
+		Reason: p.notice + reason +
 			separated(pendingProjectAddendumNotice(req.Repo, req.addendum, p.paths, p.rulePaths)),
 		SystemMessage: note,
 		LedgerError:   err,
@@ -693,7 +754,7 @@ func (e *Engine) terminalReview(ctx context.Context, req Request, chain *Chain, 
 	if status != "" {
 		return proceed(ContextOnly, req, p.raw, firing, fmt.Sprintf(
 			"%s. The final review did not run (%s), so round %d's fixes are UNREVIEWED.%s",
-			capped, status, e.cfg.MaxFirings, separated(p.notice)), nil), 0
+			capped, status, firing-1, separated(p.notice)), nil), 0
 	}
 	result := e.review(ctx, req, p, firing, true)
 	p.diff = result.diff
@@ -709,7 +770,7 @@ func (e *Engine) terminalReview(ctx context.Context, req Request, chain *Chain, 
 		err := e.log(req, row)
 		return proceed(ContextOnly, req, p.raw, firing, fmt.Sprintf(
 			"%s and every reviewer was unavailable for the final pass, so round %d's "+
-				"fixes are UNREVIEWED — %s.%s", capped, e.cfg.MaxFirings,
+				"fixes are UNREVIEWED — %s.%s", capped, firing-1,
 			ReviewerTrouble(result.Runs), separated(p.notice)), err), 0
 	}
 
@@ -730,7 +791,7 @@ func (e *Engine) terminalReview(ctx context.Context, req Request, chain *Chain, 
 		}
 		return proceed(ContextOnly, req, p.raw, firing, fmt.Sprintf(
 			"%s. The final non-blocking review read round %d's fixes and %d reviewers "+
-				"found nothing.%s", capped, e.cfg.MaxFirings, result.Answered,
+				"found nothing.%s", capped, firing-1, result.Answered,
 			separated(p.notice)), err), 0
 	}
 
@@ -751,7 +812,7 @@ func (e *Engine) terminalReview(ctx context.Context, req Request, chain *Chain, 
 	note := fmt.Sprintf("[commit-gate] Commit not blocked — %s. A final review of round %d's "+
 		"fixes returned %d finding(s), duplicates included (%d BLOCKING), from %d reviewers. "+
 		"Expect the agent's answer to each one, and a follow-up commit if a blocking finding holds.",
-		capped, e.cfg.MaxFirings, findings, blocking, result.Answered)
+		capped, firing-1, findings, blocking, result.Answered)
 	return Decision{
 		Kind:          ContextOnly,
 		Reason:        p.notice + BuildCap(result.Answered, review, firing, e.cfg.MaxFirings, CommitSubject(req.Message), req.chainID, e.cfg.ReviewerLabel()),

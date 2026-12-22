@@ -325,6 +325,10 @@ func reply(call Call) int {
 		text = finding(1, file)
 	case "findings":
 		text = finding(1, file) + finding(2, file) + finding(3, file)
+	case "withdrawn":
+		text = "The stub checked it.\n\nDECISION: withdrawn"
+	case "stands":
+		text = "The stub checked it.\n\nDECISION: stands"
 	case "nitpick":
 		text = findingAt("NITPICK", 1, file)
 	case "malformed":

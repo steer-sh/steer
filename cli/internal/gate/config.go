@@ -48,6 +48,8 @@ type Config struct {
 
 	StaleAfter time.Duration
 	MaxFirings int
+	// FinalSay is FinalSayAuthor or FinalSayReviewer.
+	FinalSay string
 
 	MaxDiffChars        int
 	MaxContextFiles     int
@@ -117,7 +119,7 @@ const PhaseNitpick = "nitpick"
 // the log must not treat one as a boundary.
 var NonReviewPhases = map[string]bool{
 	"skip-prose": true, "skip-binary": true, "skip-empty": true, "skip-cleared": true, "ungated": true,
-	"ungated-partial": true, PhaseChainEnd: true,
+	"ungated-partial": true, PhaseChainEnd: true, PhaseRuling: true,
 }
 
 // DefaultReviewerModels is the model each provider reviews with when no model is
@@ -138,6 +140,7 @@ func Defaults() Config {
 
 		StaleAfter: defaultStaleAfter,
 		MaxFirings: defaultMaxFirings,
+		FinalSay:   FinalSayAuthor,
 
 		MaxDiffChars:        defaultMaxDiffChars,
 		MaxContextFiles:     defaultMaxContextFiles,
@@ -186,6 +189,9 @@ func WithFile(c Config, file steerconfig.Config) Config {
 	if file.Reviewer.Rounds > 0 {
 		c.MaxFirings = min(file.Reviewer.Rounds, MaxFiringsLimit)
 	}
+	if ValidFinalSay(file.Reviewer.FinalSay) {
+		c.FinalSay = file.Reviewer.FinalSay
+	}
 	if v := strings.TrimSpace(file.Reviewer.API.BaseURL); v != "" {
 		c.ReviewerAPIBaseURL = v
 	}
@@ -214,6 +220,9 @@ func WithEnv(c Config) Config {
 	}
 	if v := envInt("COMMIT_GATE_MAX_FIRINGS"); v > 0 {
 		c.MaxFirings = min(v, MaxFiringsLimit)
+	}
+	if v := strings.TrimSpace(os.Getenv("COMMIT_GATE_FINAL_SAY")); ValidFinalSay(v) {
+		c.FinalSay = v
 	}
 	if v := os.Getenv("COMMIT_GATE_MODEL"); v != "" {
 		c.ReviewerModel = v

@@ -39,6 +39,21 @@ type ChainState struct {
 	// ChainID names the chain in the ledger header and on every row it writes. Empty
 	// for a chain saved before IDs existed, which stays without one until it ends.
 	ChainID string `json:"chain_id,omitempty"`
+	// Findings are the findings the commit must answer under FinalSayReviewer, and
+	// Withdrawn those a reviewer withdrew after a refusal. Both are empty under
+	// FinalSayAuthor.
+	Findings  []ChainFinding `json:"findings,omitempty"`
+	Withdrawn []ChainFinding `json:"withdrawn,omitempty"`
+	// Holds counts the retries blocked without a review; each spends one of MaxFirings.
+	Holds int `json:"holds,omitempty"`
+	// Unread marks a blocked diff no reviewer answered on, which the next retry reviews
+	// even when it is unchanged.
+	Unread bool `json:"unread,omitempty"`
+	// Closed marks a round whose retry row is written while the next review runs.
+	Closed bool `json:"closed,omitempty"`
+	// Message is the blocked commit's message under FinalSayReviewer. A new one can
+	// answer a finding about the message, so it counts as a change.
+	Message string `json:"message,omitempty"`
 }
 
 // NewChainID returns a fresh chain ID: eight hex characters, short enough for the agent
@@ -74,6 +89,8 @@ const (
 	ClearedUnchanged = "unchanged"
 	ClearedCap       = "cap"
 	ClearedNitpick   = "nitpick"
+	ClearedWithdrawn = "withdrawn"
+	ClearedUnruled   = "unruled"
 )
 
 // Chain owns the on-disk state for one (actor, repo) pair.
@@ -124,8 +141,7 @@ func (c *Chain) Load() ChainState {
 
 // Pending reports whether a denied round is still awaiting its retry.
 func (c *Chain) Pending(state ChainState) bool {
-	return state.AwaitingRetry &&
-		time.Since(time.Unix(state.TS, 0)) < c.cfg.StaleAfter
+	return state.AwaitingRetry && time.Since(time.Unix(state.TS, 0)) < c.cfg.chainLife(state)
 }
 
 // Save records the round a deny just closed. The error is returned rather than

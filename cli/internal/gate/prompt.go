@@ -123,7 +123,7 @@ func BuildCap(count int, review string, firing, cap int, subject, chainID, revie
 	}
 	return fill(capTemplate, map[string]string{
 		"count": fmt.Sprint(count), "review": review,
-		"firing": fmt.Sprint(firing), "cap": fmt.Sprint(cap),
+		"firing": fmt.Sprint(firing), "cap": fmt.Sprint(cap), "last": fmt.Sprint(firing - 1),
 		"subject": subject, "chain": chainSlot(chainID), "reviewer": reviewer,
 		"adjudication": indentedPolicy(),
 	})
@@ -222,6 +222,11 @@ func (c Config) instrumentFields(promptDigest, engine, addendumDigest string) ma
 	}
 	if addendumDigest != "" {
 		fields["addendum_digest"] = addendumDigest
+	}
+	// Written only when the reviewer decides, where a later round's prompt also names
+	// the settled findings.
+	if c.FinalSay == FinalSayReviewer {
+		fields["final_say"] = c.FinalSay
 	}
 	// Written only for an API reviewer, so a CLI reviewer's fields stay as they were.
 	if c.ReviewerEndpoint != "" {
