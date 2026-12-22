@@ -167,6 +167,52 @@ func TestRunReviewsTheWholeBranchAndRecordsIt(t *testing.T) {
 	}
 }
 
+// limitStub is a stub that states a prompt byte limit.
+type limitStub struct {
+	stub
+	limit int
+}
+
+func (s *limitStub) MaxPromptBytes() int { return s.limit }
+
+// TestRunFitsTheReviewersPromptLimit checks that a branch whose diff is under
+// MaxBranchDiffChars still drops files, and names them, for a reviewer that states a
+// smaller prompt limit, and that the store saves the diff that reviewer read.
+func TestRunFitsTheReviewersPromptLimit(t *testing.T) {
+	repo := branchRepo(t)
+	write(t, repo, "big.go", "package a\n"+strings.Repeat("// filler line of the big file\n", 1000))
+	git(t, repo, "add", "-A")
+	git(t, repo, verb, "-q", "-m", "third: big")
+	whole := &stub{}
+	if _, err := Run(context.Background(), config(1), whole, request(t, repo)); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(whole.prompts[0], "filler line") {
+		t.Fatal("a reviewer with no limit did not get the whole diff")
+	}
+	limited := &limitStub{limit: len(whole.prompts[0]) - 4000}
+	req := request(t, repo)
+	if _, err := Run(context.Background(), config(1), limited, req); err != nil {
+		t.Fatal(err)
+	}
+	prompt := limited.prompts[0]
+	if len(prompt) > limited.limit {
+		t.Errorf("prompt is %d bytes, over the reviewer's limit of %d", len(prompt), limited.limit)
+	}
+	for _, want := range []string{"dropped 1 file(s) from the diff below to fit its budget: big.go", "func B()"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("the prompt lacks %q", want)
+		}
+	}
+	saved, err := filepath.Glob(filepath.Join(req.Dir, "diffs", "*"))
+	if err != nil || len(saved) != 1 {
+		t.Fatalf("saved diffs = %v, %v; want one", saved, err)
+	}
+	if text, err := os.ReadFile(saved[0]); err != nil || !strings.Contains(prompt, string(text)) {
+		t.Errorf("the store saved a diff other than the one the prompt carried (%v)", err)
+	}
+}
+
 // TestRunRefusesUncommittedEditsUnlessAllowed checks that a dirty tracked file stops
 // the review, and that --allow-dirty names it to the reviewer instead.
 func TestRunRefusesUncommittedEditsUnlessAllowed(t *testing.T) {

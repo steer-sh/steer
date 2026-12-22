@@ -217,7 +217,8 @@ func Run(ctx context.Context, cfg gate.Config, reviewer gate.Reviewer, req Reque
 	if len(dirty) > 0 {
 		context = gate.DirtyTreeNote(dirty, diff.Paths)
 	}
-	prompt := gate.BuildBranchPrompt(base, head, commits, diff.Text, context, addendum, diff.RulePaths)
+	prompt, reviewed := gate.FitBranchPrompt(cfg, req.Repo, base, head, commits, context, diff, addendum,
+		gate.PromptLimitOf(reviewer))
 	start := time.Now()
 	panel := gate.NewPanel(cfg, reviewer).Run(ctx, prompt, req.Repo, gate.DiffSpec{StagedOnly: true})
 	res.Elapsed = time.Since(start)
@@ -249,7 +250,7 @@ func Run(ctx context.Context, cfg gate.Config, reviewer gate.Reviewer, req Reque
 	if len(applied) > 0 {
 		row["reviewed_rules_applied"] = applied
 	}
-	if saved, err := saveDiff(req.Dir, diff.Text); err != nil {
+	if saved, err := saveDiff(req.Dir, reviewed); err != nil {
 		errs = append(errs, "save_diff: "+err.Error())
 	} else {
 		for key, value := range saved {
