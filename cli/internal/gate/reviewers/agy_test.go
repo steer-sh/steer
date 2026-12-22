@@ -181,8 +181,8 @@ func TestAgyRulesRunReadsAndRefuseWrites(t *testing.T) {
 	}
 	// agy ends the turn at a command no rule matches; a denied one only fails.
 	for _, command := range []string{
-		"git ls-files *tests_fetcher*", "git log --format='%h'", "git grep needle", "find . -name x",
-		"rg -n needle", "sort -n a.txt", "sed -n 1p a.go", "python3 x.py", "find",
+		"git ls-files *tests_fetcher*", "git log --format='%h'", "git grep needle", "git -C /repo grep needle",
+		"git --no-pager grep needle", "find . -name x", "rg -n needle", "sort -n a.txt", "sed -n 1p a.go", "python3 x.py", "find",
 	} {
 		if !matches(deny, command) {
 			t.Errorf("no deny rule matches %q, so it ends the turn", command)

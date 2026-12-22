@@ -58,7 +58,7 @@ const (
 // commands to reads: shell metacharacters, git's flags that write a file or hand one to
 // another program, and tail's follow, which never returns: GNU tail takes --f for
 // --follow, and a tail argument with a quote, backslash, glob or brace could become a
-// follow flag once the shell changes it. The last two name what a review tends to try
+// follow flag once the shell changes it. The last three name what a review tends to try
 // and no rule allows, because agy returns a denied command's error to the model but
 // ends the turn at a command no rule matches.
 var agyDeniedCommands = []string{
@@ -67,7 +67,8 @@ var agyDeniedCommands = []string{
 	`^tail(\s.*)?\s(-[a-zA-Z]*[fF]|--f).*`,
 	`^tail\s.*['"\\*?\[\]{}].*`,
 	`^git\s.*['"\\*?\[\]{}].*`,
-	`^(find|rg|sed|awk|sort|uniq|xargs|file|tree|echo|cd|which|test|python3?|go|git\s+grep)(\s.*)?$`,
+	`^(find|rg|sed|awk|sort|uniq|xargs|file|tree|echo|cd|which|test|python3?|go)(\s.*)?$`,
+	`^git(\s+(-C\s+\S+|--no-pager))*\s+grep(\s.*)?$`,
 }
 
 func NewAgy(model, effort string) *Agy { return &Agy{Model: model, Effort: effort} }
