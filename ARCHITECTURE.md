@@ -787,17 +787,20 @@ The agy reviewer (`reviewers/agy.go`) runs under a private `HOME` that the revie
 removes, holding only a copy of the agy login, Steer's `settings.json` and a
 `steer-reviewer` agent, so no hook, plugin, permission rule or conversation of the
 operator's applies to a review or outlives it. The prompt goes on stdin as one
-stream-json message. The agent drops agy's default components, which also keeps the
-checkout's `.agents` hooks from running, and leaves the model `read_file` and
-`run_command` under `--sandbox`. agy checks each simple command of a pipe or list
-against the settings' rules, before the shell unquotes or expands a word, so a flag
-rule cannot hold against quoting. `agyAllowedCommands` therefore names commands that
-write and run nothing whatever their arguments, and git with arguments that carry no
-quote, backslash, glob or brace, which `agyDeniedCommands` can then hold to its
-read-only flags. No rule confines a path, so those reads,
-like Pi's, reach any file the process can read. In print mode agy refuses a call no
-rule allows and ends the turn with an empty response, which the run records as empty
-with the refused command as its detail.
+stream-json message. agy cuts a longer message near 192,000 bytes without an error,
+and the output format is at the prompt's end, so the reviewer states a 160,000-byte
+limit (`MaxPromptBytes`); the commit gate drops diff files to fit it, and the agent
+file repeats the format, which both prompts share. The agent drops agy's default
+components, which also keeps the checkout's `.agents` hooks from running, and leaves
+the model `read_file` and `run_command` under `--sandbox`. agy checks each simple
+command of a pipe or list against the settings' rules, before the shell unquotes or
+expands a word, so a flag rule cannot hold against quoting. `agyAllowedCommands`
+therefore names commands that write and run nothing whatever their arguments, and git
+with arguments that carry no quote, backslash, glob or brace, which
+`agyDeniedCommands` can then hold to its read-only flags. No rule confines a path, so
+those reads, like Pi's, reach any file the process can read. In print mode agy refuses
+a call no rule allows and ends the turn with an empty response, which the run records
+as empty with the refused command as its detail.
 
 The Pi reviewer (`reviewers/pi.go`) runs `pi --mode json` with the prompt on stdin
 and only Pi's read tools (`--tools read,grep,find,ls`), so it can follow a reference

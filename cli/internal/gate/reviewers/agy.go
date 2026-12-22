@@ -76,6 +76,14 @@ func (a *Agy) ModelLabel() string {
 	return "agy-default"
 }
 
+// agyPromptLimit is the most prompt bytes a review sends. agy cuts a longer user
+// message near 192,000 bytes and reports nothing, and the prompt's end holds the
+// output format.
+const agyPromptLimit = 160_000
+
+// MaxPromptBytes keeps the whole prompt under the length at which agy cuts it.
+func (a *Agy) MaxPromptBytes() int { return agyPromptLimit }
+
 func (a *Agy) binary() string {
 	if a.Binary != "" {
 		return a.Binary
@@ -197,8 +205,22 @@ func agyAgentFile(cwd string) string {
 		"cut, tr, nl, diff, stat, pwd, realpath, basename, dirname, and git status, log, show, diff, ls-files, " +
 		"rev-parse and blame, alone or in a pipe; search with grep -rn, list with ls -R or git ls-files. " +
 		"git and tail arguments take no quotes, backslashes, wildcards or braces. Any other command, a redirect or a " +
-		"substitution is refused and ends your turn with no review.\n"
+		"substitution is refused and ends your turn with no review.\n" +
+		agyFormatReminder
 }
+
+// agyFormatReminder states the reply format the commit and the branch prompt share. It
+// is in the agent file because a prompt agy cuts loses its end, where the format is.
+const agyFormatReminder = `
+Your reply is read by a program. Reply with findings alone, each in exactly this form, the first line at column 0:
+
+[1] SEVERITY: BLOCKING, SUBSTANTIVE or NITPICK
+    FILE: path/to/file
+    CLAIM: one sentence.
+    FAILS WHEN: the concrete scenario.
+
+Add a line after FAILS WHEN only where the prompt asks for one. If there is no real problem, reply with exactly: NO FINDINGS
+`
 
 // writePrivate writes data to path, readable by the owner alone, making its directories.
 func writePrivate(path string, data []byte) error {

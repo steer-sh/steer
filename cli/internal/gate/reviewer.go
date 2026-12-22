@@ -154,7 +154,7 @@ func wantsView(r Reviewer) (ViewReviewer, bool) {
 }
 
 // PromptLimiter is a Reviewer whose prompt must stay under a byte limit, such as a
-// CLI that takes it as one command-line argument.
+// CLI that takes it as one command-line argument or cuts a longer one.
 type PromptLimiter interface {
 	MaxPromptBytes() int
 }

@@ -76,6 +76,26 @@ func TestAgySendsThePromptOnStdinUnderAPrivateHome(t *testing.T) {
 	}
 }
 
+// The engine reads agy's limit through PromptLimiter, and the limit stays under the
+// 192,000 bytes at which agy cuts a user message.
+func TestAgyPromptLimitStaysUnderItsCut(t *testing.T) {
+	if got := gate.PromptLimitOf(NewAgy("", "")); got <= 0 || got >= 192_000 {
+		t.Errorf("the agy reviewer states a limit of %d, want one between 0 and agy's cut at 192,000", got)
+	}
+}
+
+// The agent file states a finding block the parser reads, and the clean reply, so a
+// prompt that agy cut still has a reply format.
+func TestAgyAgentFileStatesAFormatTheParserReads(t *testing.T) {
+	agent := strings.Replace(agyAgentFile("/repo"), "BLOCKING, SUBSTANTIVE or NITPICK", "BLOCKING", 1)
+	if found, err := gate.ParseFindings(agent); err != nil || len(found) != 1 || found[0].FailsWhen == "" {
+		t.Errorf("ParseFindings = %+v, %v; want the one example finding whole", found, err)
+	}
+	if !strings.HasSuffix(agent, "reply with exactly: NO FINDINGS\n") {
+		t.Errorf("the agent file does not end with the clean reply:\n%s", agent)
+	}
+}
+
 // agyDenialStream is a run agy ended after it refused a command no rule allows: the
 // tool step failed and the result's response is empty.
 const agyDenialStream = `{"event":"init","init":{"model":"gemini-4-carbon-low"}}
