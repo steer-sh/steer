@@ -101,9 +101,9 @@ CASES = [
     ("dotted capital I inside", "wİll stop", []),
     ("kelvin sign", "Keep doing it", []),
     # The flag threshold: below, exactly on, and above it.
-    ("just below the threshold", "that is wrong", ["Read"]),
-    ("on the threshold", "that was wrong", ["Read"]),
-    ("just above the threshold", "instead stop", ["Bash"]),
+    ("just below the threshold", "but broken", ["Read"]),
+    ("on the threshold", "still stop", []),
+    ("just above the threshold", "broken still", ["Bash"]),
 ]
 
 

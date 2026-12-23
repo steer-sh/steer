@@ -1361,10 +1361,10 @@ and the harness wrappers the correction matcher skips; context text keeps a past
 
 `correction_candidates` (`candidates.go`) is the fourth: a root-thread typed turn that
 the embedded word-score list `correction_list.json` flags and no correction pattern
-matched. An author with no data and no knowledge of any user wrote the list, and it flags
-a turn at a score above zero with no tuned threshold. On one developer's turns the
-patterns measured about 5% recall and 35% precision, the list about 34% and 51%; no other
-person's turns have tested it. The steer-report reader can reject a false flag but never
+matched. An author with no data and no knowledge of any user wrote the weights, and the
+list flags a turn at a score above zero. The bias alone was set on data, to flag about a
+tenth of one developer's turns. On those turns the patterns measured about 5% recall and
+35% precision, the list about 54% and 38%; no other person's turns have tested it. The steer-report reader can reject a false flag but never
 sees a missed correction, so the list widens what it reads and moves no count. A turn's score reads its typed text and the last three root-thread tool names
 since the previous typed turn; a Meta or paste-only turn leaves that window open. The
 occurrence carries the score, clusters rank by their highest score, and the report's

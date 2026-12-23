@@ -10,7 +10,7 @@
    "lines:1",
    "tools:0"
   ],
-  "score": -2.4,
+  "score": -1.6,
   "flagged": false
  },
  {
@@ -24,7 +24,7 @@
    "lines:1",
    "tools:0"
   ],
-  "score": -2.4,
+  "score": -1.6,
   "flagged": false
  },
  {
@@ -38,7 +38,7 @@
    "lines:1",
    "tools:0"
   ],
-  "score": -1.9,
+  "score": -1.15,
   "flagged": false
  },
  {
@@ -52,7 +52,7 @@
    "lines:1",
    "tools:0"
   ],
-  "score": -1.9,
+  "score": -1.15,
   "flagged": false
  },
  {
@@ -66,7 +66,7 @@
    "lines:1",
    "tools:0"
   ],
-  "score": -1.9,
+  "score": -1.05,
   "flagged": false
  },
  {
@@ -80,7 +80,7 @@
    "lines:1",
    "tools:0"
   ],
-  "score": -1.9,
+  "score": -1.05,
   "flagged": false
  },
  {
@@ -94,7 +94,7 @@
    "lines:1",
    "tools:0"
   ],
-  "score": -2.1,
+  "score": -1.25,
   "flagged": false
  },
  {
@@ -108,7 +108,7 @@
    "lines:1",
    "tools:0"
   ],
-  "score": -2.1,
+  "score": -1.25,
   "flagged": false
  },
  {
@@ -122,7 +122,7 @@
    "lines:1",
    "tools:0"
   ],
-  "score": -2.6,
+  "score": -2.05,
   "flagged": false
  },
  {
@@ -136,7 +136,7 @@
    "lines:1",
    "tools:0"
   ],
-  "score": -2.6,
+  "score": -2.05,
   "flagged": false
  },
  {
@@ -150,7 +150,7 @@
    "lines:1",
    "tools:0"
   ],
-  "score": -3.3,
+  "score": -2.65,
   "flagged": false
  },
  {
@@ -164,7 +164,7 @@
    "lines:1",
    "tools:0"
   ],
-  "score": -2.4,
+  "score": -1.6,
   "flagged": false
  },
  {
@@ -178,7 +178,7 @@
    "lines:2-5",
    "tools:0"
   ],
-  "score": -2.45,
+  "score": -1.7,
   "flagged": false
  },
  {
@@ -192,7 +192,7 @@
    "lines:2-5",
    "tools:0"
   ],
-  "score": -2.45,
+  "score": -1.7,
   "flagged": false
  },
  {
@@ -206,7 +206,7 @@
    "lines:6-20",
    "tools:0"
   ],
-  "score": -2.4,
+  "score": -1.9,
   "flagged": false
  },
  {
@@ -220,7 +220,7 @@
    "lines:6-20",
    "tools:0"
   ],
-  "score": -2.4,
+  "score": -1.8,
   "flagged": false
  },
  {
@@ -234,7 +234,7 @@
    "lines:21+",
    "tools:0"
   ],
-  "score": -3.2,
+  "score": -2.7,
   "flagged": false
  },
  {
@@ -249,11 +249,12 @@
    "^no",
    "len:1-5",
    "lines:1",
+   "no",
    "tool:Bash",
    "tools:any"
   ],
-  "score": -0.10000000000000009,
-  "flagged": false
+  "score": 0.30000000000000004,
+  "flagged": true
  },
  {
   "name": "opening four",
@@ -265,16 +266,16 @@
    "^why",
    "^why did",
    "^why did you",
-   "did you",
+   "did you not",
    "len:6-15",
    "lines:1",
    "not",
    "tools:0",
-   "why",
-   "why did",
-   "why did you"
+   "why did you",
+   "why did you not",
+   "you"
   ],
-  "score": 2.5999999999999996,
+  "score": 3.7,
   "flagged": true
  },
  {
@@ -285,13 +286,14 @@
   "features_sha256": "48af24aa5c4eb3d27e15e10bf3a48c1f0bdb892ac6ef82967983097c22e838ea",
   "listed": [
    "^what",
+   "^what are",
    "len:6-15",
    "lines:1",
    "tools:0",
-   "what are",
-   "what are you doing"
+   "what are you doing",
+   "you"
   ],
-  "score": -0.8999999999999999,
+  "score": -0.4500000000000002,
   "flagged": false
  },
  {
@@ -301,19 +303,21 @@
   "features": 32,
   "features_sha256": "5c66f78822d0c456fe312d351fed86e0c90dbf16996d8ebcd78cc79327736f6b",
   "listed": [
-   "^that is not",
+   "^that",
    "i asked",
    "i asked for",
+   "is not",
    "len:6-15",
    "lines:1",
    "not",
    "not what",
    "not what i",
+   "not what i asked",
    "that is not",
    "tools:0",
    "what i asked"
   ],
-  "score": 3.9000000000000004,
+  "score": 4.800000000000001,
   "flagged": true
  },
  {
@@ -325,7 +329,6 @@
   "features": 43,
   "features_sha256": "efb9b486a3b5277e04c105e957891a84fb3a08d5d87821c54e0ecf0e8fcbf283",
   "listed": [
-   "^that's",
    "^that's not",
    "didn't",
    "i wanted",
@@ -334,13 +337,15 @@
    "not",
    "not what",
    "not what i",
+   "not what i wanted",
    "that's not",
+   "that's not what",
    "tool:Read",
    "tools:any",
-   "what i wanted",
+   "you",
    "you didn't"
   ],
-  "score": 5.3999999999999995,
+  "score": 7.000000000000001,
   "flagged": true
  },
  {
@@ -355,11 +360,9 @@
    "end:?",
    "len:1-5",
    "lines:1",
-   "tools:0",
-   "why",
-   "why is this"
+   "tools:0"
   ],
-  "score": -1.5,
+  "score": -1.7,
   "flagged": false
  },
  {
@@ -374,11 +377,9 @@
    "end:?",
    "len:1-5",
    "lines:2-5",
-   "tools:0",
-   "why",
-   "why is this"
+   "tools:0"
   ],
-  "score": -1.55,
+  "score": -1.7999999999999998,
   "flagged": false
  },
  {
@@ -393,11 +394,9 @@
    "end:?",
    "len:1-5",
    "lines:1",
-   "tools:0",
-   "why",
-   "why is this"
+   "tools:0"
   ],
-  "score": -1.5,
+  "score": -1.7,
   "flagged": false
  },
  {
@@ -410,10 +409,9 @@
    "^why",
    "len:1-5",
    "lines:1",
-   "tools:0",
-   "why"
+   "tools:0"
   ],
-  "score": -1.7,
+  "score": -1.5,
   "flagged": false
  },
  {
@@ -430,7 +428,7 @@
    "tool:Edit",
    "tools:any"
   ],
-  "score": -1.8,
+  "score": -0.75,
   "flagged": false
  },
  {
@@ -451,7 +449,7 @@
    "tool:Read",
    "tools:any"
   ],
-  "score": -1.8,
+  "score": -0.8500000000000001,
   "flagged": false
  },
  {
@@ -470,7 +468,7 @@
    "tool:Bash",
    "tools:any"
   ],
-  "score": -2.0,
+  "score": -1.05,
   "flagged": false
  },
  {
@@ -489,7 +487,7 @@
    "tool:exec_command",
    "tools:any"
   ],
-  "score": -1.95,
+  "score": -1.05,
   "flagged": false
  },
  {
@@ -505,7 +503,7 @@
    "lines:1",
    "tools:any"
   ],
-  "score": -2.05,
+  "score": -1.05,
   "flagged": false
  },
  {
@@ -521,7 +519,7 @@
    "tools:0",
    "wrong"
   ],
-  "score": 0.6000000000000001,
+  "score": 0.9000000000000001,
   "flagged": true
  },
  {
@@ -537,7 +535,7 @@
    "tools:0",
    "wrong"
   ],
-  "score": 0.6000000000000001,
+  "score": 0.9000000000000001,
   "flagged": true
  },
  {
@@ -551,7 +549,7 @@
    "lines:1",
    "tools:0"
   ],
-  "score": -2.4,
+  "score": -1.6,
   "flagged": false
  },
  {
@@ -565,10 +563,11 @@
    "len:1-5",
    "lines:1",
    "tools:0",
+   "you",
    "you forgot"
   ],
-  "score": -0.10000000000000009,
-  "flagged": false
+  "score": 1.2,
+  "flagged": true
  },
  {
   "name": "cut keeps the lines",
@@ -581,7 +580,7 @@
    "lines:21+",
    "tools:0"
   ],
-  "score": -3.7,
+  "score": -3.25,
   "flagged": false
  },
  {
@@ -595,7 +594,7 @@
    "lines:1",
    "tools:0"
   ],
-  "score": -2.4,
+  "score": -1.6,
   "flagged": false
  },
  {
@@ -609,12 +608,12 @@
    "is wrong",
    "len:6-15",
    "lines:1",
-   "stop",
    "stop doing",
+   "stop doing that",
    "tools:0",
    "wrong"
   ],
-  "score": 2.5999999999999996,
+  "score": 3.75,
   "flagged": true
  },
  {
@@ -628,7 +627,7 @@
    "lines:1",
    "tools:0"
   ],
-  "score": -2.4,
+  "score": -1.6,
   "flagged": false
  },
  {
@@ -640,10 +639,9 @@
   "listed": [
    "len:1-5",
    "lines:1",
-   "stop",
    "tools:0"
   ],
-  "score": -1.9,
+  "score": -1.6,
   "flagged": false
  },
  {
@@ -658,66 +656,62 @@
    "lines:1",
    "tools:0"
   ],
-  "score": -1.8,
+  "score": -0.7999999999999999,
   "flagged": false
  },
  {
   "name": "just below the threshold",
-  "text": "that is wrong",
+  "text": "but broken",
   "tools": [
    "Read"
   ],
-  "features": 13,
-  "features_sha256": "999b8d77aeb0b33b9b100e73f4c7e51310eb1e74546ef969d8a4d8a886b01eab",
+  "features": 9,
+  "features_sha256": "06e396713f289cb12844bb0a34372aa57e83691102155405c05fb6c709c9c608",
   "listed": [
-   "is wrong",
+   "^but",
+   "broken",
+   "but",
    "len:1-5",
    "lines:1",
    "tool:Read",
-   "tools:any",
-   "wrong"
+   "tools:any"
   ],
-  "score": -0.10000000000000009,
+  "score": -0.050000000000000044,
   "flagged": false
  },
  {
   "name": "on the threshold",
-  "text": "that was wrong",
-  "tools": [
-   "Read"
-  ],
-  "features": 13,
-  "features_sha256": "b38ecc09f961f7b66aebab4b9aabcced03410b79289db5199ca0af99f5a578f5",
+  "text": "still stop",
+  "tools": [],
+  "features": 8,
+  "features_sha256": "0a32dc8fe38ff6bac6b8c566c8af6b8b0902890a8b4a4e0f92e8e901520aec38",
   "listed": [
-   "^that was",
+   "^still",
    "len:1-5",
    "lines:1",
-   "tool:Read",
-   "tools:any",
-   "was wrong",
-   "wrong"
+   "still",
+   "tools:0"
   ],
   "score": 0.0,
   "flagged": false
  },
  {
   "name": "just above the threshold",
-  "text": "instead stop",
+  "text": "broken still",
   "tools": [
    "Bash"
   ],
   "features": 9,
-  "features_sha256": "d214edf5c16ba411ba9be8410cd3386a690f546bc807afe96d6e7e8473e4d359",
+  "features_sha256": "88e1d222f899d2a66f539bb92350dbb7185e63577f89b8402d7c53285e6d3e0a",
   "listed": [
-   "^instead",
-   "instead",
+   "broken",
    "len:1-5",
    "lines:1",
-   "stop",
+   "still",
    "tool:Bash",
    "tools:any"
   ],
-  "score": 0.19999999999999973,
+  "score": 0.050000000000000044,
   "flagged": true
  }
 ]

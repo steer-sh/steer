@@ -115,8 +115,8 @@ func TestCandidateAppearsThroughTheReportPath(t *testing.T) {
 		t.Errorf("cluster = %+v", k)
 	}
 	o := k.Occurrences[0]
-	if o.Score == nil || *o.Score != 0.9 {
-		t.Errorf("score = %v, want -0.8", o.Score)
+	if o.Score == nil || *o.Score != 0.3 {
+		t.Errorf("occurrence = %+v, want score 0.3", o)
 	}
 	if o.PreviousHumanText == nil || o.PreviousHumanText.Text != quietTurn || !o.AfterInterrupt {
 		t.Errorf("context = %+v", o)
@@ -157,7 +157,7 @@ func TestCandidateAppearsThroughTheReportPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	if detail.Items[0].Signal != kindCandidate || len(detail.Rows) != 2 ||
-		detail.Rows[0].Score == nil || *detail.Rows[0].Score != 0.9 {
+		detail.Rows[0].Score == nil || *detail.Rows[0].Score != 0.3 {
 		t.Errorf("detail = %s", raw)
 	}
 }
