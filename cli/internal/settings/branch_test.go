@@ -214,7 +214,7 @@ func TestBranchSourceNamesTheInheritedKey(t *testing.T) {
 	if got := settings.Source(model, file); got != "default" {
 		t.Errorf("another provider: source %q", got)
 	}
-	if got := settings.EffectiveValue(model, gate.Config{}, file); got != gate.DefaultReviewerModels["claude-code"] {
+	if got := settings.EffectiveValue(model, gate.Config{}, file); got != gate.ReviewerDefaults["claude-code"].Model {
 		t.Errorf("another provider: model in force %q, want its default", got)
 	}
 	t.Setenv(settings.BranchProviderEnv, "codex")

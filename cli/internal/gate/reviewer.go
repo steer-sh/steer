@@ -167,6 +167,19 @@ func PromptLimitOf(r Reviewer) int {
 	return 0
 }
 
+// EffortReviewer is a Reviewer that names the reasoning effort it runs at.
+type EffortReviewer interface {
+	ReasoningEffort() string
+}
+
+// EffortOf is the effort r runs at, or configured when r names none.
+func EffortOf(r Reviewer, configured string) string {
+	if e, ok := r.(EffortReviewer); ok && e.ReasoningEffort() != "" {
+		return e.ReasoningEffort()
+	}
+	return configured
+}
+
 // EndpointOf is the host a reviewer sends to, "" for one that runs a CLI.
 func EndpointOf(r Reviewer) string {
 	if e, ok := r.(EndpointReviewer); ok {

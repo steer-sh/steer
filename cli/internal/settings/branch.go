@@ -267,8 +267,8 @@ var BranchReviewerFields = []Field{
 			}
 			p, ok := reviewers.FindProvider(cfg.ReviewerProvider)
 			switch {
-			case ok && gate.DefaultReviewerModels[p.ID] != "":
-				return gate.DefaultReviewerModels[p.ID]
+			case ok && gate.ReviewerDefaults[p.ID].Model != "":
+				return gate.ReviewerDefaults[p.ID].Model
 			case ok && p.API:
 				return "(not set)"
 			}

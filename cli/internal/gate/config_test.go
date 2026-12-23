@@ -71,8 +71,8 @@ func TestLoadMissingFileKeepsShippedDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if cfg.ReviewerProvider != "claude-code" || cfg.ReviewerModel != "claude-haiku-5-5" {
-		t.Fatalf("reviewer defaults = %q/%q; want claude-code/claude-haiku-5-5",
+	if cfg.ReviewerProvider != "claude-code" || cfg.ReviewerModel != "claude-sonnet-5-6" {
+		t.Fatalf("reviewer defaults = %q/%q; want claude-code/claude-sonnet-5-6",
 			cfg.ReviewerProvider, cfg.ReviewerModel)
 	}
 	if cfg.ReviewerEffort != "" {

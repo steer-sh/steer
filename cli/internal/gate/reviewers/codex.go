@@ -30,6 +30,9 @@ func (c *Codex) ModelLabel() string {
 	return "codex-default"
 }
 
+// ReasoningEffort is the effort the run asks for, "" for the CLI's own.
+func (c *Codex) ReasoningEffort() string { return c.Effort }
+
 func (c *Codex) binary() string {
 	if c.Binary != "" {
 		return c.Binary

@@ -40,7 +40,7 @@ func TestPromptDigestsArePinned(t *testing.T) {
 
 func TestInstrumentID(t *testing.T) {
 	c := Defaults()
-	if got, want := c.InstrumentID(), "claude-haiku-5-5/3/22c02ff7/go-findings-v6-shell"; got != want {
+	if got, want := c.InstrumentID(), "claude-sonnet-5-6/3/22c02ff7/go-findings-v6-shell"; got != want {
 		t.Errorf("InstrumentID() = %q, want %q", got, want)
 	}
 }

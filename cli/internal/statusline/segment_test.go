@@ -124,15 +124,16 @@ func TestEveryCountCarriesItsNoun(t *testing.T) {
 }
 
 // TestCollectNamesTheModelTheConfiguredProviderRuns reads the reviewer through the
-// settings file, where each provider reports its own default model.
+// settings file, where each provider reports its own default model, and the effort
+// that runs beside it.
 func TestCollectNamesTheModelTheConfiguredProviderRuns(t *testing.T) {
 	cases := []struct {
-		name, reviewer, want string
+		name, reviewer, want, effort string
 	}{
-		{"a configured model", `{"provider":"claude-code","model":"claude-sonnet-5-5"}`, "claude-sonnet-5-5"},
-		{"Steer's default for the provider", `{"provider":"codex"}`, "gpt-6-luna"},
-		{"the CLI's own default", `{"provider":"agy"}`, "agy"},
-		{"no reviewer for an unknown provider", `{"provider":"nonesuch"}`, ""},
+		{"a configured model", `{"provider":"claude-code","model":"claude-sonnet-5-5"}`, "claude-sonnet-5-5", ""},
+		{"Steer's default for the provider", `{"provider":"codex"}`, "gpt-6.1-terra", "low"},
+		{"the CLI's own default", `{"provider":"agy"}`, "agy", ""},
+		{"no reviewer for an unknown provider", `{"provider":"nonesuch"}`, "", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -140,6 +141,7 @@ func TestCollectNamesTheModelTheConfiguredProviderRuns(t *testing.T) {
 			t.Setenv("HOME", home)
 			t.Setenv("USERPROFILE", home)
 			t.Setenv("COMMIT_GATE_MODEL", "")
+			t.Setenv("COMMIT_GATE_EFFORT", "")
 			dir := filepath.Join(home, ".steer")
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				t.Fatal(err)
@@ -148,8 +150,8 @@ func TestCollectNamesTheModelTheConfiguredProviderRuns(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(doc), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if got := Collect().Model; got != tc.want {
-				t.Fatalf("Collect().Model = %q; want %q", got, tc.want)
+			if got := Collect(); got.Model != tc.want || got.Effort != tc.effort {
+				t.Fatalf("Collect() = %q @ %q; want %q @ %q", got.Model, got.Effort, tc.want, tc.effort)
 			}
 		})
 	}

@@ -5,8 +5,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/steer-sh/steer-cli/internal/config"
 	"github.com/steer-sh/steer-cli/internal/gate"
 	"github.com/steer-sh/steer-cli/internal/gate/reviewers"
+	"github.com/steer-sh/steer-cli/internal/settings"
 )
 
 func TestBuildReviewerGivesConfiguredCodexItsOwnDefault(t *testing.T) {
@@ -22,8 +24,8 @@ func TestBuildReviewerGivesConfiguredCodexItsOwnDefault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildReviewer: %v", err)
 	}
-	if reviewer.Name() != "codex" || reviewer.ModelLabel() != "gpt-6-luna" {
-		t.Fatalf("reviewer = %s/%s; want codex/gpt-6-luna",
+	if reviewer.Name() != "codex" || reviewer.ModelLabel() != "gpt-6.1-terra" {
+		t.Fatalf("reviewer = %s/%s; want codex/gpt-6.1-terra",
 			reviewer.Name(), reviewer.ModelLabel())
 	}
 }
@@ -63,15 +65,15 @@ func TestResolvedGateConfigNamesTheModelThatWouldRun(t *testing.T) {
 
 	// A status view reads ReviewerModel. Without resolution it holds the default
 	// provider's model, so every render target names a Claude model under Codex.
-	if pin := gateConfig().ReviewerModel; pin != "claude-haiku-5-5" {
+	if pin := gateConfig().ReviewerModel; pin != "claude-sonnet-5-6" {
 		t.Fatalf("unresolved ReviewerModel = %q; want the shipped pin", pin)
 	}
 	resolved, _, err := resolvedGateConfig()
 	if err != nil {
 		t.Fatalf("resolvedGateConfig: %v", err)
 	}
-	if got := resolved.ReviewerModel; got != "gpt-6-luna" {
-		t.Fatalf("resolved ReviewerModel = %q; want gpt-6-luna", got)
+	if got := resolved.ReviewerModel; got != "gpt-6.1-terra" {
+		t.Fatalf("resolved ReviewerModel = %q; want gpt-6.1-terra", got)
 	}
 }
 
@@ -159,5 +161,82 @@ func TestEffortAndRunsFlagsOutrankTheSettingsFile(t *testing.T) {
 	cfg := gateConfig()
 	if cfg.ReviewerEffort != "high" || cfg.ReviewerRuns != 2 {
 		t.Fatalf("cfg = %q/%d; want high/2", cfg.ReviewerEffort, cfg.ReviewerRuns)
+	}
+}
+
+// Steer's default effort runs only beside Steer's default model, whichever of the
+// settings file, the environment and the flags names the model or the effort, and
+// the engine's instrument records what runs. A branch review keeps its own effort.
+func TestDefaultEffortGoesWithTheDefaultModel(t *testing.T) {
+	cases := []struct {
+		name, file            string
+		envModel, envEffort   string
+		flagModel, flagEffort string
+		branch                bool
+		wantModel, wantEffort string
+	}{
+		{name: "nothing set", wantModel: "claude-sonnet-5-6", wantEffort: "low"},
+		{name: "nothing set under codex", file: `{"reviewer":{"provider":"codex"}}`, wantModel: "gpt-6.1-terra", wantEffort: "low"},
+		{name: "a file effort", file: `{"reviewer":{"effort":"medium"}}`, wantModel: "claude-sonnet-5-6", wantEffort: "medium"},
+		{name: "an env effort", envEffort: "medium", wantModel: "claude-sonnet-5-6", wantEffort: "medium"},
+		{name: "a flag effort", flagEffort: "medium", wantModel: "claude-sonnet-5-6", wantEffort: "medium"},
+		{name: "a file model", file: `{"reviewer":{"model":"claude-sonnet-5-6"}}`, wantModel: "claude-sonnet-5-6"},
+		{name: "an env model", envModel: "other-model", wantModel: "other-model"},
+		{name: "a flag model", flagModel: "other-model", wantModel: "other-model"},
+		{name: "a branch review", branch: true, wantModel: "claude-sonnet-5-6", wantEffort: "high"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			oldProvider, oldModel, oldEffort := commitGateProvider, commitGateModel, commitGateEffort
+			commitGateProvider, commitGateModel, commitGateEffort = "", tc.flagModel, tc.flagEffort
+			t.Cleanup(func() {
+				commitGateProvider, commitGateModel, commitGateEffort = oldProvider, oldModel, oldEffort
+			})
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			t.Setenv("COMMIT_GATE_MODEL", tc.envModel)
+			t.Setenv("COMMIT_GATE_EFFORT", tc.envEffort)
+			for _, key := range []string{settings.BranchProviderEnv, settings.BranchModelEnv, settings.BranchEffortEnv} {
+				t.Setenv(key, "")
+			}
+			if err := os.MkdirAll(filepath.Join(home, ".steer"), 0o755); err != nil {
+				t.Fatalf("create config dir: %v", err)
+			}
+			if tc.file != "" {
+				if err := os.WriteFile(filepath.Join(home, ".steer", "config.json"), []byte(tc.file), 0o644); err != nil {
+					t.Fatalf("write config: %v", err)
+				}
+			}
+
+			cfg := gateConfig()
+			if tc.branch {
+				var err error
+				if cfg, err = settings.LoadBranch(config.BranchReviewer{}); err != nil {
+					t.Fatalf("LoadBranch: %v", err)
+				}
+			}
+			resolved, reviewer, err := settings.Resolve(cfg, nil)
+			if err != nil {
+				t.Fatalf("Resolve: %v", err)
+			}
+			var model, effort string
+			switch r := reviewer.(type) {
+			case *reviewers.Codex:
+				model, effort = r.Model, r.Effort
+			case *reviewers.ClaudeCode:
+				model, effort = r.Model, r.Effort
+			}
+			if model != tc.wantModel || effort != tc.wantEffort {
+				t.Errorf("reviewer runs %q @ %q; want %q @ %q", model, effort, tc.wantModel, tc.wantEffort)
+			}
+			// The hooks hand the engine the unresolved configuration.
+			for where, got := range map[string]gate.Config{"resolved": resolved, "engine": gate.NewEngine(cfg, reviewer).Config()} {
+				if got.ReviewerModel != tc.wantModel || got.ReviewerEffort != tc.wantEffort {
+					t.Errorf("%s config records %q @ %q; want %q @ %q",
+						where, got.ReviewerModel, got.ReviewerEffort, tc.wantModel, tc.wantEffort)
+				}
+			}
+		})
 	}
 }

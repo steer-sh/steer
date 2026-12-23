@@ -198,9 +198,9 @@ func (c Config) instrumentID(promptDigest, engine, addendumDigest string) string
 //
 // Provider and model are the reviewer's own answers, so an unconfigured model arrives
 // as that reviewer's `<provider>-default` sentinel, never empty and never another
-// provider's pin. Effort has no such label: it is recorded as the operator wrote it,
-// and empty means the provider's default, because the value that default resolves to
-// lives inside the provider CLI.
+// provider's pin. Effort has no such label: it is the configured one or Steer's
+// default, and empty means the provider's default, because the value that default
+// resolves to lives inside the provider CLI.
 func (c Config) InstrumentFields() map[string]any { return c.InstrumentFieldsWith("") }
 
 // InstrumentFieldsWith is InstrumentFields under a review addendum. The
