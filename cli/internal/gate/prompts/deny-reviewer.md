@@ -30,4 +30,4 @@ THE USER CANNOT SEE ANY OF THIS. When the commit SUCCEEDS, write one ledger as t
 - **REJECTED** — <the concern in one clause> → <the premise, and why it is false>
 - Weakest surviving: <the concern> — <why it still stands, or that none survived>
 
-REJECTED is for a finding the reviewer withdrew after your refusal. This is round {firing}. One line per distinct concern. Do NOT put this ledger in the commit message.
+REJECTED means the finding's premise is false. A true finding is ACCEPTED, not fixed when the reviewer withdrew it because its fix would break something, or when it is a NITPICK you left. This is round {firing}. One line per distinct concern. Do NOT put this ledger in the commit message.
