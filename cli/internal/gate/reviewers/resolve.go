@@ -8,8 +8,8 @@ import (
 )
 
 // Resolve builds the reviewer a provider name spells. An empty model takes the
-// provider's entry in gate.DefaultReviewerModels, or the CLI's own default when the
-// provider has none. A provider whose options are incomplete is refused here, so a
+// provider's entry in gate.ReviewerDefaults, with that entry's effort when the effort
+// is empty too, or the CLI's own default when the provider has none. A provider whose options are incomplete is refused here, so a
 // gate never sends a request it cannot make.
 func Resolve(provider string, opts Options) (gate.Reviewer, error) {
 	p, ok := FindProvider(provider)
@@ -18,10 +18,14 @@ func Resolve(provider string, opts Options) (gate.Reviewer, error) {
 			provider, strings.Join(ProviderNames(), ", "))
 	}
 	opts.Model = strings.TrimSpace(opts.Model)
-	if opts.Model == "" {
-		opts.Model = gate.DefaultReviewerModels[p.ID]
-	}
 	opts.Effort = strings.TrimSpace(opts.Effort)
+	if opts.Model == "" {
+		d := gate.ReviewerDefaults[p.ID]
+		opts.Model = d.Model
+		if opts.Effort == "" {
+			opts.Effort = d.Effort
+		}
+	}
 	opts.BaseURL = strings.TrimSpace(opts.BaseURL)
 	opts.KeyEnv = strings.TrimSpace(opts.KeyEnv)
 	opts.Tools = strings.TrimSpace(opts.Tools)

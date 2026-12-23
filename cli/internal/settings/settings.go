@@ -195,7 +195,7 @@ var ReviewerFields = []Field{
 		Help: "How hard the reviewer thinks. Any value is passed through, so a level " +
 			"the CLI added after this Steer shipped still works.",
 		Kind:         KindText,
-		DefaultLabel: "Provider default",
+		DefaultLabel: "Steer or provider default",
 		Suggestions: func(c gate.Config) []string {
 			p, ok := reviewers.FindProvider(c.ReviewerProvider)
 			if !ok {
@@ -203,7 +203,7 @@ var ReviewerFields = []Field{
 			}
 			return p.Efforts
 		},
-		Usage: "Reviewer reasoning effort; unset means the provider's own",
+		Usage: "Reviewer reasoning effort; unset means Steer's default when the model is Steer's default too, else the provider's own",
 		Get:   func(c config.Config) string { return c.Reviewer.Effort },
 		Set: func(c *config.Config, v string) error {
 			c.Reviewer.Effort = v
@@ -588,10 +588,10 @@ func ReviewerProbe(cfg gate.Config, err error) reviewers.Probe {
 	return reviewers.ProbeProvider(cfg.ReviewerProvider)
 }
 
-// Resolve returns the configuration with ReviewerModel naming the model that would
-// ACTUALLY run, beside the reviewer it resolved. An unresolvable provider yields the
-// error, no reviewer, and the operator's own configured model where that label would
-// have gone.
+// Resolve returns the configuration with ReviewerModel and ReviewerEffort naming what
+// would ACTUALLY run, beside the reviewer it resolved. An unresolvable provider yields
+// the error, no reviewer, and the operator's own configured model where that label
+// would have gone.
 func Resolve(cfg gate.Config, warn func(string)) (gate.Config, gate.Reviewer, error) {
 	reviewer, err := BuildReviewer(cfg, warn)
 	if err != nil {
@@ -601,6 +601,7 @@ func Resolve(cfg gate.Config, warn func(string)) (gate.Config, gate.Reviewer, er
 		return cfg, nil, err
 	}
 	cfg.ReviewerModel = reviewer.ModelLabel()
+	cfg.ReviewerEffort = gate.EffortOf(reviewer, cfg.ReviewerEffort)
 	cfg.ReviewerEndpoint = gate.EndpointOf(reviewer)
 	return cfg, reviewer, nil
 }

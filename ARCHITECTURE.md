@@ -779,9 +779,10 @@ in `--sandbox read-only` with the built-in `codex_apps` connectors off
 (`--disable apps`) and with `--ignore-user-config`, so no MCP server from the user's
 `config.toml` or from a project it trusts starts outside the sandbox. The `auth.json`
 login still applies; no `config.toml` setting does, including `model_provider`,
-profiles, a credential store that keeps the login elsewhere, and the effort a
-reviewer setting leaves unset. An unset model takes the provider's entry in
-`gate.DefaultReviewerModels`; agy has none and runs its own default.
+profiles, a credential store that keeps the login elsewhere, and the effort Codex
+is not given. An unset model takes the provider's entry in `gate.ReviewerDefaults`,
+and an unset effort beside it takes that entry's effort; a configured model keeps
+its provider's own effort. agy has no entry and runs its own default.
 
 The agy reviewer (`reviewers/agy.go`) runs under a private `HOME` that the review
 removes, holding only a copy of the agy login, Steer's `settings.json` and a

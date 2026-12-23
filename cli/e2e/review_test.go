@@ -172,7 +172,7 @@ func TestBranchReviewConfigReachesTheRun(t *testing.T) {
 		{
 			name:     "an undocumented effort warns",
 			args:     []string{"--provider", "claude-code", "--effort", "bogus"},
-			provider: "claude", model: "claude-haiku-5-5", effort: "bogus",
+			provider: "claude", model: "claude-sonnet-5-6", effort: "bogus",
 			warning: `reviewer effort "bogus" is not one of claude-code's documented levels`,
 		},
 		{
@@ -183,14 +183,14 @@ func TestBranchReviewConfigReachesTheRun(t *testing.T) {
 				}
 			},
 			args:     []string{"--provider", "codex"},
-			provider: "codex", model: "gpt-6-luna", effort: "high",
+			provider: "codex", model: "gpt-6.1-terra", effort: "high",
 			warning: "using the shipped defaults",
 		},
 		{
 			name:     "a provider flag drops the file's branch model",
 			setup:    func(s *Sandbox) { s.MustSteer("config", "set", "branch_reviewer.model", "branch-codex-model") },
 			args:     []string{"--provider", "claude-code"},
-			provider: "claude", model: "claude-haiku-5-5", effort: "high",
+			provider: "claude", model: "claude-sonnet-5-6", effort: "high",
 		},
 	}
 	for _, tc := range cases {

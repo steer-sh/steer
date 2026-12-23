@@ -36,6 +36,9 @@ func (c *ClaudeCode) ModelLabel() string {
 	return "claude-code-default"
 }
 
+// ReasoningEffort is the effort the run asks for, "" for the CLI's own.
+func (c *ClaudeCode) ReasoningEffort() string { return c.Effort }
+
 func (c *ClaudeCode) binary() string {
 	if c.Binary != "" {
 		return c.Binary

@@ -275,7 +275,7 @@ exits non-zero when the reviewer does not answer.`,
 // providerSwitch prepares a trial under a --provider that names another provider
 // than the configured one. The configured model names a model of that other
 // provider, so it is refused unless --model replaces it; the configured effort gives
-// way to the new provider's own unless --effort names one.
+// way to what the new provider runs unset, unless --effort names one.
 func providerSwitch(cfg gate.Config, provider, model, effort string) (gate.Config, error) {
 	next, ok := reviewers.FindProvider(provider)
 	current, known := reviewers.FindProvider(cfg.ReviewerProvider)
@@ -909,7 +909,7 @@ func init() {
 	commitGateCmd.PersistentFlags().StringVar(&commitGateModel, "model", "",
 		"Reviewer model; default is the provider's shipped pin")
 	commitGateCmd.PersistentFlags().StringVar(&commitGateEffort, "effort", "",
-		"Reviewer reasoning effort; default is the provider's own")
+		"Reviewer reasoning effort; unset means Steer's default with its default model, else the provider's own")
 	commitGateCmd.PersistentFlags().IntVar(&commitGateRuns, "runs", 0,
 		"Reviewers in the panel; default 3")
 

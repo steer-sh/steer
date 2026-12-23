@@ -110,7 +110,7 @@ func roundsPhrase(n int) string {
 
 // reviewerLabel names the reviewer the row reports. The model is printed as it is
 // configured: the version is what distinguishes one reviewer from the next, and it
-// is the half a shortening rule drops first. A configured effort follows it.
+// is the half a shortening rule drops first. An effort in force follows it.
 func reviewerLabel(model string, runs int, effort string) string {
 	model = strings.TrimSpace(model)
 	if model == "" || runs <= 0 {
@@ -137,6 +137,7 @@ func Collect() Inputs {
 	if cfg, err := gate.Load(); err == nil {
 		// A provider that does not resolve runs no reviewer, so the row names none.
 		resolved, reviewer, resolveErr := settings.Resolve(cfg, nil)
+		in.Effort = resolved.ReviewerEffort
 		if resolveErr == nil {
 			in.Model = resolved.ReviewerModel
 			// A `<provider>-default` model is the CLI's own default and names no model.
@@ -145,7 +146,6 @@ func Collect() Inputs {
 			}
 		}
 		in.Runs = cfg.ReviewerRuns
-		in.Effort = cfg.ReviewerEffort
 		in.Rounds = cfg.MaxFirings
 		in.Trouble, in.TroubleFix = trouble(settings.ReviewerProbe(cfg, resolveErr), armed, cfg.HookTimeout())
 		if info, err := os.Stat(cfg.LogFile()); err == nil && info.Size() > 0 {

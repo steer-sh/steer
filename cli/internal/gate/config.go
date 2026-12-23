@@ -122,11 +122,15 @@ var NonReviewPhases = map[string]bool{
 	"ungated-partial": true, PhaseChainEnd: true, PhaseRuling: true,
 }
 
-// DefaultReviewerModels is the model each provider reviews with when no model is
-// configured. A provider absent here runs its CLI's own default.
-var DefaultReviewerModels = map[string]string{
-	"claude-code": "claude-haiku-5-5",
-	"codex":       "gpt-6-luna",
+// ReviewerDefault is the model a provider reviews with when no model is configured,
+// and that model's effort when no effort is configured either.
+type ReviewerDefault struct{ Model, Effort string }
+
+// ReviewerDefaults holds each provider's ReviewerDefault. A provider absent here runs
+// its CLI's own model and effort.
+var ReviewerDefaults = map[string]ReviewerDefault{
+	"claude-code": {Model: "claude-sonnet-5-6", Effort: "low"},
+	"codex":       {Model: "gpt-6.1-terra", Effort: "low"},
 }
 
 // Defaults returns the shipped configuration.
@@ -134,7 +138,7 @@ func Defaults() Config {
 	return Config{
 		StateDir:         defaultStateDir(),
 		ReviewerProvider: defaultReviewerProvider,
-		ReviewerModel:    DefaultReviewerModels[defaultReviewerProvider],
+		ReviewerModel:    ReviewerDefaults[defaultReviewerProvider].Model,
 		ReviewerRuns:     defaultReviewerRuns,
 		ReviewTimeout:    defaultReviewTimeout,
 
