@@ -197,3 +197,24 @@ func TestRoundsSettingTakesOneToTheLimit(t *testing.T) {
 		t.Errorf("effective = %q, want 7", got)
 	}
 }
+
+// TestFinalSaySettingTakesAuthorOrReviewer: reviewer.final_say stores either value,
+// clears on an empty one, refuses the rest, and is author while unset.
+func TestFinalSaySettingTakesAuthorOrReviewer(t *testing.T) {
+	field, err := settings.Find("reviewer.final_say")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c config.Config
+	if err := field.Set(&c, "panel"); err == nil {
+		t.Error("reviewer.final_say accepted panel")
+	}
+	for _, v := range []string{"reviewer", "author", ""} {
+		if err := field.Set(&c, v); err != nil || c.Reviewer.FinalSay != v {
+			t.Errorf("Set %q: %v, stored %q", v, err, c.Reviewer.FinalSay)
+		}
+	}
+	if got := field.Effective(gate.WithFile(gate.Defaults(), c)); got != "author" {
+		t.Errorf("unset is in force as %q", got)
+	}
+}

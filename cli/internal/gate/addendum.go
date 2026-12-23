@@ -204,16 +204,21 @@ func (a Addendum) AppliedRuleIDs(paths []string) []string {
 // RulesBlock renders the reviewed rules a commit changing paths receives, or "" when
 // it receives none. Rule text is neutralised like the diff.
 func (a Addendum) RulesBlock(paths []string) string {
-	return renderRules(a.RulesFor(paths))
+	return renderRules(a.RulesFor(paths), reviewedRulesPreamble)
 }
 
-func renderRules(rules []ReviewedRule) string {
+// ruleTexts is RulesBlock for a ruling, which judges findings and reports none.
+func (a Addendum) ruleTexts(paths []string) string {
+	return renderRules(a.RulesFor(paths), "The operator gave the author these rules, each as `[id] rule`.\n")
+}
+
+func renderRules(rules []ReviewedRule, preamble string) string {
 	if len(rules) == 0 {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString("\n<" + reviewedRulesTag + ">\n")
-	b.WriteString(reviewedRulesPreamble)
+	b.WriteString(preamble)
 	for _, r := range rules {
 		b.WriteString("- [" + NeutralizeTags(r.Key()) + "] " + NeutralizeTags(r.Text) + "\n")
 	}
@@ -424,7 +429,7 @@ func (a Addendum) Digest() string {
 // configuredRules renders every reviewed rule with its scope and paths, for the digest.
 func configuredRules(rules []ReviewedRule) string {
 	var b strings.Builder
-	b.WriteString(renderRules(rules))
+	b.WriteString(renderRules(rules, reviewedRulesPreamble))
 	for _, r := range rules {
 		b.WriteString(r.Scope + ":" + r.ID + " " + strings.Join(r.Paths, ",") + "\n")
 	}

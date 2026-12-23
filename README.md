@@ -58,7 +58,7 @@ What reviewer model should you choose? As of November 2026, two good options wit
 
 Due to the current state of `agy`, it's not possible to block tool usage with command-line flags, nor is it possible to have ephemeral runs that do not create conversation history. With `agy`, your own `agy` permission rules stored in CLI configuration are the reviewer's only boundary, and each review stays in your `agy` conversation history.
 
-Each review transmits the commit message, the diff, and unchanged files that refer to the changed code to the reviewer. The reviewer can also read other files in the repository with its own tools. Keep this in mind when it comes to storing secrets or anything else private in your repository.
+Each review transmits the commit message, the diff, and unchanged files that refer to the changed code to the reviewer. With `reviewer.final_say` set to `reviewer`, a ruling on an earlier finding also transmits your prompts from the session. The reviewer can also read other files in the repository with its own tools. Keep this in mind when it comes to storing secrets or anything else private in your repository.
 
 If you use more than one CLI (Claude Code, Codex and Pi), run `/steer-setup` in each. It registers the new agent and keeps your reviewer configuration.
 
@@ -67,6 +67,8 @@ If you use more than one CLI (Claude Code, Codex and Pi), run `/steer-setup` in 
 ### Commit as usual
 
 Nothing changes when committing repo changes. Once your agent makes a commit, it will be automatically reviewed and concerns raised on findings. Your CLI agent will check each finding against the code, fix what holds up, and send back a report on what it accepted and what it rejected. Steer will continue reviewing the commits until no accepted - non-nitpick - findings remain, or until 4 reviews in a row have blocked the commit. Change that number with `steer config set reviewer.rounds <1-10>`. 4 is the default because initial testing shows diminishing returns after this amount.
+
+*Who decides.* By default your agent rules on each finding, which fits an author model at least as strong as the reviewer. If the reviewer is the stronger model, for example a local model that writes the code and a frontier model that reviews it, run `steer config set reviewer.final_say reviewer`. The commit then stays blocked until each BLOCKING or SUBSTANTIVE finding is fixed or withdrawn. The agent can refuse a finding once, with evidence, and a reviewer rules on that refusal. The block limit still applies, and Steer names the findings that are open when it is reached. In this mode the reviewer also receives your prompts from the session.
 
 *Graphical Bands*. Using Claude Code Mods, Steer now displays a uniquely-styled band on both terminal and Desktop. The band shows the status of the commit review, as well as a visual notification when a check or guard fix is triggered. Finally, there is a Sleep button to pause the check/guard for 5 min.
 

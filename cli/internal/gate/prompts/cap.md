@@ -1,8 +1,8 @@
 The commit gate chain for this commit has ENDED at its {cap}-firing cap, and this message does not block anything — your commit is proceeding.
 
-Round {cap}'s fixes changed the diff, so they are code no reviewer had read. Rather than leave them unreviewed, {count} reviewers ({reviewer}) read the current diff one final time. Their raw output is below.
+Round {last}'s fixes changed the diff, so they are code no reviewer had read. Rather than leave them unreviewed, {count} reviewers ({reviewer}) read the current diff one final time. Their raw output is below.
 
-Read the reviews the same way you read a fired gate: state each distinct concern's load-bearing premise, test THAT premise against the code, and rule on it. The reviewers saw the whole diff, not just round {cap}'s changes, so concerns you already adjudicated in earlier rounds can reappear — name those as repeats and move on.
+Read the reviews the same way you read a fired gate: state each distinct concern's load-bearing premise, test THAT premise against the code, and rule on it. The reviewers saw the whole diff, not just round {last}'s changes, so concerns you already adjudicated in earlier rounds can reappear — name those as repeats and move on.
 
 --- REVIEWS ---
 {review}

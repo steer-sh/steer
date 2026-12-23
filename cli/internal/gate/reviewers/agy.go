@@ -222,7 +222,8 @@ func agyAgentFile(cwd string) string {
 // agyFormatReminder states the reply format the commit and the branch prompt share. It
 // is in the agent file because a prompt agy cuts loses its end, where the format is.
 const agyFormatReminder = `
-Your reply is read by a program. Reply with findings alone, each in exactly this form, the first line at column 0:
+Your reply is read by a program. When the message asks for DECISION lines, reply as it says and ignore the form
+below. Otherwise reply with findings alone, each in exactly this form, the first line at column 0:
 
 [1] SEVERITY: BLOCKING, SUBSTANTIVE or NITPICK
     FILE: path/to/file

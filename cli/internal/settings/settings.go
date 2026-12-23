@@ -337,6 +337,33 @@ var ReviewerFields = []Field{
 		Effective: func(c gate.Config) string { return strconv.Itoa(c.MaxFirings) },
 	},
 	{
+		Name: "reviewer.final_say", Env: "COMMIT_GATE_FINAL_SAY",
+		Label: "Who decides on a disagreement",
+		Help: "Who decides when your coding agent and the reviewer disagree about a " +
+			"finding. Choose author when the agent is the stronger model. Choose reviewer " +
+			"when the reviewer is: the agent must then fix each finding, or refuse it once " +
+			"with evidence for the reviewer to rule on. The reviewer then also receives " +
+			"your prompts from the session.",
+		Kind:         KindChoice,
+		DefaultLabel: "author",
+		Usage:        "author or reviewer",
+		Choices: func() []Choice {
+			return []Choice{
+				{Value: gate.FinalSayAuthor, Label: "Author: your coding agent rules on each finding"},
+				{Value: gate.FinalSayReviewer, Label: "Reviewer: a finding is fixed or withdrawn"},
+			}
+		},
+		Get: func(c config.Config) string { return c.Reviewer.FinalSay },
+		Set: func(c *config.Config, v string) error {
+			if v != "" && !gate.ValidFinalSay(v) {
+				return fmt.Errorf("reviewer.final_say takes author or reviewer, got %q", v)
+			}
+			c.Reviewer.FinalSay = v
+			return nil
+		},
+		Effective: func(c gate.Config) string { return c.FinalSay },
+	},
+	{
 		Name: "reviewer.timeout", Env: "COMMIT_GATE_TIMEOUT", Numeric: true,
 		Label: "Timeout per run",
 		Help: "How long one reviewer may take. Your coding agent keeps its own, " +

@@ -19,7 +19,7 @@ var promptDigests = map[string]struct {
 }{
 	"review":     {reviewPrompt, "22c02ff71dd349d0622fe4d359182944057912d5ec051b72fa114aff24f2a1ff"},
 	"deny":       {denyTemplate, "296c1ce098a8e5f2e838bcd384ba714f6c3bba04d8bfcc74cff73450eaf5ae90"},
-	"cap":        {capTemplate, "85949b7e29177570f1ce8e2ab0a73ad6289875e191fa4f5135e9a622f7e1fda6"},
+	"cap":        {capTemplate, "90607693ab181ab69f9450fb3728ec940b8c34dfe846dcddd5aed93b1dcb685f"},
 	"nitpick":    {nitpickTemplate, "56047a3169d3fc337bbf9558bb18ff1cbaae8c3c6232573dc3452a13c336f602"},
 	"round-note": {roundNote, "f40acabd50e95481f309c08ccacf4cac025835d79e8e265601170f7c4a4d34c3"},
 	"rerun-note": {rerunNoteText, "27d14c6916336301abd551b90d82d5fc799e027ae7d95b0520ef501c0efa9f1b"},
