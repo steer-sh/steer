@@ -35,8 +35,8 @@ Format each finding EXACTLY as below. Every finding opens with its own line at c
 
 SEVERITY rates the failure you named by who meets it and what it costs:
 - BLOCKING: use the change must support breaks or returns wrong results; data is lost or corrupted; an unchanged caller breaks; or input an untrusted party controls causes harm.
-- SUBSTANTIVE: an input or state that ordinary use of this code produces gives wrong or degraded behaviour; or a claim that later changes will rely on is false.
-- NITPICK: the failure needs an input or state you constructed, on a path whose input its author controls, and nothing in the diff or its context shows ordinary use produces it; or the code stops safely with no harm done; or a comment, message or docstring is imprecise while the behaviour it describes is right.
+- SUBSTANTIVE: an input or state that ordinary use of this code produces gives wrong or degraded behaviour; or a claim that later changes will rely on is false, unless a code comment or docstring makes it; or a code comment or docstring makes a false safety or security claim.
+- NITPICK: the failure needs an input or state you constructed, on a path whose input its author controls, and nothing in the diff or its context shows ordinary use produces it; or the code stops safely with no harm done; or the commit message is imprecise while the behaviour it describes is right; or a code comment or docstring is wrong, stale or incomplete in any way other than a false safety or security claim.
 
 A finding that fits more than one level takes the highest. NITPICK is a legitimate level: when a finding fits no higher one, rate it NITPICK; do not raise its level to make it count.
 

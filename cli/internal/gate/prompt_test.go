@@ -17,7 +17,7 @@ var promptDigests = map[string]struct {
 	text string
 	want string
 }{
-	"review":     {reviewPrompt, "22c02ff71dd349d0622fe4d359182944057912d5ec051b72fa114aff24f2a1ff"},
+	"review":     {reviewPrompt, "ac303c690fb2bd7c07133c258018a6d5ce53efe19e14faf62495a0e06c98afa4"},
 	"deny":       {denyTemplate, "296c1ce098a8e5f2e838bcd384ba714f6c3bba04d8bfcc74cff73450eaf5ae90"},
 	"cap":        {capTemplate, "90607693ab181ab69f9450fb3728ec940b8c34dfe846dcddd5aed93b1dcb685f"},
 	"nitpick":    {nitpickTemplate, "56047a3169d3fc337bbf9558bb18ff1cbaae8c3c6232573dc3452a13c336f602"},
@@ -26,7 +26,7 @@ var promptDigests = map[string]struct {
 	// The author-side policy the deny, cap and nitpick templates and a branch review share.
 	"adjudication": {adjudicationPolicy, "f3cd54c55b510bdc33054c708c1c49f966f4f2c85be7fdc1901f2e74936e4bec"},
 	// The branch review's instrument prompt half, as review.md is the commit review's.
-	"branch-review": {branchPrompt, "0ab9b80dd35857afffd8d228b5ac1be0702649f98988a862c945c04fae71033d"},
+	"branch-review": {branchPrompt, "3e8e90af6d2a21b80df338024eafd95ff131dbdfd04aabd021ba0d37cdc0f784"},
 }
 
 func TestPromptDigestsArePinned(t *testing.T) {
@@ -40,7 +40,7 @@ func TestPromptDigestsArePinned(t *testing.T) {
 
 func TestInstrumentID(t *testing.T) {
 	c := Defaults()
-	if got, want := c.InstrumentID(), "claude-sonnet-5-6/3/22c02ff7/go-findings-v6-shell"; got != want {
+	if got, want := c.InstrumentID(), "claude-sonnet-5-6/3/ac303c69/go-findings-v6-shell"; got != want {
 		t.Errorf("InstrumentID() = %q, want %q", got, want)
 	}
 }
