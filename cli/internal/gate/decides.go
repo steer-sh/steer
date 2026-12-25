@@ -694,7 +694,7 @@ func (e *Engine) reviewUnderReviewer(ctx context.Context, req Request, chain *Ch
 	var d Decision
 	terminal := 0
 	if atCap {
-		d, terminal = e.terminalReview(ctx, req, chain, p, "", next)
+		d, terminal = e.terminalReview(ctx, req, chain, p, "", next, !state.Unread && after.Raw == state.Diff)
 		r := earlier.wait()
 		if len(r.open) > 0 {
 			d.Reason += openNote(r.open)
@@ -851,7 +851,7 @@ func buildHold(r rulings, chainID, rerun string, block, limit int) string {
 
 // buildDenyReviewer renders the deny of a reviewed round under FinalSayReviewer.
 func buildDenyReviewer(count int, review string, r rulings, required []ChainFinding, firing, block, limit int,
-	rerun, subject, chainID, reviewer string) string {
+	rerun, subject, chainID, reviewer string, finalReview bool) string {
 	round := ""
 	if firing != 1 {
 		round = fmt.Sprintf("This is review round %d, and block %d of at most %d. The reviewers below read "+
@@ -867,6 +867,9 @@ func buildDenyReviewer(count int, review string, r rulings, required []ChainFind
 	if count == 0 {
 		review = "No reviewer answered, so this diff is UNREVIEWED. The findings of earlier rounds block it."
 		retry = "The next retry is reviewed, changed or not."
+		if block >= limit && !finalReview {
+			retry = "The next retry lands with no review."
+		}
 	} else if review == "" {
 		review = "NO FINDINGS"
 	}

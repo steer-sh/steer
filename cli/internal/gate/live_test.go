@@ -217,7 +217,7 @@ func TestACleanRoundEndsItsLiveFileWithoutFindings(t *testing.T) {
 
 func TestTheFinalReviewIsMarkedInItsLiveFile(t *testing.T) {
 	h := newHarness(t, findingReply(oneFinding))
-	h.cfg.MaxFirings = 1
+	h.cfg.MaxFirings, h.cfg.FinalReview = 1, true
 	h.handle()
 	writeFileAt(t, h.repo, "a.py", lines(121)+"fix\n")
 	gitCmd(t, h.repo, "add", "-A")

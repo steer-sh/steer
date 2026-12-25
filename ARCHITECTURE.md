@@ -1070,15 +1070,24 @@ file, `prompts/adjudication.md` (`gate.AdjudicationPolicy`), which the three tem
 fill in, nitpick and cap indented inside their numbered item; a branch review hands
 the agent the same text. The round ends the
 sequence: it does not count toward `MaxFirings`, and the next commit starts a new one.
-`MaxFirings` is the `reviewer.rounds` setting, 1 to `gate.MaxFiringsLimit`; no setting
-turns off the final review after it. The engine reads the limit on each commit, so every
-review row records the value in force for its own round as `max_firings`; a row without
-the field predates it.
+`MaxFirings` is the `reviewer.rounds` setting, 1 to `gate.MaxFiringsLimit`. The engine
+reads the limit on each commit, so every review row records the value in force for its
+own round as `max_firings`; a row without the field predates it.
 Without the stale-index notice it writes a cleared record ending `nitpick`. The review
 prompt does not say which levels block. Readers treat a `nitpick` row like a `cap` row
 with findings: it owes its own terminal ledger section, anchored at its own timestamp;
 at firing 1 it opens a chain (`chainIDs`, `mine.chainOpeningPhases`); and it is that
 chain's `Terminal`.
+
+The commit after the last blocking round is never blocked. `reviewer.final_review`
+(`Config.FinalReview`, off by default) decides whether a panel reads it. On, the panel
+runs and writes a `cap` row. Off, no panel runs: the engine writes a `skip-cap` row,
+which is in `NonReviewPhases`, tells the agent and the operator that the diff was not
+reviewed, and writes a cleared record ending `cap-unreviewed`. Where only the commit
+message changed, the receipt says the reviewers already read the diff, and the record
+ends `cap`. Under `final_say` `reviewer`, the rulings on earlier findings run either way,
+so the receipt names the findings still open. The release row of a sequence with no
+final review has no terminal round.
 
 `reviewer.final_say` (`Config.FinalSay`) names who decides when the author and the
 reviewer disagree. Under `author`, the default, an unchanged retry ends the sequence.

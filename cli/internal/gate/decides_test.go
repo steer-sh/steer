@@ -282,7 +282,7 @@ func TestAPanelThatNeverAnswersLeavesTheDiffUnread(t *testing.T) {
 // and do not count as rounds.
 func TestTheFinalReviewNamesTheLastReviewedRound(t *testing.T) {
 	h, r := decidesHarness(t)
-	h.cfg.MaxFirings = 2
+	h.cfg.MaxFirings, h.cfg.FinalReview = 2, true
 	h.handleWith(r)
 	h.handleWith(r)
 	editAndStage(t, h, "second")
@@ -291,6 +291,49 @@ func TestTheFinalReviewNamesTheLastReviewedRound(t *testing.T) {
 	if d.Kind != ContextOnly || !strings.Contains(d.Reason, "Round 1's fixes changed the diff") ||
 		!strings.Contains(d.SystemMessage, "1 finding(s) still open") {
 		t.Fatalf("%v %s\n%s", d.Kind, d.SystemMessage, d.Reason)
+	}
+}
+
+// With the final review off, the rulings on the earlier findings still run at the
+// limit, so the open ones are named, but no panel reviews the diff. Only a changed diff
+// is called unreviewed; a new message on the reviewed diff is not.
+func TestTheLimitWithNoFinalReviewStillRulesAndNamesOpenFindings(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		retry      func(h *harness)
+		unreviewed bool
+	}{
+		{"changed diff", func(h *harness) { editAndStage(t, h, "second") }, true},
+		{"new message alone", func(h *harness) { h.message = "another subject" }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, r := decidesHarness(t)
+			h.cfg.MaxFirings = 1
+			h.handleWith(r)
+			tc.retry(h)
+			r.fixed = "R1-1: DECISION: fixed\nR1-2: DECISION: stands"
+			d := h.handleWith(r)
+			if d.Kind != ContextOnly || len(r.reviews) != 1 || len(r.repairs) != 1 {
+				t.Fatalf("%v with %d panel and %d fixed calls, want one of each and no block", d.Kind, len(r.reviews), len(r.repairs))
+			}
+			if !strings.Contains(d.SystemMessage, "1 finding(s) still open") {
+				t.Errorf("the open finding is not named: %q", d.SystemMessage)
+			}
+			if got := strings.Contains(d.SystemMessage, "NOT reviewed"); got != tc.unreviewed {
+				t.Errorf("says NOT reviewed = %v, want %v: %q", got, tc.unreviewed, d.SystemMessage)
+			}
+		})
+	}
+}
+
+// A held round no reviewer answered promises a review of the next retry only where one
+// will run.
+func TestAnUnreadRoundAtTheLimitPromisesNoReviewWithoutOne(t *testing.T) {
+	for final, want := range map[bool]string{true: "The next retry is reviewed", false: "The next retry lands with no review."} {
+		deny := buildDenyReviewer(0, "", rulings{}, nil, 1, 2, 2, "", "s", "id", "a reviewer", final)
+		if !strings.Contains(deny, want) {
+			t.Errorf("final_review %v: the deny lacks %q", final, want)
+		}
 	}
 }
 

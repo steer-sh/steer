@@ -240,32 +240,56 @@ func TestConcurrentReviewsEachLandARow(t *testing.T) {
 }
 
 // TestFiringCapStopsBlocking keeps a finding standing over a changing diff. After the
-// cap, the next firing reviews the fixes without refusing the commit.
+// cap, the next commit lands: unreviewed by default, and with reviewer.final_review on
+// after a review of the fixes that cannot refuse it.
 //
 // pins existing behaviour
 func TestFiringCapStopsBlocking(t *testing.T) {
 	t.Parallel()
-	s, g := newNativeGate(t, "claude-code", ".claude/settings.json", "commit-gate review")
-	s.Script("finding")
-	s.StageCode("mod.py")
-	cmd := "git -C " + s.Repo + " commit -m 'add mod'"
-	for round := 1; round <= 4; round++ {
-		reply := g.Hook(cmd, s.Repo)
-		if !reply.Denied() {
-			t.Fatalf("round %d: want a deny before the cap, got:\n%s", round, reply.Raw)
-		}
-		s.Write("mod.py", s.Git("show", ":mod.py")+fmt.Sprintf("FIX_%d = %d\n", round, round))
-		s.Git("add", "mod.py")
-	}
-	reply := g.Hook(cmd, s.Repo)
-	if reply.Denied() {
-		t.Fatalf("the gate refused past its cap:\n%s", reply.Raw)
-	}
-	if !strings.Contains(reply.Text(), "reached its limit of 4 blocking rounds") {
-		t.Errorf("the capped reply does not name the cap:\n%s", reply.Raw)
-	}
-	if !strings.Contains(reply.Context, "CLAIM: stub finding 1.") {
-		t.Errorf("the final review's findings do not reach the agent:\n%s", reply.Raw)
+	for _, final := range []string{"off", "on"} {
+		t.Run("final review "+final, func(t *testing.T) {
+			t.Parallel()
+			s, g := newNativeGate(t, "claude-code", ".claude/settings.json", "commit-gate review")
+			if final == "on" {
+				s.MustSteer("config", "set", "reviewer.final_review", "on")
+			}
+			s.Script("finding")
+			s.StageCode("mod.py")
+			cmd := "git -C " + s.Repo + " commit -m 'add mod'"
+			for round := 1; round <= 4; round++ {
+				reply := g.Hook(cmd, s.Repo)
+				if !reply.Denied() {
+					t.Fatalf("round %d: want a deny before the cap, got:\n%s", round, reply.Raw)
+				}
+				s.Write("mod.py", s.Git("show", ":mod.py")+fmt.Sprintf("FIX_%d = %d\n", round, round))
+				s.Git("add", "mod.py")
+			}
+			before := len(s.Calls())
+			reply := g.Hook(cmd, s.Repo)
+			if reply.Denied() {
+				t.Fatalf("the gate refused past its cap:\n%s", reply.Raw)
+			}
+			if !strings.Contains(reply.Text(), "reached its limit of 4 blocking rounds") {
+				t.Errorf("the capped reply does not name the cap:\n%s", reply.Raw)
+			}
+			rows := s.LedgerRows()
+			last := rows[len(rows)-2]["phase"]
+			calls := len(s.Calls()) - before
+			if final == "on" {
+				if calls != 3 || last != "cap" || !strings.Contains(reply.Context, "CLAIM: stub finding 1.") {
+					t.Errorf("%d calls, phase %v; the final review's findings must reach the agent:\n%s", calls, last, reply.Raw)
+				}
+				return
+			}
+			if calls != 0 || last != "skip-cap" || strings.Contains(reply.Text(), "stub finding") {
+				t.Errorf("%d reviewer calls, phase %v, want none and skip-cap:\n%s", calls, last, reply.Raw)
+			}
+			for _, text := range []string{reply.Context, reply.System} {
+				if !strings.Contains(text, "This diff was NOT reviewed") {
+					t.Errorf("the reply does not say the diff is unreviewed:\n%s", reply.Raw)
+				}
+			}
+		})
 	}
 }
 

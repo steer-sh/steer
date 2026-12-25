@@ -339,8 +339,12 @@ func (e *Engine) handleFirst(ctx context.Context, req Request, chain *Chain) Dec
 			"firing": 1, "diff_sha": record.DiffSHA, "chars": len(p.raw),
 			"session_id": req.SessionID, "cleared_ts": record.TS,
 			"cleared_channel": record.Channel, "cleared_ending": record.Ending})
+		lead := "NOT reviewed again"
+		if record.Ending == ClearedCapUnreviewed {
+			lead = "NOT reviewed"
+		}
 		return proceed(ContextOnly, req, p.raw, 1,
-			"NOT reviewed again — "+clearedEnding(record.Ending)+", and git "+
+			lead+" — "+clearedEnding(record.Ending)+", and git "+
 				"refused that commit for its own reasons. The gate does not block it.",
 			logErr)
 	}
@@ -359,6 +363,9 @@ func clearedEnding(ending string) string {
 			"blocked it and it came back unchanged"
 	case ClearedCap:
 		return "the review sequence already ended on this exact diff at its block limit"
+	case ClearedCapUnreviewed:
+		return "the review sequence already ended on this exact diff at its block limit, " +
+			"and it was not reviewed"
 	case ClearedWithdrawn:
 		return "the review sequence already ended on this exact diff, after the reviewer " +
 			"withdrew the findings the agent refused"
@@ -458,7 +465,7 @@ func (e *Engine) handleRetry(ctx context.Context, req Request, chain *Chain, sta
 	if firing+state.Holds >= e.cfg.MaxFirings {
 		e.clearLive(req)
 		// The cap stops the BLOCKING chain, not the reading of the last round's fixes.
-		d, terminal := e.terminalReview(ctx, req, chain, p, status, next)
+		d, terminal := e.terminalReview(ctx, req, chain, p, status, next, false)
 		return e.release(withLedgerError(d, logErr), req, firing, terminal)
 	}
 	if status != "" {
@@ -688,10 +695,10 @@ func (e *Engine) reviewCommit(ctx context.Context, req Request, chain *Chain, p 
 		note += fmt.Sprintf(" The other %d did not answer (%s).",
 			e.cfg.ReviewerRuns-result.Answered, ReviewerTrouble(result.Runs))
 	}
-	reason := BuildDeny(result.Answered, review, firing, e.cfg.MaxFirings, req.RerunNote, CommitSubject(req.Message), req.chainID, e.cfg.ReviewerLabel())
+	reason := BuildDeny(result.Answered, review, firing, e.cfg.MaxFirings, req.RerunNote, CommitSubject(req.Message), req.chainID, e.cfg.ReviewerLabel(), e.cfg.FinalReview)
 	if len(state.Findings) > 0 {
 		reason = buildDenyReviewer(result.Answered, review, earlier, required, firing, block, e.cfg.MaxFirings,
-			req.RerunNote, CommitSubject(req.Message), req.chainID, e.cfg.ReviewerLabel())
+			req.RerunNote, CommitSubject(req.Message), req.chainID, e.cfg.ReviewerLabel(), e.cfg.FinalReview)
 	}
 	return Decision{
 		Kind: Deny,
@@ -746,11 +753,43 @@ func BlockingRounds(n int) string {
 	return fmt.Sprintf("%d blocking rounds", n)
 }
 
-// terminalReview reviews the capped chain's last fixes without ruling on this commit.
+// skipFinalReview lets the capped chain's commit through with no panel. read says the
+// reviewers already read this diff, so that only the commit message is new.
+func (e *Engine) skipFinalReview(req Request, chain *Chain, p prepared, status string, firing int, read bool) Decision {
+	err := e.log(req, Row{"ts": time.Now().Unix(), "phase": "skip-cap", "firing": firing,
+		"max_firings": e.cfg.MaxFirings, "files": len(p.paths),
+		"changed_paths": SlashPaths(p.paths), "session_id": req.SessionID})
+	ending := ClearedCapUnreviewed
+	found := "This diff was NOT reviewed: no final review runs while reviewer.final_review is off."
+	if read {
+		ending = ClearedCap
+		found = "No final review ran (reviewer.final_review is off): the diff is the one the " +
+			"reviewers already read, and only the commit message changed."
+	}
+	// No cleared record for a diff the gate could not prepare, or under the stale-index notice.
+	if status == "" && p.notice == "" {
+		if cerr := chain.RememberCleared(p.raw, req.Channel, ending); cerr != nil && err == nil {
+			err = cerr
+		}
+	}
+	d := proceed(ContextOnly, req, p.raw, firing, fmt.Sprintf("the review sequence reached its limit of %s. "+
+		"%s The gate does not block it.%s", BlockingRounds(e.cfg.MaxFirings), found, separated(p.notice)), err)
+	if !read {
+		d.Reason += "\n\nSay in your ledger that the last diff was not reviewed."
+	}
+	return d
+}
+
+// terminalReview reviews the capped chain's last fixes without ruling on this commit,
+// or skips that review where reviewer.final_review is off.
 // The commit keeps its normal permission path while the findings reach the agent as
 // context and the operator gets the count. terminal is the round the agent's ledger
-// must answer as terminal: firing when the findings reached the agent, else 0.
-func (e *Engine) terminalReview(ctx context.Context, req Request, chain *Chain, p prepared, status string, firing int) (d Decision, terminal int) {
+// must answer as terminal: firing when the findings reached the agent, else 0. read is
+// skipFinalReview's.
+func (e *Engine) terminalReview(ctx context.Context, req Request, chain *Chain, p prepared, status string, firing int, read bool) (d Decision, terminal int) {
+	if !e.cfg.FinalReview {
+		return e.skipFinalReview(req, chain, p, status, firing, read), 0
+	}
 	capped := fmt.Sprintf("the review sequence reached its limit of %s", BlockingRounds(e.cfg.MaxFirings))
 	if status != "" {
 		return proceed(ContextOnly, req, p.raw, firing, fmt.Sprintf(

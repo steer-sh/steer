@@ -22,7 +22,7 @@ func tempConfigHome(t *testing.T) {
 	for _, key := range []string{
 		"COMMIT_GATE_STATE_DIR", "COMMIT_GATE_RUNS",
 		"COMMIT_GATE_TIMEOUT", "COMMIT_GATE_MAX_FIRINGS", "COMMIT_GATE_MODEL",
-		"COMMIT_GATE_EFFORT",
+		"COMMIT_GATE_EFFORT", "COMMIT_GATE_FINAL_REVIEW",
 	} {
 		t.Setenv(key, "")
 	}
@@ -142,5 +142,31 @@ func TestLoadReadsTheBlockLimit(t *testing.T) {
 	t.Setenv("COMMIT_GATE_MAX_FIRINGS", "99")
 	if got := load(); got != MaxFiringsLimit {
 		t.Errorf("environment MaxFirings above the limit = %d, want %d", got, MaxFiringsLimit)
+	}
+}
+
+// TestLoadReadsTheFinalReviewSetting: reviewer.final_review is off when unset, the file
+// turns it on, and the environment outranks the file with on or off alone.
+func TestLoadReadsTheFinalReviewSetting(t *testing.T) {
+	tempConfigHome(t)
+	load := func() bool {
+		t.Helper()
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		return cfg.FinalReview
+	}
+	if load() {
+		t.Error("unset reads as on")
+	}
+	if err := steerconfig.Save(steerconfig.Config{Reviewer: steerconfig.Reviewer{FinalReview: "on"}}); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	for env, want := range map[string]bool{"": true, "off": false, "no": true} {
+		t.Setenv("COMMIT_GATE_FINAL_REVIEW", env)
+		if got := load(); got != want {
+			t.Errorf("file on, environment %q: %v, want %v", env, got, want)
+		}
 	}
 }

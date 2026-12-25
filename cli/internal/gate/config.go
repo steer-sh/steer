@@ -50,6 +50,8 @@ type Config struct {
 	MaxFirings int
 	// FinalSay is FinalSayAuthor or FinalSayReviewer.
 	FinalSay string
+	// FinalReview runs a panel that cannot block on the commit after the block limit.
+	FinalReview bool
 
 	MaxDiffChars        int
 	MaxContextFiles     int
@@ -118,7 +120,7 @@ const PhaseNitpick = "nitpick"
 // Phases where no reviewer ran. They open no chain and close none, so a reader of
 // the log must not treat one as a boundary.
 var NonReviewPhases = map[string]bool{
-	"skip-prose": true, "skip-binary": true, "skip-empty": true, "skip-cleared": true, "ungated": true,
+	"skip-prose": true, "skip-binary": true, "skip-empty": true, "skip-cleared": true, "skip-cap": true, "ungated": true,
 	"ungated-partial": true, PhaseChainEnd: true, PhaseRuling: true,
 }
 
@@ -196,6 +198,7 @@ func WithFile(c Config, file steerconfig.Config) Config {
 	if ValidFinalSay(file.Reviewer.FinalSay) {
 		c.FinalSay = file.Reviewer.FinalSay
 	}
+	c.FinalReview = onOff(file.Reviewer.FinalReview, c.FinalReview)
 	if v := strings.TrimSpace(file.Reviewer.API.BaseURL); v != "" {
 		c.ReviewerAPIBaseURL = v
 	}
@@ -228,11 +231,23 @@ func WithEnv(c Config) Config {
 	if v := strings.TrimSpace(os.Getenv("COMMIT_GATE_FINAL_SAY")); ValidFinalSay(v) {
 		c.FinalSay = v
 	}
+	c.FinalReview = onOff(strings.TrimSpace(os.Getenv("COMMIT_GATE_FINAL_REVIEW")), c.FinalReview)
 	if v := os.Getenv("COMMIT_GATE_MODEL"); v != "" {
 		c.ReviewerModel = v
 		c.ReviewerModelOverride = v
 	}
 	return c
+}
+
+// onOff reads an on|off value, keeping current for any other.
+func onOff(v string, current bool) bool {
+	switch v {
+	case "on":
+		return true
+	case "off":
+		return false
+	}
+	return current
 }
 
 func envInt(key string) int {

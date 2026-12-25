@@ -198,23 +198,29 @@ func TestRoundsSettingTakesOneToTheLimit(t *testing.T) {
 	}
 }
 
-// TestFinalSaySettingTakesAuthorOrReviewer: reviewer.final_say stores either value,
-// clears on an empty one, refuses the rest, and is author while unset.
+// TestFinalSaySettingTakesAuthorOrReviewer: reviewer.final_say and reviewer.final_review
+// each store either of their two values, clear on an empty one, refuse the rest, and are
+// in force as their default while unset.
 func TestFinalSaySettingTakesAuthorOrReviewer(t *testing.T) {
-	field, err := settings.Find("reviewer.final_say")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var c config.Config
-	if err := field.Set(&c, "panel"); err == nil {
-		t.Error("reviewer.final_say accepted panel")
-	}
-	for _, v := range []string{"reviewer", "author", ""} {
-		if err := field.Set(&c, v); err != nil || c.Reviewer.FinalSay != v {
-			t.Errorf("Set %q: %v, stored %q", v, err, c.Reviewer.FinalSay)
+	for _, tc := range []struct{ name, other, unset, refused string }{
+		{"reviewer.final_say", "reviewer", "author", "panel"},
+		{"reviewer.final_review", "on", "off", "yes"},
+	} {
+		field, err := settings.Find(tc.name)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	if got := field.Effective(gate.WithFile(gate.Defaults(), c)); got != "author" {
-		t.Errorf("unset is in force as %q", got)
+		var c config.Config
+		if err := field.Set(&c, tc.refused); err == nil {
+			t.Errorf("%s accepted %s", tc.name, tc.refused)
+		}
+		for _, v := range []string{tc.other, tc.unset, ""} {
+			if err := field.Set(&c, v); err != nil || field.Get(c) != v {
+				t.Errorf("%s: Set %q: %v, stored %q", tc.name, v, err, field.Get(c))
+			}
+		}
+		if got := field.Effective(gate.WithFile(gate.Defaults(), c)); got != tc.unset {
+			t.Errorf("%s: unset is in force as %q", tc.name, got)
+		}
 	}
 }

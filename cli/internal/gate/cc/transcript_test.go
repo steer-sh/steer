@@ -256,7 +256,7 @@ func TestLedgerRound(t *testing.T) {
 // chain: its header names no round, and each round appears as its own section, which
 // the section parser must read back.
 func TestTemplateHeadersCarryNoRound(t *testing.T) {
-	deny := gate.BuildDeny(3, "r", 2, 4, "", "s", "", "a reviewer")
+	deny := gate.BuildDeny(3, "r", 2, 4, "", "s", "", "a reviewer", false)
 	if _, ok := gate.LedgerRound(deny); ok {
 		t.Error("the chain ledger's header names no round")
 	}

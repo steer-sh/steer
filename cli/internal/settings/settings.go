@@ -319,8 +319,9 @@ var ReviewerFields = []Field{
 		Name: "reviewer.rounds", Env: "COMMIT_GATE_MAX_FIRINGS", Numeric: true,
 		Label: "Blocking rounds",
 		Help: "How many reviews in a row may block one commit. After the last " +
-			"one, a final review of the fixes reports without blocking. A lower " +
-			"number commits sooner and leaves more findings to that report.",
+			"one the commit lands, and the fixes are reviewed again only where " +
+			"reviewer.final_review is on. A lower number commits sooner and leaves " +
+			"more fixes unchecked.",
 		Kind:  KindNumber,
 		Unit:  "round",
 		Usage: fmt.Sprintf("Reviews that may block one commit, 1 to %d", gate.MaxFiringsLimit),
@@ -335,6 +336,27 @@ var ReviewerFields = []Field{
 			return nil
 		},
 		Effective: func(c gate.Config) string { return strconv.Itoa(c.MaxFirings) },
+	},
+	{
+		Name: "reviewer.final_review", Env: "COMMIT_GATE_FINAL_REVIEW",
+		Label: "Final review after the limit",
+		Help: "Whether the fixes made after the last blocking round get one more " +
+			"review, which reports without blocking. It is the most thorough choice " +
+			"and costs one more review; its findings can lead to follow-up commits.",
+		Kind:         KindChoice,
+		DefaultLabel: "off",
+		Choices:      onOffChoices,
+		Usage:        "Review once more after the last blocking round (on|off); unset means off",
+		Get:          func(c config.Config) string { return c.Reviewer.FinalReview },
+		Set: func(c *config.Config, v string) error {
+			return setOnOff(&c.Reviewer.FinalReview, "reviewer.final_review", v)
+		},
+		Effective: func(c gate.Config) string {
+			if c.FinalReview {
+				return "on"
+			}
+			return "off"
+		},
 	},
 	{
 		Name: "reviewer.final_say", Env: "COMMIT_GATE_FINAL_SAY",
