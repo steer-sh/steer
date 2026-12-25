@@ -215,3 +215,20 @@ func TestHarnessHookRunsFromAShellSpecialHome(t *testing.T) {
 		})
 	}
 }
+
+// TestCodexReviewsALatin1Change checks that a change to a file that is not UTF-8 is
+// reviewed: the codex stub refuses a prompt that is not valid UTF-8, as Codex does.
+//
+// pins existing behaviour
+func TestCodexReviewsALatin1Change(t *testing.T) {
+	t.Parallel()
+	s, g := reviewSandbox(t)
+	s.Reviewer("codex", "model-codex", "high", 3, 20)
+	s.Script("clean")
+	s.Write("mod.py", "# caf\xe9\nx = 1\n")
+	s.Git("add", "mod.py")
+	g.Hook("git commit -m 'add mod'", s.Repo)
+	if rows := s.LedgerRows(); len(rows) != 1 || rows[0]["phase"] != "clean" {
+		t.Errorf("ledger rows = %v, want one clean row", rows)
+	}
+}

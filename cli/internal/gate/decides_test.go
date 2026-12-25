@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
 )
 
 const twoFindings = "[1] SEVERITY: BLOCKING\n    FILE: a.py\n    CLAIM: alpha is wrong.\n    FAILS WHEN: y.\n\n" +
@@ -515,4 +516,17 @@ func TestADecisionLineMayGoOnAfterStands(t *testing.T) {
 		t.Errorf("several findings: %v", got)
 	}
 
+}
+
+// TestARulingPromptIsValidUTF8: a ruling on a diff that is not UTF-8 reaches the reviewer
+// as valid text.
+func TestARulingPromptIsValidUTF8(t *testing.T) {
+	h, r := decidesHarness(t)
+	editAndStage(t, h, "x = 1 # \xe9")
+	h.handleWith(r)
+	refuse(t, h, "the premise is false", "R1-1", "R1-2")
+	h.handleWith(r)
+	if len(r.disputes) != 1 || !utf8.ValidString(r.disputes[0]) {
+		t.Errorf("want one ruling prompt of valid UTF-8, got %q", r.disputes)
+	}
 }

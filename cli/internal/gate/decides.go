@@ -516,7 +516,7 @@ func (e *Engine) fitRuling(req Request, p prepared, tmpl string, fields map[stri
 		for key, value := range fields {
 			all[key] = value
 		}
-		return fill(tmpl, all)
+		return fillPrompt(tmpl, all)
 	}
 	prompt := build(p.diff)
 	if e.promptLimit <= 0 {

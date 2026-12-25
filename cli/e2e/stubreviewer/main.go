@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/steer-sh/steer-cli/e2e/stubreviewer/stubcall"
 )
@@ -38,6 +39,10 @@ func main() {
 	if err := parseArgv(&call); err != nil {
 		fmt.Fprintf(os.Stderr, "stub %s: %v\n", provider, err)
 		os.Exit(64)
+	}
+	if provider == "codex" && !utf8.Valid(stdin) {
+		fmt.Fprintln(os.Stderr, "Failed to read prompt from stdin: input is not valid UTF-8")
+		os.Exit(1)
 	}
 	call.Cwd, _ = os.Getwd()
 	call.Index = claim()

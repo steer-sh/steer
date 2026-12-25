@@ -569,8 +569,8 @@ func BuildContext(cfg Config, cwd string, terms map[string]bool, changed []strin
 			continue
 		}
 		// Whole unchanged files are the largest untrusted block in the prompt, and the
-		// one closing tag that matters is this section's own. A reviewer CLI may refuse
-		// a prompt that is not valid UTF-8.
+		// one closing tag that matters is this section's own. Invalid bytes go first,
+		// because truncateRunes cuts back to the first one it finds.
 		text := NeutralizeTags(strings.ToValidUTF8(string(raw), "\uFFFD"))
 		if len(text) > cfg.MaxContextFileChars {
 			text = truncateRunes(text, cfg.MaxContextFileChars) +
