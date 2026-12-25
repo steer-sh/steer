@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -62,6 +63,8 @@ type harness struct {
 	spec DiffSpec
 	// turnKey and turnID are the turn identity the adapter would pass.
 	turnKey, turnID string
+	// message is the commit message; empty means "subject".
+	message string
 	// commitDir is the directory a held review's commit runs in; empty means repo.
 	commitDir string
 }
@@ -91,7 +94,7 @@ func (h *harness) handleWith(reviewer Reviewer) Decision {
 		Channel:   ChannelPreToolUse,
 		SessionID: "session-1",
 		Spec:      h.spec,
-		Message:   "subject",
+		Message:   cmp.Or(h.message, "subject"),
 		TurnKey:   h.turnKey,
 		TurnID:    h.turnID,
 	})
@@ -331,7 +334,7 @@ func TestChangedRetryRefires(t *testing.T) {
 // The cap stops the BLOCKING chain, not the reading of the last round's fixes.
 func TestCapEndsWithTerminalReview(t *testing.T) {
 	h := newHarness(t, findingReply(oneFinding))
-	h.cfg.MaxFirings = 2
+	h.cfg.MaxFirings, h.cfg.FinalReview = 2, true
 	for round := 1; round <= 2; round++ {
 		if d := h.handle(); d.Kind != Deny {
 			t.Fatalf("round %d Kind = %v, want Deny", round, d.Kind)
@@ -688,6 +691,7 @@ func TestChainEndReceiptsSayTheLedgerIsDue(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t, findingReply(oneFinding))
+			h.cfg.FinalReview = true
 			if tc.cap > 0 {
 				h.cfg.MaxFirings = tc.cap
 			}
@@ -867,27 +871,71 @@ func TestACleanReviewOnAStaleIndexWarnsAndClearsNothing(t *testing.T) {
 	h.assertNothingCleared()
 }
 
-// The capped final pass is the last place the notice can reach the agent, and the last
-// place a stale diff can be blessed for reuse.
+// The capped pass is the last place the notice can reach the agent, and the last place
+// a stale diff can be blessed for reuse, with the final review on or off.
 func TestTheCappedPassOnAStaleIndexWarnsAndClearsNothing(t *testing.T) {
+	for phase, final := range map[string]bool{"cap": true, "skip-cap": false} {
+		t.Run(phase, func(t *testing.T) {
+			h := newHarness(t, findingReply(oneFinding))
+			h.withHistory()
+			h.cfg.MaxFirings, h.cfg.FinalReview = 1, final
+			h.spec = DiffSpec{}
+			if d := h.handle(); d.Kind != Deny {
+				t.Fatalf("first firing Kind = %v, want Deny", d.Kind)
+			}
+			h.reviewer.replies = []RawRun{findingReply("NO FINDINGS")}
+			h.reviewer.calls = 0
+			h.stagePartOfTheFix()
+			d := h.handle()
+			if !strings.Contains(d.Reason, "REVIEWS THE INDEX") {
+				t.Fatalf("the capped pass lost the notice: %q", d.Reason)
+			}
+			if row := h.lastRow(); row["phase"] != phase {
+				t.Fatalf("phase = %v, want %s", row["phase"], phase)
+			}
+			h.assertNothingCleared()
+		})
+	}
+}
+
+// With the final review off, the commit after the limit lands unreviewed: no reviewer
+// runs, both receipts and the next commit of the same diff say so, and the ledger owes
+// the blocking round alone.
+func TestNoReviewRunsAfterTheLimitByDefault(t *testing.T) {
 	h := newHarness(t, findingReply(oneFinding))
-	h.withHistory()
 	h.cfg.MaxFirings = 1
-	h.spec = DiffSpec{}
 	if d := h.handle(); d.Kind != Deny {
-		t.Fatalf("first firing Kind = %v, want Deny", d.Kind)
+		t.Fatalf("round 1 Kind = %v, want Deny", d.Kind)
 	}
-	h.reviewer.replies = []RawRun{findingReply("NO FINDINGS")}
+	writeFileAt(t, h.repo, "a.py", lines(121)+"fix\n")
+	gitCmd(t, h.repo, "add", "-A")
 	h.reviewer.calls = 0
-	h.stagePartOfTheFix()
 	d := h.handle()
-	if !strings.Contains(d.Reason, "REVIEWS THE INDEX") {
-		t.Fatalf("the capped pass lost the notice: %q", d.Reason)
+	if d.Kind != ContextOnly || h.reviewer.calls != 0 {
+		t.Fatalf("Kind = %v with %d reviewer calls, want ContextOnly with none", d.Kind, h.reviewer.calls)
 	}
-	if row := h.lastRow(); row["phase"] != "cap" {
-		t.Fatalf("phase = %v, want cap", row["phase"])
+	for _, text := range []string{d.Reason, d.SystemMessage} {
+		if !strings.Contains(text, "limit of 1 blocking round. This diff was NOT reviewed") {
+			t.Errorf("the receipt does not say the diff is unreviewed: %q", text)
+		}
 	}
-	h.assertNothingCleared()
+	for _, want := range []string{"ledger is due NOW", "Say in your ledger that the last diff was not reviewed."} {
+		if !strings.Contains(d.Reason, want) {
+			t.Errorf("the agent is not told %q: %q", want, d.Reason)
+		}
+	}
+	if row := h.lastRow(); row["phase"] != "skip-cap" || row["max_firings"] != float64(1) || !NonReviewPhases["skip-cap"] {
+		t.Errorf("row = %v, want a skip-cap row that counts as no review", row)
+	}
+	releases := h.releases()
+	if len(releases) != 1 || releases[0]["blocks"] != float64(1) || releases[0]["terminal_round"] != nil {
+		t.Errorf("release rows = %v, want one blocking round and no terminal round", releases)
+	}
+	again := h.handle()
+	if h.reviewer.calls != 0 || !strings.Contains(again.SystemMessage, "NOT reviewed — ") ||
+		!strings.Contains(again.SystemMessage, "it was not reviewed") {
+		t.Errorf("the same diff again: %d calls, %q", h.reviewer.calls, again.SystemMessage)
+	}
 }
 
 func TestADenyCarriesThePendingAddendumNotice(t *testing.T) {
@@ -940,6 +988,7 @@ func TestReleaseRowsMarkEachEndOfABlockedSequence(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t, findingReply(oneFinding))
 			h.turnKey, h.turnID = "prompt_id", "turn-7"
+			h.cfg.FinalReview = true
 			if tc.cap > 0 {
 				h.cfg.MaxFirings = tc.cap
 			}
@@ -1267,7 +1316,7 @@ func TestReviewRowCarriesElapsedTime(t *testing.T) {
 // its round, on a blocking round and on the final review after the limit.
 func TestReviewRowCarriesTheBlockLimit(t *testing.T) {
 	h := newHarness(t, findingReply(oneFinding))
-	h.cfg.MaxFirings = 1
+	h.cfg.MaxFirings, h.cfg.FinalReview = 1, true
 	if d := h.handle(); d.Kind != Deny {
 		t.Fatalf("round 1 Kind = %v, want Deny", d.Kind)
 	}

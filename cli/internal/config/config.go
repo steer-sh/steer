@@ -56,7 +56,10 @@ type Reviewer struct {
 	// FinalSay is "author", "reviewer", or empty for the default, which is author: who
 	// decides when the author and the reviewer disagree about a finding.
 	FinalSay string `json:"final_say,omitempty"`
-	API      API    `json:"api,omitzero"`
+	// FinalReview is "on", "off", or empty for the default, which is off: whether a
+	// review that cannot block runs on the commit after the last blocking round.
+	FinalReview string `json:"final_review,omitempty"`
+	API         API    `json:"api,omitzero"`
 }
 
 // API configures the openai-compatible provider. It holds no key: Save writes this

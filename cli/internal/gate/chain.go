@@ -88,9 +88,11 @@ const (
 	ClearedClean     = "clean"
 	ClearedUnchanged = "unchanged"
 	ClearedCap       = "cap"
-	ClearedNitpick   = "nitpick"
-	ClearedWithdrawn = "withdrawn"
-	ClearedUnruled   = "unruled"
+	// ClearedCapUnreviewed is a diff that passed the block limit with no review of it.
+	ClearedCapUnreviewed = "cap-unreviewed"
+	ClearedNitpick       = "nitpick"
+	ClearedWithdrawn     = "withdrawn"
+	ClearedUnruled       = "unruled"
 )
 
 // Chain owns the on-disk state for one (actor, repo) pair.

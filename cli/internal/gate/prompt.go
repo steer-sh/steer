@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// The seven prompts. Their digests are pinned: the instrument digest is a hash of
+// The prompts. Their digests are pinned: the instrument digest is a hash of
 // reviewPrompt, so a drift there silently reclassifies every row that follows.
 var (
 	//go:embed prompts/review.md
@@ -21,6 +21,10 @@ var (
 	nitpickTemplate string
 	//go:embed prompts/round-note.md
 	roundNote string
+	//go:embed prompts/final-review-note.md
+	finalReviewNote string
+	//go:embed prompts/no-final-review-note.md
+	noFinalReviewNote string
 	//go:embed prompts/rerun-note.md
 	rerunNoteText string
 	//go:embed prompts/adjudication.md
@@ -98,7 +102,11 @@ func chainSlot(chainID string) string {
 }
 
 // BuildDeny renders the blocking message the agent reads on a fired gate.
-func BuildDeny(count int, review string, firing, cap int, rerun, subject, chainID, reviewer string) string {
+func BuildDeny(count int, review string, firing, cap int, rerun, subject, chainID, reviewer string, finalReview bool) string {
+	capNote := noFinalReviewNote
+	if finalReview {
+		capNote = finalReviewNote
+	}
 	round := ""
 	if firing != 1 {
 		round = fill(roundNote, map[string]string{
@@ -113,6 +121,7 @@ func BuildDeny(count int, review string, firing, cap int, rerun, subject, chainI
 		"firing": fmt.Sprint(firing), "round_note": round, "rerun_note": rerun,
 		"subject": subject, "chain": chainSlot(chainID), "reviewer": reviewer,
 		"adjudication": AdjudicationPolicy(),
+		"cap_note":     fill(strings.TrimRight(capNote, "\n"), map[string]string{"cap": fmt.Sprint(cap)}),
 	})
 }
 
