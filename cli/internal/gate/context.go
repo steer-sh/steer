@@ -569,10 +569,11 @@ func BuildContext(cfg Config, cwd string, terms map[string]bool, changed []strin
 			continue
 		}
 		// Whole unchanged files are the largest untrusted block in the prompt, and the
-		// one closing tag that matters is this section's own.
-		text := NeutralizeTags(string(raw))
+		// one closing tag that matters is this section's own. A reviewer CLI may refuse
+		// a prompt that is not valid UTF-8.
+		text := NeutralizeTags(strings.ToValidUTF8(string(raw), "\uFFFD"))
 		if len(text) > cfg.MaxContextFileChars {
-			text = text[:cfg.MaxContextFileChars] +
+			text = truncateRunes(text, cfg.MaxContextFileChars) +
 				fmt.Sprintf("\n... [truncated at %d chars]\n", cfg.MaxContextFileChars)
 		}
 		// Ranking is by shared terms, not size: a later, smaller file may still fit.
