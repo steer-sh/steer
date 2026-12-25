@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // TestCallerContextReadsTheIndex: a file outside the diff lands with its index
@@ -338,5 +339,37 @@ func TestCallerContextSaysWhenTheScanTimeRunsOut(t *testing.T) {
 	block := BuildContext(Defaults(), root, map[string]bool{"Fetch": true}, []string{"api.go"})
 	if !strings.Contains(block, "read 0 of 1 candidate files") {
 		t.Errorf("a scan past its time budget must say so:\n%s", block)
+	}
+}
+
+// contextOf returns the block BuildContext attaches for one caller file.
+func contextOf(t *testing.T, cfg Config, caller string) string {
+	t.Helper()
+	root := buildRepo(t, map[string]string{"api.go": "func Fetch() {}\n", "caller.go": caller})
+	gitCmd(t, root, verb, "-qm", "init")
+	return BuildContext(cfg, root, map[string]bool{"Fetch": true}, []string{"api.go"})
+}
+
+// TestCallerContextCutKeepsWholeCharacters: a file cut at the budget ends on a whole
+// character, at most the limit long, because Codex refuses a prompt that is not UTF-8.
+func TestCallerContextCutKeepsWholeCharacters(t *testing.T) {
+	cfg := Defaults()
+	const head = "// Fetch "
+	for offset := range 4 {
+		cfg.MaxContextFileChars = len(head) + len("🚀") + offset
+		block := contextOf(t, cfg, head+"🚀🚀🚀\n")
+		want := fmt.Sprintf("%s🚀\n... [truncated at %d chars]\n", head, cfg.MaxContextFileChars)
+		if !utf8.ValidString(block) || !strings.Contains(block, want) {
+			t.Errorf("a cut %d bytes into a character must drop that character alone:\n%q", offset, block)
+		}
+	}
+}
+
+// TestCallerContextReplacesInvalidBytes: a file in another encoding reaches the prompt
+// as valid UTF-8, with the rest of its text kept.
+func TestCallerContextReplacesInvalidBytes(t *testing.T) {
+	block := contextOf(t, Defaults(), "// caf\xe9 au lait\nfunc run() { Fetch() }\n")
+	if !utf8.ValidString(block) || !strings.Contains(block, "// caf\uFFFD au lait\nfunc run() { Fetch() }\n") {
+		t.Errorf("an invalid byte must become U+FFFD and change nothing else:\n%q", block)
 	}
 }
