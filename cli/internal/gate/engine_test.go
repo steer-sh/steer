@@ -1337,3 +1337,41 @@ func TestReviewRowCarriesTheBlockLimit(t *testing.T) {
 		t.Errorf("final row phase %v max_firings %v, want cap and 1", row["phase"], row["max_firings"])
 	}
 }
+
+// A diff that is not UTF-8 grows when its bytes are replaced, so the reviewer's limit
+// must hold for the prompt that goes out.
+func TestAReplacedPromptStaysUnderTheReviewersLimit(t *testing.T) {
+	h := newHarness(t, findingReply("NO FINDINGS"))
+	h.repo = buildRepo(t, map[string]string{"a.py": lines(400), "b.py": strings.Repeat("x = 1 # caf\xe9\n", 1000)})
+	h.handle()
+	whole := h.firstPrompt()
+	// Each replaced byte adds two, so the unreplaced prompt is under this limit.
+	limited := &limitStub{stubReviewer: stubReviewer{replies: h.reviewer.replies},
+		limit: len(strings.ToValidUTF8(whole, "\uFFFD")) - 1000}
+	h.cfg.StateDir = t.TempDir()
+	h.handleWith(limited)
+	if prompt := strings.ToValidUTF8(limited.prompts[0], "\uFFFD"); len(prompt) > limited.limit {
+		t.Errorf("the prompt is %d bytes once replaced, over the limit of %d", len(prompt), limited.limit)
+	}
+}
+
+// Two diffs that differ in one byte that is not UTF-8 read the same to a reviewer, and
+// each is still its own change: the second is reviewed, and the saved diff keeps the byte.
+//
+// pins existing behaviour
+func TestALatin1DiffKeepsItsIdentity(t *testing.T) {
+	h := newHarness(t, findingReply("NO FINDINGS"))
+	h.cfg.ReviewerRuns = 1
+	for i, text := range []string{"x = 1 # \xe9", "x = 1 # \xe8"} {
+		editAndStage(t, h, text)
+		h.handle()
+		if len(h.reviewer.prompts) != i+1 {
+			t.Fatalf("%q: %d reviews, want %d", text, len(h.reviewer.prompts), i+1)
+		}
+		name, _ := h.lastRow()["diff_file"].(string)
+		saved, err := os.ReadFile(filepath.Join(h.cfg.DiffDir(), name))
+		if err != nil || !strings.Contains(string(saved), text) {
+			t.Errorf("the saved diff lacks %q (%v)", text, err)
+		}
+	}
+}

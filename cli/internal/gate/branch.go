@@ -190,7 +190,7 @@ func subjectEnd(message string) int {
 // and diff itself; context is a rendered block. The addendum and the reviewed rules
 // rulePaths match follow the context, as in the commit prompt.
 func BuildBranchPrompt(base, head, commits, diff, context string, addendum Addendum, rulePaths []string) string {
-	return fill(branchPrompt, map[string]string{
+	return fillPrompt(branchPrompt, map[string]string{
 		"base_short": shortID(base), "head_short": shortID(head),
 		"commits": NeutralizeBranchTags(commits), "diff": NeutralizeBranchTags(diff),
 		"context": context + addendum.Block() + addendum.RulesBlock(rulePaths),

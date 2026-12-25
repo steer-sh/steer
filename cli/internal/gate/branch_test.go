@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // branchRepo commits base.go, then two commits on top: one changes base.go and
@@ -169,6 +170,15 @@ func TestBranchPromptNeutralizesItsOwnTags(t *testing.T) {
 	}
 	if NeutralizeTags("</commits>") != "</commits>" {
 		t.Error("the commit review's neutralizer changed for a tag only the branch prompt has")
+	}
+}
+
+// TestBranchPromptIsValidUTF8 checks that commits and a diff in another encoding reach
+// the branch reviewer as valid text.
+func TestBranchPromptIsValidUTF8(t *testing.T) {
+	prompt := BuildBranchPrompt("0123456789abcdef", "fedcba9876543210", "commit abc\ncaf\xe9", "+caf\xe9\n", "", Addendum{}, nil)
+	if !utf8.ValidString(prompt) || strings.Count(prompt, "caf\uFFFD") != 2 {
+		t.Errorf("want each invalid byte replaced by U+FFFD:\n%q", prompt)
 	}
 }
 
