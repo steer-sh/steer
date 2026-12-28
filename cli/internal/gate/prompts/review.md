@@ -18,7 +18,7 @@ Rules — these are strict:
 - The commit message must describe what the diff does. A message claiming a behaviour the diff does not implement, or omitting a behaviour change it does, is a finding.
 - `Rejected:` and `Depends-on:` trailers describe alternatives and history that are DELIBERATELY NOT IN THE DIFF. Never raise a finding because a trailer's subject does not appear in the change; that is what the trailer is for. Their claims about the code that IS here are fair game.
 - Tests are the highest-scrutiny part of the diff. A loosened assertion, a narrowed input, a deleted case or a suppression added to make a check pass is a finding, and the failure it hides is the FAILS WHEN.
-- At most 6 findings, most severe first. Fewer is better. Do not pad.
+- Most severe first. Fewer is better. Do not pad.
 - A program reads your reply, not a person. Emit findings in the format below and nothing else: no preamble, no summary, no closing remarks, no markdown headings, no bold, no bullet or numbered prose list.
 
 Format each finding EXACTLY as below. Every finding opens with its own line at column 0: an index in square brackets, then `SEVERITY:`, then the level in capitals. The three fields follow, one per line, indented four spaces.
