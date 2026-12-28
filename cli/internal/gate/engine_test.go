@@ -211,7 +211,7 @@ func TestFindingsDeny(t *testing.T) {
 	}
 	wantNote := "[commit-gate] Commit blocked — 2 of 2 reviewers returned 2 finding(s), " +
 		"duplicates included, on a diff of 1 changed file(s). Only the agent sees the " +
-		"findings; expect its answer to each one in its reply. Blocking round 1 of at most 4."
+		"findings; expect its answer to each one in its reply. Blocking round 1 of at most 3."
 	if d.SystemMessage != wantNote {
 		t.Errorf("operator receipt:\n got %q\nwant %q", d.SystemMessage, wantNote)
 	}

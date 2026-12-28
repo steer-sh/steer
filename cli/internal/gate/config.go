@@ -78,7 +78,7 @@ const (
 	// A chain re-fires while the retry diff changed and stops when it did not.
 	// MaxFirings is a backstop against a chain that keeps changing the diff without
 	// converging, not the expected stop.
-	defaultMaxFirings = 4
+	defaultMaxFirings = 3
 	// MaxFiringsLimit is the largest MaxFirings a setting may ask for.
 	MaxFiringsLimit = 10
 
