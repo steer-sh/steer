@@ -19,6 +19,7 @@ Two things follow from this round ending the review sequence without blocking:
 **Round <n>, blocking** — <N> reviewers, <M> raw findings, <K> distinct concerns.
 
 - **ACCEPTED** — <the concern in one clause> → needed by <the requirement>; <the change you made, file:line>
+- **ACCEPTED, not fixed** — <the concern in one clause> → <why no supported use needs the repair, or the user's instruction; for a regression, `Regression left:` and what the user now sees>
 - **REJECTED** — <the concern in one clause> → <the premise, and why it is false>
 - Weakest surviving: <the concern> — <why it still stands, or that none survived>
 
@@ -27,7 +28,7 @@ Two things follow from this round ending the review sequence without blocking:
 **Round {firing}, terminal** — <N> reviewers, <M> raw findings, <K> distinct concerns. Commit not blocked; every finding rated NITPICK.
 
 - **ACCEPTED** — <the concern in one clause> → needed by <the requirement>; <the fix, and whether it needs a follow-up commit>
-- **ACCEPTED, not fixed** — <the concern in one clause> → <why no supported use needs the repair, or the user's instruction>
+- **ACCEPTED, not fixed** — <the concern in one clause> → <why no supported use needs the repair, or the user's instruction; for a regression, `Regression left:` and what the user now sees>
 - **REJECTED** — <the concern in one clause> → <the premise, and why it is false>
 - Weakest surviving: <the concern> — <why it still stands, or that none survived>
 
