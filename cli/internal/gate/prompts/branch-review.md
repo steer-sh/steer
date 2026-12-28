@@ -18,7 +18,7 @@ Rules — these are strict:
 - Where the code, comments, docstrings or commit messages ASSERT an invariant ("this is safe because...", "LatestRuns skips it", "self-protection closes..."), verify that claim against the actual code across the repository.
 - `Rejected:` and `Depends-on:` trailers in commit messages describe alternatives and history deliberately not taken; check only their claims about code that IS in the repository at HEAD.
 - Tests are high-scrutiny: a loosened assertion, narrowed input, deleted case, or suppression that hides a real failure in the branch is a finding, and the failure it hides is the FAILS WHEN.
-- At most 8 findings, most severe first. Fewer is better. Do not pad.
+- Most severe first. Fewer is better. Do not pad.
 - A program reads your reply, not a person. Emit findings in the format below and nothing else: no preamble, no summary, no closing remarks, no markdown headings, no bold, no bullet or numbered prose list.
 
 Format each finding EXACTLY as below. Every finding opens with its own line at column 0: an index in square brackets, then `SEVERITY:`, then the level in capitals. The three fields follow, one per line, indented four spaces.
