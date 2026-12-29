@@ -256,7 +256,7 @@ func TestFiringCapStopsBlocking(t *testing.T) {
 			s.Script("finding")
 			s.StageCode("mod.py")
 			cmd := "git -C " + s.Repo + " commit -m 'add mod'"
-			for round := 1; round <= 4; round++ {
+			for round := 1; round <= 3; round++ {
 				reply := g.Hook(cmd, s.Repo)
 				if !reply.Denied() {
 					t.Fatalf("round %d: want a deny before the cap, got:\n%s", round, reply.Raw)
@@ -269,7 +269,7 @@ func TestFiringCapStopsBlocking(t *testing.T) {
 			if reply.Denied() {
 				t.Fatalf("the gate refused past its cap:\n%s", reply.Raw)
 			}
-			if !strings.Contains(reply.Text(), "reached its limit of 4 blocking rounds") {
+			if !strings.Contains(reply.Text(), "reached its limit of 3 blocking rounds") {
 				t.Errorf("the capped reply does not name the cap:\n%s", reply.Raw)
 			}
 			rows := s.LedgerRows()

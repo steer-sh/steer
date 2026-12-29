@@ -196,6 +196,7 @@ func TestAnUpheldFindingIsFinal(t *testing.T) {
 // commit whose earlier finding is not fixed, and new findings take the new round's IDs.
 func TestAChangedRetryKeepsTheFindingsThatStand(t *testing.T) {
 	h, r := decidesHarness(t)
+	h.cfg.MaxFirings = 4
 	h.handleWith(r)
 	editAndStage(t, h, "second")
 	r.review, r.fixed = "NO FINDINGS", "R1-1: DECISION: fixed\nR1-2: DECISION: stands"
