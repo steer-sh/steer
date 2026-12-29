@@ -251,8 +251,14 @@ func TestChatAPIJoinsTextParts(t *testing.T) {
 }
 
 func TestCheckBaseURL(t *testing.T) {
-	ok := []string{"https://chat/completions", "https://openrouter.ai/api/v1", "http://localhost:11434/v1", "http://127.0.0.1:8080", "http://[::1]:8080/v1"}
-	bad := []string{"http://openrouter.ai/api/v1", "https://user:pw@openrouter.ai/api/v1", "ftp://x", "https://", "https://x/v1?key=1", "https://x/v1/chat/completions?", "https://x/v1/chat/completions#", "not a url", "https://api.groq.com/openai/v1/chat/completions/"}
+	ok := []string{"https://chat/completions", "https://openrouter.ai/api/v1", "http://localhost:11434/v1", "http://127.0.0.1:8080", "http://[::1]:8080/v1",
+		"http://192.168.1.20:11434/v1", "http://10.0.0.5:8000/v1", "http://172.16.1.9/v1", "http://100.64.0.7:8080/v1", "http://169.254.3.4/v1",
+		"http://[fd7a:115c:a1e0::1]:8080/v1", "http://[fe80::1%25en0]:8080/v1",
+		"http://basalt:8080/v1", "http://Basalt.local/v1", "http://ai.lan./v1", "http://ai.home.arpa/v1"}
+	bad := []string{"http://openrouter.ai/api/v1", "https://user:pw@openrouter.ai/api/v1", "ftp://x", "https://", "https://x/v1?key=1", "https://x/v1/chat/completions?", "https://x/v1/chat/completions#", "not a url", "https://api.groq.com/openai/v1/chat/completions/",
+		"http://8.8.8.8/v1", "http://172.32.0.1/v1", "http://100.128.0.1/v1", "http://[2606:4700::1111]/v1", "http://[::ffff:8.8.8.8]/v1",
+		"http://134744072/v1", "http://0x8080808/v1", "http://0134744072/v1", "http://ai.tail1234.ts.net/v1", "http://:8080/v1", "http://notlocal.example/v1", "http://192.168.1.20.example.com/v1",
+		"http://user:pw@192.168.1.20/v1", "http://192.168.1.20/v1?key=1", "ftp://192.168.1.20/v1"}
 	for _, u := range ok {
 		if err := CheckBaseURL(u); err != nil {
 			t.Errorf("CheckBaseURL(%q) = %v, want accepted", u, err)

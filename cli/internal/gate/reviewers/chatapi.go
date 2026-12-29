@@ -7,9 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptrace"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
@@ -106,9 +106,9 @@ func validateChatAPI(o Options) error {
 // chatCompletionsPath is the endpoint path the reviewer appends to the base URL.
 const chatCompletionsPath = "/chat/completions"
 
-// CheckBaseURL requires https, except on the loopback host a local model server
-// uses, and refuses user info, which would put a secret in the config file, and
-// a path that already ends in the endpoint path.
+// CheckBaseURL requires https, except for a host isLocalHost accepts, and refuses
+// user info, which would put a secret in the config file, and a path that already
+// ends in the endpoint path.
 func CheckBaseURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -123,8 +123,8 @@ func CheckBaseURL(raw string) error {
 	switch u.Scheme {
 	case "https":
 	case "http":
-		if !isLoopback(u.Hostname()) {
-			return fmt.Errorf("reviewer.api.base_url %q is plain http; use https, or a localhost server", raw)
+		if !isLocalHost(u.Hostname()) {
+			return fmt.Errorf("reviewer.api.base_url %q is plain http to a host outside the local network; use https", raw)
 		}
 	default:
 		return fmt.Errorf("reviewer.api.base_url %q must use https", raw)
@@ -143,12 +143,28 @@ func CheckBaseURL(raw string) error {
 	return nil
 }
 
-func isLoopback(host string) bool {
-	if host == "localhost" {
-		return true
+// sharedAddresses is the carrier-grade NAT range, which Tailscale assigns from.
+var sharedAddresses = netip.MustParsePrefix("100.64.0.0/10")
+
+// localSuffixes are the domains reserved for or used by local networks. A .ts.net
+// name is not one: Tailscale Funnel publishes such names on the internet.
+var localSuffixes = []string{".localhost", ".local", ".lan", ".internal", ".home.arpa"}
+
+// isLocalHost reports whether host is on this machine, a private network or a
+// tailnet, judged by its text alone: a loopback, private, link-local or shared
+// address, a single-label name, or a name under localSuffixes.
+func isLocalHost(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if ip, err := netip.ParseAddr(host); err == nil {
+		ip = ip.Unmap()
+		return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || sharedAddresses.Contains(ip)
 	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
+	if !strings.Contains(host, ".") {
+		// A resolver can read a bare number as an IPv4 address, public ones included.
+		_, err := strconv.ParseUint(host, 0, 64)
+		return err != nil && strings.Trim(host, "0123456789") != ""
+	}
+	return slices.ContainsFunc(localSuffixes, func(s string) bool { return strings.HasSuffix(host, s) })
 }
 
 func (c *ChatAPI) client() *http.Client {

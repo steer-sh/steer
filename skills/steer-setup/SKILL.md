@@ -154,7 +154,10 @@ endpoint they name. Through a router such as OpenRouter, it can also go to the
 model provider the router picks.
 
 1. Ask for the base URL, up to but not including `/chat/completions`, for example
-   `https://openrouter.ai/api/v1`. Write the provider and the URL:
+   `https://openrouter.ai/api/v1`. A model server on this machine, the user's
+   private network or a tailnet can use plain `http`, for example
+   `http://192.168.1.20:11434/v1`; any other host needs `https`. Write the provider
+   and the URL:
 
    ```bash
    <STEER_BIN> config set reviewer.provider openai-compatible
@@ -185,6 +188,8 @@ model provider the router picks.
 
    It reads the key with no echo into a file only they can read, and refuses input
    that is not a terminal. Wait until the user says it is done.
+   The reviewer does not run without a key. For a local server that checks none, tell
+   the user to enter any placeholder text.
 
 5. Check where the key comes from. The command prints `env <NAME>`, `file` or
    `missing`, and never the key:
