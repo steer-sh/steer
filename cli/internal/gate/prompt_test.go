@@ -18,16 +18,16 @@ var promptDigests = map[string]struct {
 	want string
 }{
 	"review":     {reviewPrompt, "757c99d4433052340a3d52641718968f1081a7761597ec65860192f3d586814a"},
-	"deny":       {denyTemplate, "b41dc55b945961b7028d6c7761ed5606e1c41c8e61ae735a4bd389b45c5b332c"},
-	"cap":        {capTemplate, "90607693ab181ab69f9450fb3728ec940b8c34dfe846dcddd5aed93b1dcb685f"},
-	"nitpick":    {nitpickTemplate, "56047a3169d3fc337bbf9558bb18ff1cbaae8c3c6232573dc3452a13c336f602"},
+	"deny":       {denyTemplate, "a1739c069ef232e3f956366c5ef176e59ddd89a0e967275be84346dee26fcbc1"},
+	"cap":        {capTemplate, "ac3c4ec7ced8ef5063944cbe49dc2546de03982116aefa932511b1c94943aed3"},
+	"nitpick":    {nitpickTemplate, "373747704f83e7111c0d59818c800a8c103df9d59fcde36ce230d39265a745e1"},
 	"round-note": {roundNote, "f40acabd50e95481f309c08ccacf4cac025835d79e8e265601170f7c4a4d34c3"},
 	// The deny's last paragraph, by reviewer.final_review.
 	"final-review-note":    {finalReviewNote, "a5268fdd169e79a85e2b16e2b2e0f8e250af06f41912b1f9e937f61d52ccf375"},
 	"no-final-review-note": {noFinalReviewNote, "c856d3c5300efbe3f945e7d5c92dd20265c550ae731433b84b7a607e8f64cdb3"},
 	"rerun-note":           {rerunNoteText, "27d14c6916336301abd551b90d82d5fc799e027ae7d95b0520ef501c0efa9f1b"},
 	// The author-side policy the deny, cap and nitpick templates and a branch review share.
-	"adjudication": {adjudicationPolicy, "f3cd54c55b510bdc33054c708c1c49f966f4f2c85be7fdc1901f2e74936e4bec"},
+	"adjudication": {adjudicationPolicy, "83d598c367ae6ef6c0a001a2e5c7c5873d6ea624066eeb3f646e1ab066950d83"},
 	// The branch review's instrument prompt half, as review.md is the commit review's.
 	"branch-review": {branchPrompt, "2f4703013af3e835453bfafcfe1d2472609199604bf7a29fabbf13941f769dfb"},
 }
