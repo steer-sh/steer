@@ -226,7 +226,8 @@ var ReviewerFields = []Field{
 		Name: "reviewer.api.base_url", Identity: true,
 		Label: "API base URL",
 		Help: "Where the " + reviewers.APIProviderID + " reviewer sends each review, up to " +
-			"but not including /chat/completions. The diff goes to this server.",
+			"but not including /chat/completions. The diff goes to this server. Plain http is " +
+			"accepted only for this machine, a private network or a tailnet.",
 		Kind:         KindText,
 		DefaultLabel: "not set",
 		Usage:        "Base URL of an OpenAI-compatible endpoint, for reviewer.provider " + reviewers.APIProviderID,

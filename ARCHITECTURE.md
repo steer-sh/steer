@@ -879,7 +879,9 @@ and the addendum comes before it. A run's entry also carries the `usage` its pro
 reported, normalized by `gate.TokenUsage` (input including the cached part, output
 including reasoning, and `cost_usd` only where the provider states one, which today
 is Claude Code); each reviewer adapter decodes its own reply's counts, and the Codex
-reviewer runs `codex exec --json` to receive them. The API reviewer has no default model. `Resolve` refuses it
+reviewer runs `codex exec --json` to receive them. The API reviewer has no default model. `CheckBaseURL`
+accepts plain http only for a host its text places on this machine, a private network
+or a tailnet, and resolves no name. `Resolve` refuses the provider
 without a base URL or a model; the key is read at review time, so a missing key is a
 `no_key` run outcome in the ledger rather than a gate that fails open with no row.
 The key comes from the variable `reviewer.api.key_env` names, when it is non-empty
