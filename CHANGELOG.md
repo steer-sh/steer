@@ -5,6 +5,96 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-29
+
+### GitHub Copilot CLI
+
+- **Steer runs in GitHub Copilot CLI**: install the plugin and run
+  `/steer-setup` to arm the commit gate, the turn-end `check.sh` runner, guards
+  and rules there. `--harness copilot` works on `steer commit-gate install`,
+  `steer check install`, `steer hooks sync` and the guard and rule commands.
+  Like Pi, Copilot is optional: status names it only where it is installed or
+  armed.
+- **Global scope uses files of its own**: Steer writes
+  `steer-commit-gate.json`, `steer-checks.json` and `steer-guards.json` in
+  `~/.copilot/hooks/`, and rules in `~/.copilot/copilot-instructions.md`. Start a
+  new Copilot session after setup. A hook file you add to becomes yours: Steer
+  no longer rewrites or deletes it.
+- **Project scope is Claude Code's**: Copilot runs a repository's
+  `.claude/settings.json` hooks and reads its `CLAUDE.md`, so
+  `--harness copilot --scope project` writes those files. Copilot runs them only
+  in a folder you trust. Where they run, Steer's global gate and
+  check runner stand aside, so one commit gets one review.
+- **Copilot work is recorded as Copilot's**: firings, check runs and reviews
+  from a Copilot session read `copilot`, also when a `.claude` hook made them.
+  `/steer-report` and `steer report` mine Copilot sessions, subagents included,
+  and the firing audit reads them.
+- **Not available in Copilot**: the status line, the graphical bands, and review
+  outcomes. Steer does not read an agent's rulings back from a Copilot session.
+
+### Reviewers
+
+- **The default reviewer models changed**: with no `reviewer.model` set,
+  `claude-code` reviews with `claude-sonnet-5-6` (was `claude-haiku-5-5`) and
+  `codex` with `gpt-6.1-terra` (was `gpt-6-luna`), both at low effort. These
+  models cost more per review. A model or effort you set is kept.
+- **Copilot CLI can review**: `steer config set reviewer.provider copilot` runs
+  each review in a private Copilot home with read-only tools, none of your
+  hooks, plugins, MCP servers or instructions, and no saved session. Each
+  reviewer run counts against your Copilot plan. Branch review refuses
+  `copilot`.
+- **An `agy` review no longer uses your `agy` settings**: it runs under Steer's
+  own permission rules in a private home, with a copy of your login, and adds
+  nothing to your `agy` history. A deny-everything `agy` configuration kept for
+  Steer is no longer needed. The reviewer can still read files outside the
+  repository. Branch review now accepts `agy`.
+- **An API reviewer on your own network can use plain `http`**:
+  `reviewer.api.base_url` accepts `http` for private, link-local and Tailscale
+  addresses and for local host names, as well as loopback. Any other host needs
+  `https`.
+
+### When a review blocks
+
+- **A commit is blocked at most 3 times, down from 4**: set another limit with
+  `steer config set reviewer.rounds <1-10>`.
+- **No review runs after the block limit**: the next commit lands, and Steer
+  tells you and the agent that the diff was not reviewed. Earlier versions ran
+  one more review that could not block. `steer config set reviewer.final_review
+  on` restores it.
+- **The reviewer can decide a disputed finding**: with
+  `steer config set reviewer.final_say reviewer`, a commit stays blocked until
+  each BLOCKING or SUBSTANTIVE finding is fixed or withdrawn, or until the block
+  limit. The agent can refuse a finding once, with evidence, through
+  `steer commit-gate refuse`, and a reviewer rules on the refusal. That ruling
+  sends your prompts from the session to the reviewer. The default stays
+  `author`.
+- **A wrong code comment no longer blocks a commit on its own**: reviewers rate
+  a wrong or stale comment or docstring NITPICK, unless it makes a false safety
+  or security claim or breaks a reviewed rule.
+- **Reviewers have no limit on the number of findings**: the commit prompt
+  stopped at 6 and the branch prompt at 8.
+- **Your agent must repair more regressions**: a change that loses, corrupts or
+  exposes data, or breaks an operation, documented behavior or a test that
+  passed before, is not left because it is rare. The agent may leave a smaller
+  regression, and its report then marks it `Regression left:`. It must also
+  repair production code rather than change an existing test to satisfy a
+  finding.
+
+### Fixes
+
+- **Commits that landed without a review**: a `git commit` behind a dynamic
+  option value such as `-c core.hooksPath="$(…)"` is now refused, with a reason.
+  A diff, file name, commit message or caller file that is not valid UTF-8 no
+  longer makes Codex refuse the prompt.
+- **A large diff fits the reviewer's prompt limit**: `agy` cut a long prompt
+  without a notice, and Copilot takes its prompt as one argument of limited
+  size. Steer now drops whole files from such a diff and names them to the
+  reviewer, in commit review and in branch review.
+- **`/steer-report` finds more corrections**: a new word list flags about twice
+  as many messages as possible corrections, and more of the flags are false.
+- **The first `steer report refresh` after the update rebuilds the session
+  snapshot**, so that it includes Copilot sessions.
+
 ## [0.8.0] - 2026-11-30
 
 ### Review before a pull request
@@ -746,6 +836,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 First public release.
 
+[0.9.0]: https://github.com/steer-sh/steer/releases/tag/v0.9.0
+[0.8.0]: https://github.com/steer-sh/steer/releases/tag/v0.8.0
+[0.7.0]: https://github.com/steer-sh/steer/releases/tag/v0.7.0
+[0.6.0]: https://github.com/steer-sh/steer/releases/tag/v0.6.0
 [0.5.0]: https://github.com/steer-sh/steer/releases/tag/v0.5.0
 [0.4.2]: https://github.com/steer-sh/steer/releases/tag/v0.4.2
 [0.4.1]: https://github.com/steer-sh/steer/releases/tag/v0.4.1

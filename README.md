@@ -4,7 +4,7 @@
 
 Steer is an agentic feedback loop. Independent reviewers check your agent's code before it commits. Over time, Steer finds the problems that reoccur and proposes fixes to prevent them. These fixes are audited for efficacy, and can evolve over time if your needs change.
 
-Steer currently supports Claude Code, Codex and Pi Coding Agent on macOS and Linux. It should work ok in WSL but that isn't a tested platform.
+Steer currently supports Claude Code, Codex, GitHub Copilot and Pi Coding Agent on macOS and Linux. It should work ok in WSL but that isn't a tested platform.
 
 Website: [steer.sh](https://steer.sh)
 
@@ -30,11 +30,18 @@ For Pi:
 pi install git:github.com/steer-sh/steer@release
 ```
 
+For Copilot CLI:
+
+```bash
+copilot plugin marketplace add steer-sh/steer
+copilot plugin install steer@steer-marketplace
+```
+
 The plugin consists of several components:
 * `steer` CLI executable
 * `/steer`, `/steer-review`, `/steer-report`, `/auto-steer` and `/steer-setup` skills
 * A session-start reminder hook when you should run `/steer-report`
-* Claude Code-exclusive features (not currently possible in Codex or Pi):
+* Claude Code-exclusive features (not currently possible in Codex, Github Copilot or Pi):
   * Graphical Review, Guard & Check Band (see below), drawn by Claude Code Mod
   * Custom Statusline for Claude Code
 
@@ -52,21 +59,23 @@ If you set Pi `codemode.mode` to `only`, your agent will have no access to the b
 
 After the installation step above, please run the `/steer-setup` skill. It helps you set up initial configuration such as which reviewer model to use. It then arms the commit gate for your agent in every repository and places `steer` at `~/.steer/bin/steer`. Optionally, you can add that directory to your `PATH` to run `steer` from your own shell.
 
-Reviews can run through 4 different CLIs: `claude`, `codex`, `pi` or `agy` (Google Antigravity). They can also be run through any OpenAI-compatible chat-completions endpoint, such as OpenRouter, with an API key that you store with `steer reviewer key set` in your own terminal. The reviewer can be different from the agent that writes your code. Actually, in early testing this is a preferable setup (OpenAI reviewing Anthropic models, for example). By default, three reviewers run in parallel. Keep in mind that reviews do take time and they will use your CLI usage quota or API credits. If latency is too high, it's recommended to use a smaller model or use less reasoning effort. Good results are definitely possible using smaller models with low reasoning.
+Reviews can run through 5 different CLIs: `claude`, `codex`, `pi`, `copilot` or `agy` (Google Antigravity). They can also be run through any OpenAI-compatible chat-completions endpoint, such as OpenRouter, with an API key that you store with `steer reviewer key set` in your own terminal. The reviewer can be different from the agent that writes your code. Actually, in early testing this is a preferable setup (OpenAI reviewing Anthropic models, for example). By default, three reviewers run in parallel. Keep in mind that reviews do take time and they will use your CLI usage quota or API credits. If latency is too high, it's recommended to use a smaller model or use less reasoning effort. Good results are definitely possible using smaller models with low reasoning.
 
-What reviewer model should you choose? As of November 2026, two good options with a mix of low-cost, speed and intelligence are **Sonnet 5.5 Low**, or **GPT-6.1-Terra Low**.
+What reviewer model should you choose? As of December 2026, two good options with a mix of low-cost, speed and intelligence are **Sonnet 5.6 Low**, or **GPT-6.1-Terra Low**. These are also the default reviewers.
 
-Due to the current state of `agy`, it's not possible to block tool usage with command-line flags, nor is it possible to have ephemeral runs that do not create conversation history. With `agy`, your own `agy` permission rules stored in CLI configuration are the reviewer's only boundary, and each review stays in your `agy` conversation history.
+Due to the current state of `agy`, some workarounds are necessary. Reviewers run with Steer’s permission rules in a private home folder. One limitation is `agy` cannot limit file reads to the repository only. So it’s possible for `agy` to read a file outside the repo.
+
+Github Copilot cannot run branch reviews. So set a different `branch_reviewer.provider` to use /steer-review
 
 Each review transmits the commit message, the diff, and unchanged files that refer to the changed code to the reviewer. With `reviewer.final_say` set to `reviewer`, a ruling on an earlier finding also transmits your prompts from the session. The reviewer can also read other files in the repository with its own tools. Keep this in mind when it comes to storing secrets or anything else private in your repository.
 
-If you use more than one CLI (Claude Code, Codex and Pi), run `/steer-setup` in each. It registers the new agent and keeps your reviewer configuration.
+If you use more than one CLI (Claude Code, Github Copilot, Codex and Pi), run `/steer-setup` in each. It registers the new agent and keeps your reviewer configuration.
 
 ## Usage
 
 ### Commit as usual
 
-Nothing changes when committing repo changes. Once your agent makes a commit, it will be automatically reviewed and concerns raised on findings. Your CLI agent will check each finding against the code, fix what holds up, and send back a report on what it accepted and what it rejected. Steer will continue reviewing the commits until no accepted - non-nitpick - findings remain, or until 4 reviews in a row have blocked the commit. Change that number with `steer config set reviewer.rounds <1-10>`. 4 is the default because initial testing shows diminishing returns after this amount.
+Nothing changes when committing repo changes. Once your agent makes a commit, it will be automatically reviewed and concerns raised on findings. Your CLI agent will check each finding against the code, fix what holds up, and send back a report on what it accepted and what it rejected. Steer will continue reviewing the commits until no accepted - non-nitpick - findings remain, or until 3 reviews in a row have blocked the commit. Change that number with `steer config set reviewer.rounds <1-10>`. 3 is the default because initial testing shows diminishing returns after this amount. For one final review that advises but does not block, you can optionally run `steer config set reviewer.final_review on`.
 
 *Who decides.* By default your agent rules on each finding, which fits an author model at least as strong as the reviewer. If the reviewer is the stronger model, for example a local model that writes the code and a frontier model that reviews it, run `steer config set reviewer.final_say reviewer`. The commit then stays blocked until each BLOCKING or SUBSTANTIVE finding is fixed or withdrawn. The agent can refuse a finding once, with evidence, and a reviewer rules on that refusal. The block limit still applies, and Steer names the findings that are open when it is reached. In this mode the reviewer also receives your prompts from the session.
 
@@ -89,7 +98,7 @@ Your agent will check each finding returned from the reviewer in the same fashio
 
 By default, the branch reviewer will run on the same model you are using for commit review with a single pass. However, the default reasoning has been set to `high` — poor results were found with low reasoning. It is also possible to set a completely different branch review model than commit review.
 
-**New in 0.8.0**: Branch review can now optionally be blocking, forcing a review. When your agent runs `gh pr create`, and the branch has more than one commit, it is blocked until a single branch review is recorded. The agent is instructed to run `/steer-review` and try again. This is off by default and is toggleable from `steer dashboard` or `steer config set branch_reviewer.before_pr on`.
+Branch review can now optionally be blocking, forcing a review. When your agent runs `gh pr create`, and the branch has more than one commit, it is blocked until a single branch review is recorded. The agent is instructed to run `/steer-review` and try again. This is off by default and is toggleable from `steer dashboard` or `steer config set branch_reviewer.before_pr on`.
 
 ### Run `/steer-report`
 
@@ -125,7 +134,7 @@ The `/steer` skill creates a new rule using the most appropriate fix type: a rep
 /steer never use bare python in shell commands | use python3 instead
 ```
 
-Guard commands default to project scope and register with Claude Code/Codex/Pi. Use `--scope global` or `--harness <claude-code|codex|pi>` to change scope or target CLI as needed.
+Guard commands default to project scope and register with Claude Code/Codex/Pi/Copilot. Use `--scope global` or `--harness <claude-code|codex|pi|copilot>` to change scope or target CLI as needed.
 
 To remove a custom guard - you can ask your agent to do so, or run `steer guard remove <hook-name>`.
 
@@ -133,7 +142,7 @@ Steer ships with self-protection on by default. It blocks your agent from changi
 
 ## Other setups
 
-- **One repository only:** run `steer commit-gate install --harness <claude-code|codex|pi> --scope project` in that repository instead of the global gate that setup installs.
+- **One repository only:** run `steer commit-gate install --harness <claude-code|codex|pi|copilot> --scope project` in that repository instead of the global gate that setup installs.
 
 ## Update
 
@@ -158,6 +167,13 @@ For Pi:
 pi update git:github.com/steer-sh/steer
 ```
 
+For Copilot CLI:
+
+```bash
+copilot plugin marketplace update steer-marketplace
+copilot plugin update steer@steer-marketplace
+```
+
 `steer --version` names the build you run, with its commit and build date.
 
 If either a manual or automatic update fails to update the binary properly, you can run `scripts/steer bin install`.
@@ -170,6 +186,7 @@ Uninstall Steer as you would any other plugin from within your agent interfaces 
 claude plugin uninstall steer@steer-marketplace
 codex plugin remove steer@steer-marketplace
 pi remove git:github.com/steer-sh/steer
+copilot plugin uninstall steer@steer-marketplace
 ```
 However, to uninstall the hooks that Steer requires to function - please additionally run:
 
@@ -178,7 +195,7 @@ However, to uninstall the hooks that Steer requires to function - please additio
 ~/.steer/bin/steer uninstall --apply
 ```
 
-If you want to uninstall on only one CLI you can also do that with `~/.steer/bin/steer uninstall --harness <claude-code|codex|pi>`.
+If you want to uninstall on only one CLI you can also do that with `~/.steer/bin/steer uninstall --harness <claude-code|codex|pi|copilot>`.
 
 Your local data in `~/.steer` including ledgers, guards and settings is not removed in case you reinstall. You can add `--purge` to the above command if you want it fully removed.
 
