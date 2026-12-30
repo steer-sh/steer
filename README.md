@@ -41,7 +41,7 @@ The plugin consists of several components:
 * `steer` CLI executable
 * `/steer`, `/steer-review`, `/steer-report`, `/auto-steer` and `/steer-setup` skills
 * A session-start reminder hook when you should run `/steer-report`
-* Claude Code-exclusive features (not currently possible in Codex, Github Copilot or Pi):
+* Claude Code-exclusive features (not currently possible in Codex, GitHub Copilot or Pi):
   * Graphical Review, Guard & Check Band (see below), drawn by Claude Code Mod
   * Custom Statusline for Claude Code
 
@@ -69,7 +69,7 @@ Github Copilot cannot run branch reviews. So set a different `branch_reviewer.pr
 
 Each review transmits the commit message, the diff, and unchanged files that refer to the changed code to the reviewer. With `reviewer.final_say` set to `reviewer`, a ruling on an earlier finding also transmits your prompts from the session. The reviewer can also read other files in the repository with its own tools. Keep this in mind when it comes to storing secrets or anything else private in your repository.
 
-If you use more than one CLI (Claude Code, Github Copilot, Codex and Pi), run `/steer-setup` in each. It registers the new agent and keeps your reviewer configuration.
+If you use more than one CLI (Claude Code, GitHub Copilot, Codex and Pi), run `/steer-setup` in each. It registers the new agent and keeps your reviewer configuration.
 
 ## Usage
 
