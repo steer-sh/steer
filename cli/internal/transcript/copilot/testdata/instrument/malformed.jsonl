@@ -1,0 +1,7 @@
+{"type":"session.start","data":{"sessionId":"m0000000-0000-0000-0000-000000000001","context":{"cwd":"/repo/demo"}},"id":"e1","timestamp":"2026-12-06T10:00:00.000Z","parentId":null}
+{"type":"user.message","data":{"content":"run the tests"},"id":"e2","timestamp":"2026-12-06T10:00:01.000Z","parentId":"e1"}
+{"type":"tool.execution_start","data":{"toolCallId":"c1","toolName":"bash","arguments":{"command":"go test ./..."
+{"type":"tool.execution_start","data":{"toolCallId":"c1","toolName":"bash"},"timestamp":"2026-12-06T10:00:02.000Z"}
+not json at all
+
+{"type":"tool.execution_complete","data":{"toolCallId":"c1","success":false,"error":{"message":"exit 1"}},"id":"e5","timestamp":"2026-12-06T10:00:03.000Z","parentId":"e2"}
