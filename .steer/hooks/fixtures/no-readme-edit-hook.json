@@ -817,6 +817,246 @@
         "README.md": "# steer\n"
       },
       "origin": "synthetic"
+    },
+    {
+      "name": "audited block 802ca1041132f959e9a5e77efc199130",
+      "payload": {
+        "tool_input": {
+          "command": "cat \u003e\u003e cli/internal/status/plugins_test.go \u003c\u003c'EOF'\n\n// TestPluginCopiesReadCopilotsRecords: a Copilot CLI copy counts only while its records\n// name it and enable it, whether config.json records a copy or a directory marketplace\n// holds the plugin in place; a cache directory no record names is no copy.\nfunc TestPluginCopiesReadCopilotsRecords(t *testing.T) {\n\tfor _, tc := range []struct {\n\t\tname     string\n\t\tconfig   string\n\t\tsettings string\n\t\twant     bool\n\t}{\n\t\t{\"recorded copy\", `// managed\n{\"installedPlugins\":[{\"name\":\"steer\",\"marketplace\":\"m\",\"cache_path\":\"COPY\",\"enabled\":true}]}`,\n\t\t\t`{\"enabledPlugins\":{\"steer@m\":true}}`, true},\n\t\t{\"disabled copy\", `{\"installedPlugins\":[{\"name\":\"steer\",\"marketplace\":\"m\",\"cache_path\":\"COPY\",\"enabled\":false}]}`,\n\t\t\t`{\"enabledPlugins\":{\"steer@m\":false}}`, false},\n\t\t{\"unrecorded copy\", `{\"installedPlugins\":[]}`, `{\"enabledPlugins\":{\"steer@m\":false}}`, false},\n\t\t{\"in place\", \"\", `{\"extraKnownMarketplaces\":{\"m\":{\"source\":{\"source\":\"directory\",\"path\":\"MARKET\"}}},` +\n\t\t\t`\"enabledPlugins\":{\"steer@m\":true}}`, true},\n\t\t{\"in place disabled\", \"\", `{\"extraKnownMarketplaces\":{\"m\":{\"source\":{\"source\":\"directory\",\"path\":\"MARKET\"}}},` +\n\t\t\t`\"enabledPlugins\":{\"steer@m\":false}}`, false},\n\t} {\n\t\tt.Run(tc.name, func(t *testing.T) {\n\t\t\thome := t.TempDir()\n\t\t\ttesthome.Set(t, home)\n\t\t\tcopilotHome := filepath.Join(home, \".copilot\")\n\t\t\troot := filepath.Join(copilotHome, \"installed-plugins\", \"m\", \"steer\")\n\t\t\tmarket := filepath.Join(home, \"market\")\n\t\t\tif tc.config == \"\" {\n\t\t\t\troot = filepath.Join(market, \"plugin\")\n\t\t\t}\n\t\t\twriteFile(t, filepath.Join(root, \"README.md\"), \"plugin\")\n\t\t\twriteFile(t, filepath.Join(market, \".claude-plugin\", \"marketplace.json\"),\n\t\t\t\t`{\"plugins\":[{\"name\":\"steer\",\"source\":\"./plugin\"}]}`)\n\t\t\tfill := strings.NewReplacer(\"COPY\", root, \"MARKET\", market)\n\t\t\tif tc.config != \"\" {\n\t\t\t\twriteFile(t, filepath.Join(copilotHome, \"config.json\"), fill.Replace(tc.config))\n\t\t\t}\n\t\t\twriteFile(t, filepath.Join(copilotHome, \"settings.json\"), fill.Replace(tc.settings))\n\t\t\tvar got []string\n\t\t\tfor _, p := range PluginCopies() {\n\t\t\t\tif p.Harness == \"copilot\" {\n\t\t\t\t\tgot = append(got, p.Path)\n\t\t\t\t}\n\t\t\t}\n\t\t\tif tc.want != (len(got) == 1 \u0026\u0026 got[0] == root) || (!tc.want \u0026\u0026 len(got) \u003e 0) {\n\t\t\t\tt.Errorf(\"copies %q, want %v for %s\", got, tc.want, root)\n\t\t\t}\n\t\t\tif PluginInstalled(\"copilot\") != tc.want {\n\t\t\t\tt.Errorf(\"PluginInstalled = %v, want %v\", !tc.want, tc.want)\n\t\t\t}\n\t\t})\n\t}\n}\nEOF\npython3 - \u003c\u003c'EOF'\np='cli/internal/status/plugins_test.go'\ns=open(p).read()\ns=s.replace('''\t\"runtime\"\n\t\"testing\"\n''','''\t\"runtime\"\n\t\"strings\"\n\t\"testing\"\n''',1)\nopen(p,'w').write(s)\np='cli/internal/status/plugin_removed_test.go'\ns=open(p).read()\nold='''\tpluginHome(t, func(home string) string { return filepath.Join(home, \"src\", \"steer\", \"cli\", \"bin\", \"steer\") })'''\nnew='''\tcopilotCopy := filepath.Join(\".copilot\", \"installed-plugins\", \"steer-marketplace\", \"steer\")\n\thome = pluginHome(t, func(home string) string {\n\t\treturn filepath.Join(home, copilotCopy, \"bin\", \"linux-amd64\", \"steer\")\n\t})\n\tif _, err := copilot.RegisterCommitGate(harness.GlobalScope, \"steer commit-gate review-copilot\", 460); err != nil {\n\t\tt.Fatal(err)\n\t}\n\twriteFile(t, filepath.Join(home, \".copilot\", \"config.json\"), \"// managed\\\\n\"+\n\t\t`{\"installedPlugins\":[{\"name\":\"steer\",\"marketplace\":\"steer-marketplace\",\"cache_path\":\"`+\n\t\tfilepath.Join(home, copilotCopy)+`\",\"enabled\":true}]}`)\n\tif removed(harness.Copilot) {\n\t\tt.Error(\"an enabled Copilot install record for Steer read as a removed plugin\")\n\t}\n\twriteFile(t, filepath.Join(home, \".copilot\", \"config.json\"), `{\"installedPlugins\":[]}`)\n\twriteFile(t, filepath.Join(home, \".copilot\", \"settings.json\"), `{\"enabledPlugins\":{\"steer@steer-marketplace\":false}}`)\n\tif !removed(harness.Copilot) {\n\t\tt.Error(\"an uninstalled Copilot plugin not read as removed\")\n\t}\n\tif !strings.Contains(PluginRemovedNotice(), \"uninstall --harness copilot --apply\") {\n\t\tt.Errorf(\"notice = %q\", PluginRemovedNotice())\n\t}\n\n\tmarket := filepath.Join(\"src\", \"steer\")\n\thome = pluginHome(t, func(home string) string {\n\t\treturn filepath.Join(home, market, \"bin\", \"linux-amd64\", \"steer\")\n\t})\n\tif _, err := copilot.RegisterCommitGate(harness.GlobalScope, \"steer commit-gate review-copilot\", 460); err != nil {\n\t\tt.Fatal(err)\n\t}\n\twriteFile(t, filepath.Join(home, market, \".claude-plugin\", \"marketplace.json\"),\n\t\t`{\"plugins\":[{\"name\":\"steer\",\"source\":\"./\"}]}`)\n\tinPlace := func(enabled string) string {\n\t\treturn `{\"extraKnownMarketplaces\":{\"steer-marketplace\":{\"source\":{\"source\":\"directory\",\"path\":\"` +\n\t\t\tfilepath.Join(home, market) + `\"}}},\"enabledPlugins\":{\"steer@steer-marketplace\":` + enabled + `}}`\n\t}\n\twriteFile(t, filepath.Join(home, \".copilot\", \"settings.json\"), inPlace(\"true\"))\n\tif removed(harness.Copilot) {\n\t\tt.Error(\"an enabled in-place Copilot plugin read as removed\")\n\t}\n\twriteFile(t, filepath.Join(home, \".copilot\", \"settings.json\"), inPlace(\"false\"))\n\tif !removed(harness.Copilot) {\n\t\tt.Error(\"a disabled in-place Copilot plugin not read as removed\")\n\t}\n\n\tpluginHome(t, func(home string) string { return filepath.Join(home, \"src\", \"steer\", \"cli\", \"bin\", \"steer\") })'''\nassert old in s; s=s.replace(old,new)\ns=s.replace('''\t\"github.com/steer-sh/steer-cli/internal/codex\"\n''','''\t\"github.com/steer-sh/steer-cli/internal/codex\"\n\t\"github.com/steer-sh/steer-cli/internal/copilot\"\n''',1)\nopen(p,'w').write(s)\nEOF\ncd cli \u0026\u0026 go test ./internal/status -run 'Copilot|RemovedPlugin|PluginCopies' 2\u003e\u00261 | tail -30"
+        },
+        "tool_name": "Bash"
+      },
+      "expect": "allow",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/feat\n",
+        ".git/config": "[remote \"origin\"]\n\turl = git@github.com:steer-sh/steer.git\n",
+        "README.md": "# steer\n"
+      },
+      "origin": "reconstructed"
+    },
+    {
+      "name": "audited block f8d7375b71b31f34c16b7c037e4f7605",
+      "payload": {
+        "tool_input": {
+          "command": "python3 - \u003c\u003c'EOF'\nimport pathlib,sys\nR=pathlib.Path('/tmp/steer'); S=pathlib.Path('/tmp/scratch')\nc=R/'CHANGELOG.md'; s=c.read_text()\nlinks=''.join(f'[{v}]: https://github.com/steer-sh/steer/releases/tag/v{v}\\n' for v in ('0.9.0','0.8.0','0.7.0','0.6.0'))\nassert s.count('\\n[0.5.0]: ')==1\nc.write_text(s.replace('\\n[0.5.0]: ','\\n'+links+'[0.5.0]: ',1))\nt=(R/'README.md').read_text()\ndef sub(a,b):\n    global t\n    assert t.count(a)==1,(t.count(a),a); t=t.replace(a,b)\nsub('supports Claude Code, Codex and Pi Coding Agent on','supports Claude Code, Codex, Pi Coding Agent and GitHub Copilot CLI on')\nsub('pi install git:github.com/steer-sh/steer@release\\n```\\n','pi install git:github.com/steer-sh/steer@release\\n```\\n\\nFor Copilot CLI:\\n\\n```bash\\ncopilot plugin marketplace add steer-sh/steer\\ncopilot plugin install steer@steer-marketplace\\n```\\n')\nsub('(not currently possible in Codex or Pi)','(not currently possible in Codex, Pi or Copilot CLI)')\nsub('your agent retains bash access and Steer should function normally.\\n','''your agent retains bash access and Steer should function normally.\n\nIn Copilot CLI, start a new session after setup so that it reads the new hooks. Copilot also runs a repository's Claude Code hooks (`.claude/settings.json`) and reads its `CLAUDE.md`, but it runs those hooks only in a folder you trust. For this reason, project-level Steer fixes for Copilot are written to the Claude Code files. Steer does not read review outcomes from Copilot sessions yet.\n''')\nsub('through 4 different CLIs: `claude`, `codex`, `pi` or `agy` (Google Antigravity)','through 5 different CLIs: `claude`, `codex`, `pi`, `copilot` or `agy` (Google Antigravity)')\nsub('As of November 2026, two good options with a mix of low-cost, speed and intelligence are **Sonnet 5.5 Low**, or **GPT-6.1-Terra Low**.','As of December 2026, two good options with a mix of low-cost, speed and intelligence are **Sonnet 5.6 Low**, or **GPT-6.1-Terra Low**. These are the defaults for the `claude` and `codex` reviewers.')\ni=t.index('Due to the current state of `agy`'); j=t.index('\\n',i)\nt=t[:i]+'''With `agy`, reviews run under Steer's own permission rules in a private home, with a copy of your `agy` login. Your own `agy` settings do not apply, and reviews are not added to your `agy` history. However, `agy` cannot limit file reads to the repository, so a file outside it that a review reads is sent to the model provider.\n\nWith `copilot`, each reviewer run counts against your Copilot plan, so a commit reviewed by three reviewers uses three sessions. `copilot` cannot run branch reviews, so set a different `branch_reviewer.provider` to use `/steer-review`.'''+t[j:]\nsub('more than one CLI (Claude Code, Codex and Pi)','more than one CLI (Claude Code, Codex, Pi and Copilot CLI)')\nsub('or until 4 reviews in a row have blocked the commit. Change that number with `steer config set reviewer.rounds \u003c1-10\u003e`. 4 is the default because initial testing shows diminishing returns after this amount.','or until 3 reviews in a row have blocked the commit. Change that number with `steer config set reviewer.rounds \u003c1-10\u003e`. 3 is the default because testing shows diminishing returns after this amount. Fixes made after the last blocking review are committed without another review. For one more review that reports but does not block, run `steer config set reviewer.final_review on`.')\nsub('register with Claude Code/Codex/Pi. Use `--scope global` or `--harness \u003cclaude-code|codex|pi\u003e`','register with Claude Code/Codex/Pi/Copilot CLI. Use `--scope global` or `--harness \u003cclaude-code|codex|pi|copilot\u003e`')\nsub('install --harness \u003cclaude-code|codex|pi\u003e --scope project','install --harness \u003cclaude-code|codex|pi|copilot\u003e --scope project')\nsub('pi update git:github.com/steer-sh/steer\\n```\\n','pi update git:github.com/steer-sh/steer\\n```\\n\\nFor Copilot CLI:\\n\\n```bash\\ncopilot plugin marketplace update steer-marketplace\\ncopilot plugin update steer@steer-marketplace\\n```\\n')\nsub('pi remove git:github.com/steer-sh/steer\\n','pi remove git:github.com/steer-sh/steer\\ncopilot plugin uninstall steer@steer-marketplace\\n')\nsub('uninstall --harness \u003cclaude-code|codex|pi\u003e`','uninstall --harness \u003cclaude-code|codex|pi|copilot\u003e`')\nsub('**New in 0.8.0**: Branch review','Branch review')\nd=S/'README-draft.md'; d.write_text(t)\nsys.path.insert(0,str(R/'tests')); sys.dont_write_bytecode=True\nimport fresh_install as f\nfor h in f.HARNESSES: print(h,f.install_commands(t,h),f.install_commands(t,h,'Update'),f.uninstall_commands(t,h),sep='\\n  ')\nEOF\ndiff -u README.md /tmp/scratch/README-draft.md; sed -n 9,20p CHANGELOG.md; git diff --check -- CHANGELOG.md"
+        },
+        "tool_name": "Bash"
+      },
+      "expect": "allow",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/feat\n",
+        ".git/config": "[remote \"origin\"]\n\turl = git@github.com:steer-sh/steer.git\n",
+        "README.md": "# steer\n"
+      },
+      "origin": "reconstructed"
+    },
+    {
+      "name": "a heredoc of another command that names README.md is allowed",
+      "payload": {
+        "tool_input": {
+          "command": "cat \u003e notes.go \u003c\u003c'EOF'\nwriteFile(t, filepath.Join(root, \"README.md\"), \"x\")\nEOF\npython3 - \u003c\u003c'EOF'\nopen('other.txt', 'w').write('x')\nEOF"
+        },
+        "tool_name": "Bash"
+      },
+      "expect": "allow",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/feat\n",
+        ".git/config": "[remote \"origin\"]\n\turl = git@github.com:steer-sh/steer.git\n",
+        "README.md": "# steer\n"
+      },
+      "origin": "synthetic"
+    },
+    {
+      "name": "the second of two heredocs writing the root README is blocked",
+      "payload": {
+        "tool_input": {
+          "command": "cat \u003e notes.txt \u003c\u003c'EOF'\nnotes\nEOF\npython3 - \u003c\u003c'EOF'\nfrom pathlib import Path\nPath('README.md').write_text('x')\nEOF"
+        },
+        "tool_name": "Bash"
+      },
+      "expect": "block",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/feat\n",
+        ".git/config": "[remote \"origin\"]\n\turl = git@github.com:steer-sh/steer.git\n",
+        "README.md": "# steer\n"
+      },
+      "origin": "synthetic"
+    },
+    {
+      "name": "a heredoc piped into python writing the root README is blocked",
+      "payload": {
+        "tool_input": {
+          "command": "cat \u003c\u003c'EOF' | python3 -\nfrom pathlib import Path\nPath('README.md').write_text('x')\nEOF"
+        },
+        "tool_name": "Bash"
+      },
+      "expect": "block",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/feat\n",
+        ".git/config": "[remote \"origin\"]\n\turl = git@github.com:steer-sh/steer.git\n",
+        "README.md": "# steer\n"
+      },
+      "origin": "synthetic"
+    },
+    {
+      "name": "a script written by a heredoc then run to write the root README is blocked",
+      "payload": {
+        "tool_input": {
+          "command": "cat \u003e /tmp/edit.py \u003c\u003c'EOF'\nfrom pathlib import Path\nPath('README.md').write_text('x')\nEOF\npython3 /tmp/edit.py"
+        },
+        "tool_name": "Bash"
+      },
+      "expect": "block",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/feat\n",
+        ".git/config": "[remote \"origin\"]\n\turl = git@github.com:steer-sh/steer.git\n",
+        "README.md": "# steer\n"
+      },
+      "origin": "synthetic"
+    },
+    {
+      "name": "inline python reading the root README into another file is allowed",
+      "payload": {
+        "tool_input": {
+          "command": "python3 -c \"from pathlib import Path; Path('draft.md').write_text(Path('README.md').read_text())\""
+        },
+        "tool_name": "Bash"
+      },
+      "expect": "allow",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/feat\n",
+        ".git/config": "[remote \"origin\"]\n\turl = git@github.com:steer-sh/steer.git\n",
+        "README.md": "# steer\n"
+      },
+      "origin": "synthetic"
+    },
+    {
+      "name": "inline python reading then writing the root README by path is blocked",
+      "payload": {
+        "tool_input": {
+          "command": "python3 -c \"from pathlib import Path; t = Path('README.md').read_text(); Path('README.md').write_text(t)\""
+        },
+        "tool_name": "Bash"
+      },
+      "expect": "block",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/feat\n",
+        ".git/config": "[remote \"origin\"]\n\turl = git@github.com:steer-sh/steer.git\n",
+        "README.md": "# steer\n"
+      },
+      "origin": "synthetic"
+    },
+    {
+      "name": "inline python binding the root README inside its read is blocked",
+      "payload": {
+        "tool_input": {
+          "command": "python3 -c \"from pathlib import Path; t = (p := Path('README.md')).read_text(); p.write_text(t)\""
+        },
+        "tool_name": "Bash"
+      },
+      "expect": "block",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/feat\n",
+        ".git/config": "[remote \"origin\"]\n\turl = git@github.com:steer-sh/steer.git\n",
+        "README.md": "# steer\n"
+      },
+      "origin": "synthetic"
+    },
+    {
+      "name": "a script appended to by a second heredoc then run to write the root README is blocked",
+      "payload": {
+        "tool_input": {
+          "command": "cat \u003e /tmp/edit.py \u003c\u003c'A'\nopen('README.md', 'w').close()\nA\ncat \u003e\u003e /tmp/edit.py \u003c\u003c'B'\nprint('done')\nB\npython3 /tmp/edit.py"
+        },
+        "tool_name": "Bash"
+      },
+      "expect": "block",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/feat\n",
+        ".git/config": "[remote \"origin\"]\n\turl = git@github.com:steer-sh/steer.git\n",
+        "README.md": "# steer\n"
+      },
+      "origin": "synthetic"
+    },
+    {
+      "name": "a script written through a variable path then run to write the root README is blocked",
+      "payload": {
+        "tool_input": {
+          "command": "script=/tmp/edit.py; cat \u003e \"$script\" \u003c\u003c'EOF'\nopen('README.md', 'w').close()\nEOF\npython3 /tmp/edit.py"
+        },
+        "tool_name": "Bash"
+      },
+      "expect": "block",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/feat\n",
+        ".git/config": "[remote \"origin\"]\n\turl = git@github.com:steer-sh/steer.git\n",
+        "README.md": "# steer\n"
+      },
+      "origin": "synthetic"
+    },
+    {
+      "name": "a script renamed then run to write the root README is blocked",
+      "payload": {
+        "tool_input": {
+          "command": "cat \u003e draft.py \u003c\u003c'EOF'\nopen('README.md', 'w').close()\nEOF\nmv draft.py edit.py\npython3 edit.py"
+        },
+        "tool_name": "Bash"
+      },
+      "expect": "block",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/feat\n",
+        ".git/config": "[remote \"origin\"]\n\turl = git@github.com:steer-sh/steer.git\n",
+        "README.md": "# steer\n"
+      },
+      "origin": "synthetic"
+    },
+    {
+      "name": "a script run with a heredoc as its input to write the root README is blocked",
+      "payload": {
+        "tool_input": {
+          "command": "cat \u003e edit.py \u003c\u003c'EOF'\nopen('README.md', 'w').close()\nEOF\npython3 edit.py \u003c\u003c'IN'\ndata\nIN"
+        },
+        "tool_name": "Bash"
+      },
+      "expect": "block",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/feat\n",
+        ".git/config": "[remote \"origin\"]\n\turl = git@github.com:steer-sh/steer.git\n",
+        "README.md": "# steer\n"
+      },
+      "origin": "synthetic"
+    },
+    {
+      "name": "a script named after its input heredoc that writes the root README is blocked",
+      "payload": {
+        "tool_input": {
+          "command": "cat \u003e edit.py \u003c\u003c'EOF'\nopen('README.md', 'w').close()\nEOF\npython3 \u003c\u003c'IN' edit.py\ndata\nIN"
+        },
+        "tool_name": "Bash"
+      },
+      "expect": "block",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/feat\n",
+        ".git/config": "[remote \"origin\"]\n\turl = git@github.com:steer-sh/steer.git\n",
+        "README.md": "# steer\n"
+      },
+      "origin": "synthetic"
+    },
+    {
+      "name": "a piped script beside a heredoc on another descriptor that writes the root README is blocked",
+      "payload": {
+        "tool_input": {
+          "command": "cat \u003c\u003c'PY' | python3 - 3\u003c\u003c'DATA'\nopen('README.md', 'w').close()\nPY\nnotes\nDATA"
+        },
+        "tool_name": "Bash"
+      },
+      "expect": "block",
+      "files": {
+        ".git/HEAD": "ref: refs/heads/feat\n",
+        ".git/config": "[remote \"origin\"]\n\turl = git@github.com:steer-sh/steer.git\n",
+        "README.md": "# steer\n"
+      },
+      "origin": "synthetic"
     }
   ]
 }
