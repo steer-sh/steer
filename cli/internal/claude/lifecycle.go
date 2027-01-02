@@ -245,13 +245,13 @@ func InstallManagedHook(scope string, input InstallManagedHookInput, targets ...
 	// leaves the derived section carrying one of the two texts.
 	if _, taken := manifest.Rules[hookName]; taken {
 		return nil, fmt.Errorf("%q already names an instruction rule in the %s store. "+
-			"Remove it with `steer rules remove %s`, or name the guard differently",
-			hookName, scope, hookName)
+			"Remove it with `steer rules remove %s --scope %s`, or name the guard differently",
+			hookName, scope, hookName, scope)
 	}
 	if _, taken := manifest.Addendum[hookName]; taken {
 		return nil, fmt.Errorf("%q already names a review addendum entry in the %s store. "+
-			"Remove it with `steer commit-gate addendum remove %s`, or name the guard differently",
-			hookName, scope, hookName)
+			"Remove it with `steer commit-gate addendum remove %s --scope %s`, or name the guard differently",
+			hookName, scope, hookName, scope)
 	}
 
 	// One file backs one id. Two ids sharing a file leave the second install's
@@ -259,8 +259,8 @@ func InstallManagedHook(scope string, input InstallManagedHookInput, targets ...
 	// other's manifest entry still points at.
 	if otherName := fileOwner(manifest, hookName, fileName); otherName != "" {
 		return nil, fmt.Errorf("hook file %q already belongs to %q in the %s store. "+
-			"Remove it with `steer remove %s`, or name the file differently",
-			fileName, otherName, scope, otherName)
+			"Remove it with `steer remove %s --scope %s`, or name the file differently",
+			fileName, otherName, scope, otherName, scope)
 	}
 
 	existingEntry, manifestExists := manifest.Hooks[hookName]

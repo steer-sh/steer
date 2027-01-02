@@ -284,7 +284,7 @@ func printRunnerWiring(out io.Writer) {
 		}
 	}
 	if len(parts) == 0 {
-		fmt.Fprintln(out, "Stop runner: not registered (steer check install --harness claude-code|codex|pi|copilot)")
+		fmt.Fprintln(out, "Stop runner: not registered ("+status.RunnerInstallHint+")")
 		return
 	}
 	fmt.Fprintf(out, "Stop runner: %s\n", strings.Join(parts, "; "))

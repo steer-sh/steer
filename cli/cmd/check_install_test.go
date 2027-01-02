@@ -218,3 +218,15 @@ func TestRunnerWiringNamesAShortTimeout(t *testing.T) {
 		t.Fatalf("runner wiring = %q, want the short timeout named", out.String())
 	}
 }
+
+// A reader pastes the suggested command into a shell, which reads a "|" between
+// harness names as a pipe and starts the agents they name.
+func TestRunnerWiringSuggestsACommandWithoutAPipe(t *testing.T) {
+	fakeHomes(t)
+
+	var out bytes.Buffer
+	printRunnerWiring(&out)
+	if got := out.String(); !strings.Contains(got, "steer check install --harness ") || strings.Contains(got, "|") {
+		t.Fatalf("runner wiring = %q, want an install command with no pipe", got)
+	}
+}

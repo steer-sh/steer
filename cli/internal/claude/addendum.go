@@ -58,8 +58,8 @@ func InstallAddendum(scope, id, text string) (*InstallAddendumResult, error) {
 	for otherID, entry := range manifest.Addendum {
 		if otherID != entryID && HashRule(entry.Text) == hash {
 			return nil, fmt.Errorf("the %s store already holds this addendum entry as %q:\n  %s\n"+
-				"Reword %q, or edit that entry with `steer commit-gate addendum add %s --text \"<text>\"`",
-				scope, otherID, entry.Text, entryID, otherID)
+				"Reword %q, or edit that entry with `steer commit-gate addendum add %s --scope %s --text \"<text>\"`",
+				scope, otherID, entry.Text, entryID, otherID, scope)
 		}
 	}
 
