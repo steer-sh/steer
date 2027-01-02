@@ -119,8 +119,8 @@ func InstallRule(scope, id, text string, opts RuleOptions, targets ...harness.Re
 	for otherID, entry := range manifest.Rules {
 		if otherID != ruleID && HashRule(entry.Text) == hash {
 			return nil, fmt.Errorf("the %s store already holds this rule as %q:\n  %s\n"+
-				"Reword %q, or edit that rule with `steer rules add %s --rule \"<text>\"`",
-				scope, otherID, entry.Text, ruleID, otherID)
+				"Reword %q, or edit that rule with `steer rules add %s --scope %s --rule \"<text>\"`",
+				scope, otherID, entry.Text, ruleID, otherID, scope)
 		}
 	}
 

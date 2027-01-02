@@ -89,6 +89,9 @@ func TestCheckIssuesNameThePanelThatRepairsThem(t *testing.T) {
 	if strings.Contains(view, "--harness claude-code --scope global") {
 		t.Errorf("the runner hint still names one harness and scope:\n%s", view)
 	}
+	if detail := m.checkIssues()[0].detail; !strings.Contains(detail, "steer check install --harness ") || strings.Contains(detail, "|") {
+		t.Errorf("the runner hint %q does not hold an install command free of pipes", detail)
+	}
 	m.snap.Checks.Checks[0] = status.CheckRow{ID: "fmt", Validation: status.CheckStale, Changed: []string{"detector"}}
 	view = strings.Join(strings.Fields(m.viewDiagnostics()), " ")
 	if !strings.Contains(view, "fmt has an out-of-date validation") ||

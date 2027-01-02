@@ -269,6 +269,11 @@ func BindingPhrase(d checks.Declaration) string {
 	return d.Script
 }
 
+// RunnerInstallHint is the command that registers a Stop runner, for a reader who
+// has not chosen a harness. The names stay outside the command: a shell reads a
+// "|" between them as a pipe.
+const RunnerInstallHint = "steer check install --harness <name>, where <name> is claude-code, codex, pi or copilot"
+
 // RunnerTimeoutStep reports a registration whose wall clock is shorter than a run
 // is allowed to take, which stops the runner mid-script with no result.
 func RunnerTimeoutStep(a ScopeArming) (Step, bool) {
