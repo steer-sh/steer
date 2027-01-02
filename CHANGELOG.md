@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+- **`/steer-report` finds older cases of a mistake without reading more as the
+  history grows**: `steer fix findings --undecided` lists, under each new
+  finding, the 10 read findings that share the most words with it, and
+  `steer fix search "<words>"` lists the 30 closest to a description. They
+  replace a regex search whose matches grew with the history.
+- **`/steer-report` no longer reads the whole review dump when no finding is
+  new**: ask for a full sweep to get one.
+
 ## [0.9.0] - 2026-12-29
 
 ### GitHub Copilot CLI
