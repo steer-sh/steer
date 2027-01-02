@@ -27,6 +27,10 @@ INTERPRETER_WRITE = re.compile(r"write|rename|unlink|remove|os\.replace|shutil|[
 STRING_LITERAL = re.compile(r"'''(.*?)'''|\"\"\"(.*?)\"\"\"|'((?:\\.|[^'\\\n])*)'|\"((?:\\.|[^\"\\\n])*)\"",
                             re.DOTALL)
 README_PATH = re.compile(r"[^'\"\n]*README\.md")
+# A README.md path that the expression building it reads at once, and no name holds.
+DIRECT_READ = re.compile(
+    r"(?:\bPath\(\s*|\(\s*\w+\s*/\s*)(['\"])[^'\"\n]*README\.md\1\s*\)\s*\.read_(?:text|bytes)\("
+    r"|\bopen\(\s*(['\"])[^'\"\n]*README\.md\2\s*\)\s*\.read\(")
 GIT_VALUE_FLAGS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 SUGGESTION = ("Suggestion: the maintainer edits README.md by hand; tell the user "
@@ -34,18 +38,19 @@ SUGGESTION = ("Suggestion: the maintainer edits README.md by hand; tell the user
 
 
 def split_heredocs(command):
-    """Return command without heredoc bodies, and the bodies joined."""
+    """Return command without heredoc bodies, and the list of bodies in order."""
     kept, bodies, closing = [], [], []
     for line in command.split("\n"):
         if closing:
             if line.strip() == closing[0]:
                 closing.pop(0)
             else:
-                bodies.append(line)
+                bodies[-len(closing)].append(line)
             continue
         kept.append(line)
         closing.extend(match.group(2) for match in HEREDOC.finditer(line))
-    return "\n".join(kept), "\n".join(bodies)
+        bodies.extend([] for _ in closing)
+    return "\n".join(kept), ["\n".join(body) for body in bodies]
 
 
 def segments(text):
@@ -66,6 +71,25 @@ def segments(text):
             current.append(token)
     if current:
         result.append(current)
+    return result
+
+
+def command_bodies(commands, bodies):
+    """Return the heredoc text each command may run.
+
+    `python3 - <<EOF` and a bare `python3 <<EOF` run their own body alone. Any
+    other command gets every body, since one may hold its script.
+    """
+    counts = [tokens.count("<<") for tokens in commands]
+    everything = "\n".join(bodies)
+    if sum(counts) != len(bodies):
+        return [everything] * len(commands)
+    rest, result = iter(bodies), []
+    for tokens, count in zip(commands, counts):
+        own = "\n".join(next(rest) for _ in range(count))
+        arguments = strip_prefix(tokens)[1:]
+        is_program = arguments[:2] == ["-", "<<"] or (arguments[:1] == ["<<"] and len(arguments) == 2)
+        result.append(own if is_program else everything)
     return result
 
 
@@ -151,13 +175,14 @@ def interpreter_targets(tokens, bodies):
 
     A literal counts only when its whole content is a path; a README.md
     mention inside a longer string, such as source text being replaced in
-    another file, does not.
+    another file, does not. Nor does a path that its own expression only reads.
     """
     if not tokens or os.path.basename(tokens[0]) not in INTERPRETERS:
         return []
     code = " ".join(tokens[1:]) + "\n" + bodies
     if not INTERPRETER_WRITE.search(code):
         return []
+    code = DIRECT_READ.sub("read(", code)
     contents = (next(group for group in match.groups() if group is not None)
                 for match in STRING_LITERAL.finditer(code))
     return [content for content in contents if README_PATH.fullmatch(content)]
@@ -167,7 +192,8 @@ def bash_violation(command, cwd):
     """Return whether a shell command changes the root README.md."""
     text, bodies = split_heredocs(command)
     directory = cwd
-    for raw in segments(text):
+    commands = segments(text)
+    for raw, code in zip(commands, command_bodies(commands, bodies)):
         tokens = strip_prefix(raw)
         if not tokens:
             continue
@@ -179,7 +205,7 @@ def bash_violation(command, cwd):
                 return True
         if any(is_root_readme(p, directory) for p in written_paths(tokens, directory)):
             return True
-        if any(is_root_readme(p, directory) for p in interpreter_targets(tokens, bodies)):
+        if any(is_root_readme(p, directory) for p in interpreter_targets(tokens, code)):
             return True
     return False
 
