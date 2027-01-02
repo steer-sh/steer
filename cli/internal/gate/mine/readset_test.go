@@ -55,7 +55,7 @@ func TestUndecidedPrintsAChainArrivedAfterTheReadFirst(t *testing.T) {
 
 	out := findingsOut(t, later, FindingsOpts{Kind: "accepted", Undecided: true})
 	newPart, readPart := sections(t, out)
-	if !strings.Contains(newPart, "a later defect") || strings.Contains(newPart, "an old one-off defect") {
+	if !strings.Contains(newPart, "a later defect") || strings.Count(newPart, "\n--- ") != 1 {
 		t.Errorf("only the later chain belongs in the new section:\n%s", out)
 	}
 	if !strings.Contains(readPart, "an old one-off defect") {

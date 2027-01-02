@@ -55,6 +55,7 @@ type interventionFlags struct {
 	ledger string
 
 	findingsKind         string
+	searchKind           string
 	findingsSince        float64
 	findingsStrictJoins  bool
 	findingsIncludeEmpty bool
@@ -125,6 +126,9 @@ type interventionFlags struct {
 
 	backfillApply bool
 }
+
+const findingsKindUsage = "accepted|repaired|deferred|rejected|both; " +
+	"repaired and deferred split accepted by the ACCEPTED, not fixed ruling"
 
 const scopeHarnessUsage = "eligibility scope: harness ids the class is measured on (repeatable or comma-separated)"
 
@@ -508,15 +512,33 @@ func newInterventionCommands() (*interventionFlags, []*cobra.Command) {
 		},
 	}
 	f := findings.Flags()
-	f.StringVar(&v.findingsKind, "kind", "accepted",
-		"accepted|repaired|deferred|rejected|both; repaired and deferred split accepted by the ACCEPTED, not fixed ruling")
+	f.StringVar(&v.findingsKind, "kind", "accepted", findingsKindUsage)
 	f.Float64Var(&v.findingsSince, "since", 0, "only the last N days")
 	f.BoolVar(&v.findingsStrictJoins, "strict-joins", false, "round-joined commit rows and ruled branch reviews only")
 	f.BoolVar(&v.findingsIncludeEmpty, "include-empty", false, "keep chains with no findings")
 	f.BoolVar(&v.findingsUndecided, "undecided", false,
 		"drop the chains a live class already covers, and mark the covered findings in the rest")
 	f.BoolVar(&v.findingsJSON, "json", false, "emit JSON")
-	cmds = append([]*cobra.Command{findings}, cmds...)
+
+	search := &cobra.Command{
+		Use:   "search WORDS...",
+		Short: "List the undecided findings that share the most words with a description",
+		Long: "List the undecided findings that share the most words with a description.\n\n" +
+			"Each argument is one search, so quote it. A rare word counts for more than a\n" +
+			"common one. It matches words, not meaning, so name the kind of mistake and add\n" +
+			"synonyms. It searches the findings an earlier /steer-report pass read, and every\n" +
+			"undecided finding when no pass recorded a read. It records nothing as read.",
+		Args: cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return mine.Search(out(), gateConfig().StateDir, mine.SearchOpts{
+				Ledger:  v.ledger,
+				Kind:    v.searchKind,
+				Queries: args,
+			})
+		},
+	}
+	search.Flags().StringVar(&v.searchKind, "kind", "accepted", findingsKindUsage)
+	cmds = append([]*cobra.Command{findings, search}, cmds...)
 	return v, cmds
 }
 
@@ -532,7 +554,8 @@ A record names the evidence it is counted over and the item that evidence counts
 This engine reads the review history by review sequence; a record from other evidence is
 carried unscored rather than scored against evidence it was never authored over.
 
-findings dumps the adjudicated review findings that a candidate class is read from.
+findings dumps the adjudicated review findings that a candidate class is read from, and
+search finds the past ones that share the most words with a description.
 steer intervention is the same command set under its former name.`,
 }
 

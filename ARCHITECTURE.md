@@ -1417,7 +1417,8 @@ does not refuse it over. Each listed decision names its corpus, and `register`
 refuses `--supersedes` with a record of another corpus, which would reopen that
 decision on its own corpus's units.
 `cmd/intervention.go` constructs the command tree exposed by `steer fix` and its
-`intervention` alias; `fix findings` dumps the review corpus.
+`intervention` alias; `fix findings` dumps the review corpus and `fix search` ranks its
+past findings by shared words.
 
 Inventory mutations serialize across processes with a persistent lock file beside
 `interventions.jsonl`. Registration, rejection, scope migration, retirement and
@@ -1732,6 +1733,14 @@ retiring or superseding a class drops the findings its regex matches from the re
 and pending sets (`forgetRead`); a finding a class stops covering reads as new. The key files
 change under the inventory lock. A chain reviewed after the dump is in no shown
 set, so a mark at the end of a pass does not hide it.
+
+Under each unread finding the dump lists the read findings that share the most words
+with it, and `steer fix search` lists them for a description the reader writes
+(`internal/gate/mine/similar.go`). Both rank by the cosine of `mine.Terms` weighted by
+rarity, and both list a fixed number, so what a pass reads for one new finding does not
+grow with the history. A search covers the read set of its kind, leaves out findings a
+live class covers or caught after its install, records nothing as read, and fails when
+the read set does not parse.
 
 The queue also carries the open steps in the repository the refresh ran in. The
 deterministic tier reads the check stores only, so no harness adapter enters it;

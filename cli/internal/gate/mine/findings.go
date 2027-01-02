@@ -26,21 +26,41 @@ type FindingsOpts struct {
 // emits exactly the JSON it emitted before the view existed. CaughtAfter is the
 // active classes a branch review matched after their split (ChainCoverage): the
 // finding stays shown, as evidence about those fixes rather than a new candidate.
+// Closest is set on a finding no pass read: the read findings sharing most words with it.
 type RenderedFinding struct {
 	Finding
-	CoveredBy   []string `json:"covered_by,omitempty"`
-	CaughtAfter []string `json:"caught_after,omitempty"`
+	CoveredBy   []string      `json:"covered_by,omitempty"`
+	CaughtAfter []string      `json:"caught_after,omitempty"`
+	Closest     []PastFinding `json:"closest,omitempty"`
+}
+
+// candidate reports a finding that can found a new class: no live class covers it,
+// and none caught it after its install.
+func (r RenderedFinding) candidate() bool {
+	return len(r.CoveredBy) == 0 && len(r.CaughtAfter) == 0
+}
+
+// reviewCorpus loads every review chain and the records that decide over them.
+func reviewCorpus(stateDir, ledger string, strictJoins bool) ([]Chain, []Record, error) {
+	rows, err := LoadReviewRows(stateDir, ledger)
+	if err != nil {
+		return nil, nil, err
+	}
+	records, err := Load(stateDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	return BuildChains(rows, strictJoins), records, nil
 }
 
 // Findings emits adjudicated findings grouped by chain, for a reader to cluster.
 func Findings(out io.Writer, stateDir string, o FindingsOpts) error {
 	ew := &errWriter{w: out}
 	var w io.Writer = ew
-	rows, err := LoadReviewRows(stateDir, o.Ledger)
+	chains, records, err := reviewCorpus(stateDir, o.Ledger, o.StrictJoins)
 	if err != nil {
 		return err
 	}
-	chains := BuildChains(rows, o.StrictJoins)
 	var cutoff float64
 	if o.Since != 0 {
 		cutoff = float64(now()) - o.Since*86400
@@ -53,10 +73,6 @@ func Findings(out io.Writer, stateDir string, o FindingsOpts) error {
 	}
 	chains = kept
 
-	records, err := Load(stateDir)
-	if err != nil {
-		return err
-	}
 	// The decided classes are read over the whole time-filtered corpus, so every
 	// incidence the dump prints keeps its denominator when --undecided narrows
 	// what the reader is shown.
@@ -146,6 +162,18 @@ func Findings(out io.Writer, stateDir string, o FindingsOpts) error {
 	if o.Undecided {
 		shown, payload, newChains = newFirst(shown, payload, isNew)
 	}
+	labels := repoLabels(shown)
+	if readRecorded {
+		ix := indexWords(pastFindings(shown, labels, deciding, o.Kind, read))
+		for i, ch := range shown[:newChains] {
+			findings := payload[i]["findings"].([]RenderedFinding)
+			for j, f := range findings {
+				if f.candidate() && !read[FindingKey(ch, f.Finding)] {
+					findings[j].Closest = ix.closest(f.Text, closestShown, ix.ofChain(i))
+				}
+			}
+		}
+	}
 	// Only a whole-pile dump that reached its reader in full is a reading of
 	// every residual finding; any other leaves the pending set as it was.
 	record := func() error {
@@ -216,6 +244,8 @@ func Findings(out io.Writer, stateDir string, o FindingsOpts) error {
 		if readRecorded {
 			fmt.Fprintf(w, "# %d chain(s) carry a finding no earlier pass read and come first under %q; the other %d follow under %q\n",
 				newChains, newHeading, len(payload)-newChains, readHeading)
+			fmt.Fprintf(w, "# under each new finding, %q lists the %d read findings that share the most words with it, closest first\n",
+				closestHeading, closestShown)
 		} else {
 			fmt.Fprintf(w, "# no earlier pass recorded a read: all %d chain(s) are under %q\n", len(payload), newHeading)
 		}
@@ -228,7 +258,6 @@ func Findings(out io.Writer, stateDir string, o FindingsOpts) error {
 		fmt.Fprintf(w, "# %d distinct findings%s\n", distinct, deferredShare(shownDeferred))
 	}
 	fmt.Fprintln(w)
-	labels := repoLabels(shown)
 	if o.Undecided {
 		fmt.Fprintf(w, "%s: %d chain(s)\n\n", newHeading, newChains)
 	}
@@ -254,6 +283,12 @@ func Findings(out io.Writer, stateDir string, o FindingsOpts) error {
 				fmt.Fprintf(w, "  [%s] [covered-by=%s] %s\n", verdict, strings.Join(f.CoveredBy, ","), f.Text)
 			default:
 				fmt.Fprintf(w, "  [%s] %s\n", verdict, f.Text)
+			}
+			if len(f.Closest) > 0 {
+				fmt.Fprintf(w, "    %s\n", closestHeading)
+			}
+			for _, p := range f.Closest {
+				fmt.Fprintf(w, "      %s\n", p)
 			}
 		}
 		fmt.Fprintln(w)
@@ -303,11 +338,12 @@ func (e *errWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// The section headings of the undecided dump. A reader finds the read-before
-// section by its heading, so the wording is part of the dump's contract.
+// The headings of the undecided dump. A reader finds the read-before section and a
+// finding's closest list by them, so the wording is part of the dump's contract.
 const (
-	newHeading  = "=== new since the last read"
-	readHeading = "=== read before"
+	newHeading     = "=== new since the last read"
+	readHeading    = "=== read before"
+	closestHeading = "closest:"
 )
 
 // newFirst moves the chains flagged new ahead of the rest, keeping each group's

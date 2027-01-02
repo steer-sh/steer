@@ -245,6 +245,9 @@ Read the linked architecture section before changing the corresponding boundary:
   `TestSkillOwnFileReferencesResolve` resolves.
   `skills/steer/SKILL.md` names only the fields its Pre-flight reads.
   The check tier's share of it lives in `cli/internal/status/checks.go`.
+- Past-finding ranking: `cli/internal/gate/mine/similar.go` serves the `closest:` list
+  of `fix findings --undecided` and `fix search`; Step 2b of
+  `skills/steer-report/SKILL.md` states both list sizes and the heading.
 - Refresh queue: `cli/internal/cadence/refresh.go` and
   `skills/steer-report/SKILL.md`. Read version constants at their source.
 - Live review file: the writer `cli/internal/gate/live.go` (`LiveReview`,

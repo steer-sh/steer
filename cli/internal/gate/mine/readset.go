@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -34,14 +35,26 @@ func FindingsReadPath(stateDir string) string {
 
 // loadKeySets reads a key file. A missing or unparsable file reads as empty.
 func loadKeySets(path string) keySets {
+	out, err := readKeySets(path)
+	if err != nil {
+		return keySets{}
+	}
+	return out
+}
+
+// readKeySets reads a key file. Only a missing file reads as empty.
+func readKeySets(path string) (keySets, error) {
 	out := keySets{}
 	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return out, nil
+	}
 	if err != nil {
-		return out
+		return nil, err
 	}
 	var raw map[string][]string
-	if json.Unmarshal(data, &raw) != nil {
-		return out
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	for kind, keys := range raw {
 		set := map[string]bool{}
@@ -50,7 +63,7 @@ func loadKeySets(path string) keySets {
 		}
 		out[kind] = set
 	}
-	return out
+	return out, nil
 }
 
 func saveKeySets(path string, sets keySets) error {
